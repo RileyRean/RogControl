@@ -1,0 +1,82 @@
+using System;
+using System.Runtime.InteropServices;
+
+namespace RogControl.Services
+{
+    // Talks to the ASUS ATKACPI driver (same interface MyASUS / Armoury Crate use).
+    public class AsusAcpi : IDisposable
+    {
+        const uint DSTS = 0x53545344;
+        const uint DEVS = 0x53564544;
+        const uint CONTROL_CODE = 0x0022240C;
+        public const uint DEV_PERF_MODE = 0x00120075;
+        public const uint DEV_CPU_FAN_CURVE = 0x00110024;
+        public const uint DEV_GPU_FAN_CURVE = 0x00110025;
+
+        static readonly IntPtr Invalid = new IntPtr(-1);
+        IntPtr _h = IntPtr.Zero;
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr sec, uint disp, uint flags, IntPtr tmpl);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool DeviceIoControl(IntPtr h, uint code, byte[] inBuf, uint inSize, byte[] outBuf, uint outSize, out uint returned, IntPtr ov);
+        [DllImport("kernel32.dll")]
+        static extern bool CloseHandle(IntPtr h);
+
+        public bool IsOpen { get { return _h != IntPtr.Zero && _h != Invalid; } }
+
+        public bool TryOpen()
+        {
+            if (IsOpen) return true;
+            _h = CreateFileW(@"\\.\ATKACPI", 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+            if (!IsOpen)
+            {
+                Log.Error("Cannot open ATKACPI (error " + Marshal.GetLastWin32Error() + "). Run as admin; MyASUS/ASUS System Control Interface must be installed.");
+                _h = IntPtr.Zero;
+                return false;
+            }
+            return true;
+        }
+
+        byte[] Call(uint method, byte[] args)
+        {
+            if (!IsOpen) return null;
+            var inb = new byte[8 + args.Length];
+            BitConverter.GetBytes(method).CopyTo(inb, 0);
+            BitConverter.GetBytes((uint)args.Length).CopyTo(inb, 4);
+            Array.Copy(args, 0, inb, 8, args.Length);
+            var outb = new byte[16];
+            uint ret;
+            if (!DeviceIoControl(_h, CONTROL_CODE, inb, (uint)inb.Length, outb, (uint)outb.Length, out ret, IntPtr.Zero)) return null;
+            return outb;
+        }
+
+        public int DeviceGet(uint id)
+        {
+            var a = new byte[8];
+            BitConverter.GetBytes(id).CopyTo(a, 0);
+            var r = Call(DSTS, a);
+            return r == null ? int.MinValue : BitConverter.ToInt32(r, 0) - 65536;
+        }
+
+        public int DeviceSet(uint id, int value)
+        {
+            var a = new byte[8];
+            BitConverter.GetBytes(id).CopyTo(a, 0);
+            BitConverter.GetBytes(value).CopyTo(a, 4);
+            var r = Call(DEVS, a);
+            return r == null ? int.MinValue : BitConverter.ToInt32(r, 0);
+        }
+
+        public int DeviceSet(uint id, byte[] data)
+        {
+            var a = new byte[4 + data.Length];
+            BitConverter.GetBytes(id).CopyTo(a, 0);
+            Array.Copy(data, 0, a, 4, data.Length);
+            var r = Call(DEVS, a);
+            return r == null ? int.MinValue : BitConverter.ToInt32(r, 0);
+        }
+
+        public void Dispose() { if (IsOpen) CloseHandle(_h); _h = IntPtr.Zero; }
+    }
+}

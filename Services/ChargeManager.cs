@@ -1,0 +1,80 @@
+using System;
+using RogControl.Models;
+
+namespace RogControl.Services
+{
+    public class ChargeManager
+    {
+        DateTime? _pluggedSince;
+        bool _prevAc;
+        bool _first = true;
+        int _lastApplied = -1;
+        public bool FullOverride;
+        public bool Calibrating;
+
+        public void Reset() { _lastApplied = -1; }
+
+        public void StartCalibration() { Calibrating = true; Reset(); }
+
+        public string Tick(BatteryInfo b, AppSettings s, AsusAcpi acpi, bool dry)
+        {
+            if (!b.Present) return "No battery detected";
+            if (_first || b.OnAc != _prevAc)
+            {
+                _pluggedSince = b.OnAc ? DateTime.Now : (DateTime?)null;
+                if (!b.OnAc) FullOverride = false;
+                _prevAc = b.OnAc;
+                _first = false;
+            }
+            int target;
+            string status;
+            if (!b.OnAc) { target = 100; status = "On battery - limit lifted to 100% for next charge"; }
+            else
+            {
+                double mins = _pluggedSince.HasValue ? (DateTime.Now - _pluggedSince.Value).TotalMinutes : 0;
+                if (Calibrating)
+                {
+                    target = 100;
+                    status = "Calibration: charging to 100%";
+                    if (b.Percent >= 100)
+                    {
+                        Calibrating = false;
+                        s.LastCalibration = DateTime.Now;
+                        ConfigService.Save(s);
+                        Log.Info("Calibration finished at 100%");
+                    }
+                }
+                else if (FullOverride) { target = 100; status = "Full charge override active until unplugged"; }
+                else if (!s.ChargeLimitEnabled) { target = 100; status = "Charge limit disabled"; }
+                else if (mins >= s.PluggedMinutesBeforeLimit) { target = s.ChargeLimitPercent; status = "Plugged " + (int)mins + " min - limit " + target + "% active"; }
+                else { target = 100; status = "Plugged " + (int)mins + " min - limit " + s.ChargeLimitPercent + "% in " + (int)(s.PluggedMinutesBeforeLimit - mins) + " min"; }
+            }
+            if (target != _lastApplied)
+            {
+                if (SetLimit(target, s, acpi, dry)) _lastApplied = target;
+                else status += " (limit write FAILED)";
+            }
+            return status;
+        }
+
+        public bool ForceLimit(int pct, AppSettings s, AsusAcpi acpi, bool dry)
+        {
+            bool ok = SetLimit(pct, s, acpi, dry);
+            if (ok) _lastApplied = pct;
+            return ok;
+        }
+
+        static bool SetLimit(int pct, AppSettings s, AsusAcpi acpi, bool dry)
+        {
+            if (dry) { Log.Info("[DRYRUN] Would set battery charge limit to " + pct + "%"); return true; }
+            if (!acpi.TryOpen()) return false;
+            uint id;
+            try { id = Convert.ToUInt32(s.AsusBatteryLimitDeviceId.Trim(), 16); }
+            catch { Log.Error("Invalid device ID: " + s.AsusBatteryLimitDeviceId); return false; }
+            int res = acpi.DeviceSet(id, pct);
+            int back = acpi.DeviceGet(id);
+            Log.Info("Charge limit set to " + pct + "% (result " + res + ", readback " + back + ")");
+            return res == 1;
+        }
+    }
+}
