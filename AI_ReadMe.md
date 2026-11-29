@@ -1,9 +1,12 @@
 # AI_ReadMe - navigation map for the AI assistant
 
-Purpose: let an AI assistant find things fast without re-reading the whole repo. Keep this file updated whenever files move or behaviour changes. Last updated: 2026-11-29 (after the self-test commit eb51760).
+Purpose: let an AI assistant find things fast without re-reading the whole repo. Keep this file updated whenever files move or behaviour changes. Last updated: 2026-11-29 (after the self-test commit eb51760 and the repo rename).
+
+## Naming rule
+The project and the GitHub repo are named RogControl. That is the only project name to use in files, docs, comments and commit messages. An earlier working name was retired at the user's request and must not be reintroduced anywhere in the repo. (The AI tools cannot rename repos; the user did the rename on GitHub.)
 
 ## What the app is
-RogControl: WPF tray app (.NET 8, C# 12, WinExe, requires admin) for the ASUS ROG Strix G16 G614PW (Ryzen 9 8940HX, RTX 5080). It does three things: automatic power state (saver / performance), battery charge limit + health, and linked fan control (max of CPU/GPU temp). Everything has a dry-run switch (ON by default). The GitHub repo is still named Ventus; the user will rename it to RogControl manually (the AI tools cannot rename repos).
+RogControl: WPF tray app (.NET 8, C# 12, WinExe, requires admin) for the ASUS ROG Strix G16 G614PW (Ryzen 9 8940HX, RTX 5080). It does three things: automatic power state (saver / performance), battery charge limit + health, and linked fan control (max of CPU/GPU temp). Everything has a dry-run switch (ON by default). Repo: RileyRean/RogControl (private).
 
 ## File map
 | Path | What it does | Touch it when |
@@ -68,3 +71,4 @@ ASUS device IDs and result codes: battery limit 0x00120057, performance mode 0x0
 - Repo writes (create_or_update_file / push_files) need a confirm_action first with identical arguments; one confirmation covers one write.
 - The assistant cannot read generated images as files, cannot rename or delete repos.
 - Safety first: new hardware-writing features go behind dry run and a self-test gate.
+- Naming: the project is RogControl only; never reintroduce the retired working name in files, comments or commit messages.
