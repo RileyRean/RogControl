@@ -16,6 +16,7 @@ namespace RogControl
             bool created;
             _mutex = new Mutex(true, "RogControl_SingleInstance", out created);
             if (!created) { Shutdown(); return; }
+            if (!PawnIoCheck.Confirm()) { Shutdown(); return; }
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             _win = new MainWindow();
             MainWindow = _win;

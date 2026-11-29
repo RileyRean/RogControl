@@ -6,10 +6,14 @@ using RogControl.Models;
 namespace RogControl.Services
 {
     // Both fans follow max(CPU temp, GPU temp); each fan keeps its own curve.
-    // Implementation: the firmware fan curves are rewritten as flat curves at the computed percentage.
+    // Firmware curves are rewritten as flat curves at the computed percentage,
+    // with a failsafe ramp above the current temperature in case the app dies.
     public class FanLinkService
     {
         static readonly byte[] TempPoints = { 30, 40, 50, 60, 70, 80, 90, 100 };
+        double _curCpu = -1, _curGpu = -1;
+        double _lastT = double.NaN, _lastWriteT = double.NaN;
+        DateTime _lastTick = DateTime.MinValue;
         int _lastCpu = -100, _lastGpu = -100;
         DateTime _lastWrite = DateTime.MinValue;
         bool _tookOver;
@@ -28,45 +32,88 @@ namespace RogControl.Services
             {
                 if (t >= c[i].Temp && t <= c[i + 1].Temp)
                 {
-                    double f = (t - c[i].Temp) / (double)(c[i + 1].Temp - c[i].Temp);
+                    double span = c[i + 1].Temp - c[i].Temp;
+                    if (span <= 0) return c[i + 1].Percent;
+                    double f = (t - c[i].Temp) / span;
                     return (int)Math.Round(c[i].Percent + f * (c[i + 1].Percent - c[i].Percent));
                 }
             }
             return 50;
         }
 
+        // Moves the applied percentage toward the target at the configured speed.
+        static double Step(double cur, int target, double dt, bool instantUp, AppSettings s)
+        {
+            if (cur < 0) return target;
+            if (target > cur)
+            {
+                if (instantUp || s.FanRampUpSeconds <= 0) return target;
+                return Math.Min(target, cur + 100.0 * dt / s.FanRampUpSeconds);
+            }
+            if (target < cur)
+            {
+                if (s.FanRampDownSeconds <= 0) return target;
+                return Math.Max(target, cur - 100.0 * dt / s.FanRampDownSeconds);
+            }
+            return cur;
+        }
+
         public string Tick(double cpuT, double gpuT, AppSettings s, AsusAcpi acpi, bool dry)
         {
-            if (!s.FanLinkEnabled) { Restore(acpi, dry); return "Linked fans disabled (firmware control)"; }
-            bool hasC = !double.IsNaN(cpuT), hasG = !double.IsNaN(gpuT);
-            if (!hasC && !hasG) { Restore(acpi, dry); return "No temperature readings - firmware control"; }
-            double t = Math.Max(hasC ? cpuT : -1, hasG ? gpuT : -1);
-            EffectiveTemp = t;
-            CpuPct = Interp(s.CpuFanCurve, t);
-            GpuPct = Interp(s.GpuFanCurve, t);
-            if (t >= s.FanSafetyTemp) { CpuPct = 100; GpuPct = 100; }
+            if (!s.FanLinkEnabled) { Reset(acpi, dry); return "Linked fans disabled (firmware control)"; }
+            if (double.IsNaN(cpuT) || double.IsNaN(gpuT))
+            {
+                Reset(acpi, dry);
+                return "CPU or GPU temperature missing - firmware control (both are required; is PawnIO installed?)";
+            }
 
-            string head = "Effective temp " + t.ToString("0") + "C -> CPU fan " + CpuPct + "%, GPU fan " + GpuPct + "%";
+            double t = Math.Max(cpuT, gpuT);
+            EffectiveTemp = t;
+            int tgtC = Interp(s.CpuFanCurve, t);
+            int tgtG = Interp(s.GpuFanCurve, t);
+            bool safety = t >= s.FanSafetyTemp;
+            if (safety) { tgtC = 100; tgtG = 100; }
+
+            DateTime now = DateTime.Now;
+            double dt = _lastTick == DateTime.MinValue ? 0 : Math.Min(10, Math.Max(0.1, (now - _lastTick).TotalSeconds));
+            bool sudden = s.FanSuddenRiseC > 0 && !double.IsNaN(_lastT) && (t - _lastT) >= s.FanSuddenRiseC;
+            _lastT = t;
+            _lastTick = now;
+            bool instantUp = safety || sudden;
+            _curCpu = Step(_curCpu, tgtC, dt, instantUp, s);
+            _curGpu = Step(_curGpu, tgtG, dt, instantUp, s);
+            CpuPct = (int)Math.Round(_curCpu);
+            GpuPct = (int)Math.Round(_curGpu);
+
+            string head = "Effective temp " + t.ToString("0") + "C -> CPU fan " + CpuPct + "% (target " + tgtC + "%), GPU fan " + GpuPct + "% (target " + tgtG + "%)"
+                + (sudden ? " [sudden load]" : "") + (safety ? " [SAFETY]" : "");
             if (!s.FanWritesEnabled) return head + " (preview only - writes off)";
 
-            bool changed = Math.Abs(CpuPct - _lastCpu) >= 3 || Math.Abs(GpuPct - _lastGpu) >= 3 || CpuPct == 100 != (_lastCpu == 100);
-            bool stale = (DateTime.Now - _lastWrite).TotalSeconds > 20;
+            bool changed = Math.Abs(CpuPct - _lastCpu) >= 3 || Math.Abs(GpuPct - _lastGpu) >= 3
+                || (CpuPct == 100) != (_lastCpu == 100) || (GpuPct == 100) != (_lastGpu == 100)
+                || double.IsNaN(_lastWriteT) || Math.Abs(t - _lastWriteT) >= 4;
+            bool stale = (now - _lastWrite).TotalSeconds > 20;
             if (!changed && !stale) return head + " (holding)";
 
             if (dry)
             {
                 if (changed) Log.Info("[DRYRUN] Would write fan curves: CPU " + CpuPct + "%, GPU " + GpuPct + "% at " + t.ToString("0") + "C");
-                _lastCpu = CpuPct; _lastGpu = GpuPct; _lastWrite = DateTime.Now;
+                _lastCpu = CpuPct; _lastGpu = GpuPct; _lastWrite = now; _lastWriteT = t;
                 return head + " (dry run)";
             }
             if (!acpi.TryOpen()) return head + " (ATKACPI unavailable)";
-            if (!_tookOver) { _savedMode = acpi.DeviceGet(AsusAcpi.DEV_PERF_MODE); Log.Info("Fan takeover; saved performance mode " + _savedMode); }
-            int r1 = acpi.DeviceSet(AsusAcpi.DEV_CPU_FAN_CURVE, Flat(CpuPct));
-            int r2 = acpi.DeviceSet(AsusAcpi.DEV_GPU_FAN_CURVE, Flat(GpuPct));
+            if (!_tookOver)
+            {
+                _savedMode = acpi.DeviceGet(AsusAcpi.DEV_PERF_MODE);
+                Log.Info("Fan takeover; saved performance mode " + _savedMode);
+            }
+            int r1 = acpi.DeviceSet(AsusAcpi.DEV_CPU_FAN_CURVE, Failsafe(CpuPct, t));
+            int r2 = acpi.DeviceSet(AsusAcpi.DEV_GPU_FAN_CURVE, Failsafe(GpuPct, t));
             if (r1 == 1 && r2 == 1)
             {
-                _tookOver = true; _failures = 0;
-                _lastCpu = CpuPct; _lastGpu = GpuPct; _lastWrite = DateTime.Now;
+                _tookOver = true;
+                _failures = 0;
+                _lastCpu = CpuPct; _lastGpu = GpuPct; _lastWrite = now; _lastWriteT = t;
                 if (changed) Log.Info("Fan curves written: CPU " + CpuPct + "%, GPU " + GpuPct + "% at " + t.ToString("0") + "C");
                 return head + " (applied)";
             }
@@ -81,17 +128,34 @@ namespace RogControl.Services
             return head + " (write failed)";
         }
 
-        static byte[] Flat(int pct)
+        // Flat at the applied percentage up to 8C above the current temperature,
+        // then rising steeply. If the app dies, the firmware still ramps the fans up.
+        static byte[] Failsafe(int pct, double effTemp)
         {
             var d = new byte[16];
-            for (int i = 0; i < 8; i++) { d[i] = TempPoints[i]; d[8 + i] = (byte)Math.Max(0, Math.Min(100, pct)); }
+            double knee = effTemp + 8;
+            for (int i = 0; i < 8; i++)
+            {
+                d[i] = TempPoints[i];
+                double p = TempPoints[i] <= knee ? pct : pct + (TempPoints[i] - knee) * 6;
+                d[8 + i] = (byte)Math.Max(0, Math.Min(100, (int)p));
+            }
             return d;
+        }
+
+        void Reset(AsusAcpi acpi, bool dry)
+        {
+            _curCpu = -1; _curGpu = -1;
+            _lastT = double.NaN; _lastWriteT = double.NaN;
+            _lastTick = DateTime.MinValue;
+            Restore(acpi, dry);
         }
 
         public void Restore(AsusAcpi acpi, bool dry)
         {
             if (!_tookOver) return;
-            _tookOver = false; _lastCpu = _lastGpu = -100;
+            _tookOver = false;
+            _lastCpu = -100; _lastGpu = -100;
             if (dry || _savedMode == int.MinValue || !acpi.TryOpen()) return;
             int r = acpi.DeviceSet(AsusAcpi.DEV_PERF_MODE, _savedMode);
             Log.Info("Fans returned to firmware curves (mode " + _savedMode + ", result " + r + ")");

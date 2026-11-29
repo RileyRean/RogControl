@@ -54,6 +54,12 @@ namespace RogControl.Models
         public bool FanLinkEnabled { get; set; } = false;
         public bool FanWritesEnabled { get; set; } = false;
         public int FanSafetyTemp { get; set; } = 88;
+        // Seconds for the fans to go 0 -> 100% when the target rises (0 = instant)
+        public double FanRampUpSeconds { get; set; } = 4;
+        // Seconds for the fans to go 100 -> 0% when the target falls (0 = instant)
+        public double FanRampDownSeconds { get; set; } = 20;
+        // If temperature rises by this many C between two polls, skip the ramp-up and jump to target (0 = off)
+        public double FanSuddenRiseC { get; set; } = 4;
         public List<FanPoint> CpuFanCurve { get; set; } = DefaultCurve();
         public List<FanPoint> GpuFanCurve { get; set; } = DefaultCurve();
 
