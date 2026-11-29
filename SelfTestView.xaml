@@ -1,0 +1,38 @@
+<UserControl x:Class="RogControl.SelfTestView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Margin="18">
+            <TextBlock Text="Self-test" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Text="Checks that every subsystem is available and working. Fan writes and the charge limit stay locked until their tests pass." Foreground="#9AA0B0" TextWrapping="Wrap" Margin="0,4,0,10"/>
+            <WrapPanel>
+                <Button x:Name="btnRun" Content="Run self-test (read-only)" Click="BtnRun_Click"/>
+                <Button x:Name="btnCharge" Content="Battery write test (98%)" Click="BtnCharge_Click"/>
+                <Button x:Name="btnFan" Content="Fan test (ramp to 100%)" Click="BtnFan_Click"/>
+                <Button Content="Copy report" Click="BtnCopy_Click"/>
+                <Button Content="Reset test results" Click="BtnReset_Click"/>
+            </WrapPanel>
+            <TextBlock x:Name="txGateCharge" Margin="0,10,0,2"/>
+            <TextBlock x:Name="txGateFan" Margin="0,0,0,8"/>
+            <TextBlock x:Name="txSummary" FontWeight="SemiBold" Margin="0,4,0,6"/>
+            <ItemsControl x:Name="icResults">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Grid Margin="0,3">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="52"/>
+                                <ColumnDefinition Width="100"/>
+                                <ColumnDefinition Width="210"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding Icon}" Foreground="{Binding Tint}" FontWeight="Bold"/>
+                            <TextBlock Grid.Column="1" Text="{Binding Area}" Foreground="#9AA0B0"/>
+                            <TextBlock Grid.Column="2" Text="{Binding Name}" TextWrapping="Wrap"/>
+                            <TextBlock Grid.Column="3" Text="{Binding Message}" TextWrapping="Wrap"/>
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

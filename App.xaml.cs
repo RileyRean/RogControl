@@ -20,6 +20,7 @@ namespace RogControl
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             _win = new MainWindow();
             MainWindow = _win;
+            AddSelfTestTab(_win);
             _tray = new TrayService(_win);
             if (!_win.Engine.Settings.StartMinimized) _win.Show();
         }
@@ -29,6 +30,29 @@ namespace RogControl
             if (_tray != null) _tray.Dispose();
             if (_win != null) _win.Engine.Shutdown();
             base.OnExit(e);
+        }
+
+        // Adds the Self-test tab (before the Log tab) without touching MainWindow.xaml.
+        static void AddSelfTestTab(MainWindow w)
+        {
+            var tabs = FindTabs(w);
+            if (tabs == null) return;
+            var item = new System.Windows.Controls.TabItem { Header = "Self-test", Content = new SelfTestView() };
+            tabs.Items.Insert(System.Math.Max(0, tabs.Items.Count - 1), item);
+        }
+
+        static System.Windows.Controls.TabControl FindTabs(object node)
+        {
+            var dep = node as DependencyObject;
+            if (dep == null) return null;
+            var t = dep as System.Windows.Controls.TabControl;
+            if (t != null) return t;
+            foreach (object child in LogicalTreeHelper.GetChildren(dep))
+            {
+                var r = FindTabs(child);
+                if (r != null) return r;
+            }
+            return null;
         }
     }
 }

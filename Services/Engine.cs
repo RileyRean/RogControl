@@ -61,7 +61,15 @@ namespace RogControl.Services
             else PowerReason = "Power manager disabled";
 
             ChargeStatus = Charge.Tick(Battery, s, Acpi, dry);
-            FanStatus = Fans.Tick(CpuTemp, GpuTemp, s, Acpi, dry);
+
+            // Fan writes stay locked until the fan self-test has passed; locked means preview/dry run only.
+            if (SelfTestGate.FanTestRunning) FanStatus = "Fan self-test running - linked fans paused";
+            else
+            {
+                bool fanLocked = !SelfTestGate.FanOk();
+                FanStatus = Fans.Tick(CpuTemp, GpuTemp, s, Acpi, dry || fanLocked);
+                if (fanLocked && s.FanWritesEnabled && !dry) FanStatus += " [LOCKED: pass the fan self-test to enable writes]";
+            }
         }
 
         public void FullChargeNow()

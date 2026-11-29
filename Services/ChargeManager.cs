@@ -49,6 +49,11 @@ namespace RogControl.Services
                 else if (mins >= s.PluggedMinutesBeforeLimit) { target = s.ChargeLimitPercent; status = "Plugged " + (int)mins + " min - limit " + target + "% active"; }
                 else { target = 100; status = "Plugged " + (int)mins + " min - limit " + s.ChargeLimitPercent + "% in " + (int)(s.PluggedMinutesBeforeLimit - mins) + " min"; }
             }
+
+            // Limiting below 100% stays locked until the battery write test has passed (raising to 100% is always allowed).
+            if (target < 100 && !dry && !SelfTestGate.ChargeOk(s))
+                return status + " - LOCKED: pass the battery write test (Self-test tab) to enable the limit";
+
             if (target != _lastApplied)
             {
                 if (SetLimit(target, s, acpi, dry)) _lastApplied = target;
