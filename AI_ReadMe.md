@@ -1,6 +1,6 @@
 # AI_ReadMe (AI reference, terse)
 
-Name: RogControl only. Never use the retired earlier name in files, comments or commits. Repo: RileyRean/RogControl (private), branch main. Updated 2026-11-29.
+Name: RogControl only. Never use the retired earlier name in files, comments or commits. Repo: RileyRean/RogControl (private), branch main. Updated 2026-11-29 (review after commit ad6b077).
 Stack: WPF, .NET 8, C#, WinExe, admin manifest, ImplicitUsings off, Nullable off. Packages: System.Management, LibreHardwareMonitorLib. Target HW: ASUS ROG Strix G16 G614PW.
 Function: power state (saver/performance), battery limit + health, linked fans max(CPU,GPU). Dry run default ON.
 
@@ -40,20 +40,39 @@ Engine.TickAsync: GPU -> CPU temp -> battery -> game -> PowerManager -> ChargeMa
 - Prefer new files over editing big ones; push_files resends whole files.
 
 ## Unverified (flag when relevant)
-ASUS IDs: battery limit 0x00120057, perf mode 0x00120075, CPU fan 0x00110024, GPU fan 0x00110025, IOCTL 0x0022240C, success==1 (from memory of G-Helper). Also: overlay names OVERLAY_SCHEME_MIN/HIGH, PawnIO detection, firmware obeying failsafe curves. Nothing has been compiled or run by the AI.
+ASUS IDs: battery limit 0x00120057, perf mode 0x00120075, CPU fan 0x00110024, GPU fan 0x00110025, IOCTL 0x0022240C, success==1 (from memory of G-Helper). Also: overlay names OVERLAY_SCHEME_MIN/HIGH, PawnIO detection, firmware obeying failsafe curves, README mermaid.ink image rendering. Nothing has been compiled or run by the AI.
 
-## TODO (not applied)
-1. StartupService: schtasks default blocks start on battery -> use Register-ScheduledTask -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
-2. Dry run off does not re-apply power state -> set Power.Current = PState.Unknown in ChkDry_Click and Engine.SettingsChanged
-3. OnClosing blocks logoff -> set MainWindow.Exiting = true on SessionEnding
-4. Plugged timer restarts with app -> on first tick, if OnAc and Percent >= limit, backdate _pluggedSince
-5. Boost stays off after exit/crash in saver -> restore PerformanceBoostMode in Engine.Shutdown
-6. No UI fields for FanRampUpSeconds / FanRampDownSeconds / FanSuddenRiseC
-7. Dark title bar: DwmSetWindowAttribute (attr 20, 35, 36, 34) in MainWindow.OnSourceInitialized
-8. bin/ obj/ committed -> .gitignore + git rm -r --cached
-9. Planned: crash flag file, watchdog, stale-sensor check, per-component temp ceilings, fan RPM check
+## TODO (review 2026-11-29, priority order)
+P0 build
+- Whole project never compiled. First action when the user reports errors: fix from the Visual Studio Error List. Likely spots: SelfTest.cs tuple lambdas, LibreHardwareMonitorLib 0.9.6 API in SensorService (Computer, HardwareType, SensorType), System.Management 10.0.2 on net8.
+
+P1 safety (before enabling any hardware write)
+- S1 Fan test restore relies on writing the saved perf mode to reset curves (unverified). If curves stay at 100% after the test, add an explicit default-curve write or tell the user to cycle the Armoury Crate mode.
+- S2 If the app dies mid charge test, limit stays at 98. If it dies mid fan test, fans stay 100 (safe direction).
+- S3 Fan failsafe curve behaviour in firmware unverified; add crash flag file (restore on next start), watchdog, stale-sensor check, per-component temp ceilings, fan RPM check.
+- S4 Fan gate (FanPassed) is not tied to app version or device; only the charge gate is tied to the device ID. Consider storing app version and invalidating on change.
+- S5 CPU boost stays disabled after exit/crash in saver -> restore PerformanceBoostMode in Engine.Shutdown.
+
+P2 behaviour fixes
+- F1 StartupService: schtasks default blocks start on battery -> Register-ScheduledTask -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+- F2 Dry run off does not re-apply power state -> set Power.Current = PState.Unknown in ChkDry_Click and Engine.SettingsChanged
+- F3 OnClosing blocks logoff -> set MainWindow.Exiting = true on SessionEnding
+- F4 Plugged timer restarts with app -> on first tick, if OnAc and Percent >= limit, backdate _pluggedSince
+- F5 Locked fan writes log '[DRYRUN] Would write fan curves' while dry run is off (Engine passes dry=true). Add a clear 'locked' log or a separate flag.
+- F6 GPU poll via nvidia-smi can keep the dGPU awake; consider Windows GPU counters.
+- F7 PawnIO detection (service key / Program Files folder) unverified; wrong result nags or lets the user continue silently.
+- F8 SelfTest 'Process scan' does not dispose Process objects.
+
+P3 UI and repo
+- U1 No UI fields for FanRampUpSeconds / FanRampDownSeconds / FanSuddenRiseC (only in settings.json).
+- U2 Dark title bar: DwmSetWindowAttribute (attr 20, 35, 36, 34) in MainWindow.OnSourceInitialized.
+- U3 Self-test tab is inserted from App.xaml.cs by code; move into MainWindow.xaml if preferred.
+- R1 bin/ and obj/ are committed (user re-uploaded them); add .gitignore (bin/ obj/ .vs/ *.user) and git rm -r --cached. They may contain the flagged WinRing0 driver.
+- R2 README mermaid.ink image not render-checked; the Mermaid source block is the fallback.
+- R3 zips/ folder never created (user dropped the idea; ignore unless asked).
 
 ## Workflow
 - Writes: confirm_action first with identical args; updates need current sha; push_files for multi-file.
 - Cannot compile/run, cannot read generated images as files, cannot rename/delete repos. Ask for the Visual Studio Error List on failures.
 - User: Sebastian, direct, informal, wants concise answers and exact edit locations (step by step), not a C# developer. New hardware-writing features go behind dry run + self-test gate.
+- Other AIs (the user may hand this file to one): same rules; do not claim anything is verified without a build or test result from the user.
