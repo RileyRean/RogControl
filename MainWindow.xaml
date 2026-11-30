@@ -109,10 +109,13 @@
                     <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                         <TextBlock Text="Calibration reminder every (days)" Margin="0,5,10,0"/><TextBox x:Name="tbCalDays" Width="80"/>
                     </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                    <CheckBox x:Name="chkChargeBypass" Content="Bypass the battery write test (apply the limit without passing the self-test)" Margin="0,16,0,4"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <Button Content="Apply limit now" Click="BtnApplyLimit_Click"/>
                         <Button Content="Full charge 100% (until unplugged)" Click="BtnFull_Click"/>
                         <Button Content="Start calibration charge" Click="BtnCal_Click"/>
                     </StackPanel>
+                    <TextBlock x:Name="txApplyStatus" Foreground="#9AA0B0" Margin="0,6,0,0" TextWrapping="Wrap"/>
                 </StackPanel></ScrollViewer>
             </TabItem>
             <TabItem Header="Fans">

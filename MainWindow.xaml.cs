@@ -128,6 +128,7 @@ namespace RogControl
             chkLimit.IsChecked = s.ChargeLimitEnabled; slLimit.Value = s.ChargeLimitPercent;
             txLimitVal.Text = s.ChargeLimitPercent + "%";
             tbPlug.Text = s.PluggedMinutesBeforeLimit.ToString(); tbDevId.Text = s.AsusBatteryLimitDeviceId;
+            chkChargeBypass.IsChecked = s.ChargeBypassTest;
             tbCalDays.Text = s.CalibrationReminderDays.ToString();
             chkFan.IsChecked = s.FanLinkEnabled; chkFanWrite.IsChecked = s.FanWritesEnabled;
             tbSafety.Text = s.FanSafetyTemp.ToString();
@@ -217,6 +218,7 @@ namespace RogControl
             s.ExtraGameFolders = Lines(tbFolders); s.ManualProcesses = Lines(tbManual); s.IgnoredProcesses = Lines(tbIgnore);
             s.ChargeLimitEnabled = chkLimit.IsChecked == true; s.ChargeLimitPercent = (int)slLimit.Value;
             s.PluggedMinutesBeforeLimit = I(tbPlug, 30, 0, 100000); s.AsusBatteryLimitDeviceId = tbDevId.Text.Trim();
+            s.ChargeBypassTest = chkChargeBypass.IsChecked == true;
             s.CalibrationReminderDays = I(tbCalDays, 90, 1, 3650);
             s.FanLinkEnabled = chkFan.IsChecked == true; s.FanWritesEnabled = chkFanWrite.IsChecked == true;
             s.FanSafetyTemp = I(tbSafety, 88, 60, 105);
@@ -230,6 +232,30 @@ namespace RogControl
             Engine.SettingsChanged();
             LoadToUi();
             Log.Info("Settings saved");
+            var _ = TickAsync();
+        }
+
+        void BtnApplyLimit_Click(object sender, RoutedEventArgs e)
+        {
+            var s = Engine.Settings;
+            s.ChargeLimitEnabled = true;
+            chkLimit.IsChecked = true;
+            s.ChargeLimitPercent = (int)slLimit.Value;
+            s.ChargeBypassTest = chkChargeBypass.IsChecked == true;
+            s.AsusBatteryLimitDeviceId = tbDevId.Text.Trim();
+            ConfigService.Save(s);
+            if (!s.ChargeBypassTest && !SelfTestGate.ChargeOk(s))
+            {
+                txApplyStatus.Text = "Locked: run the battery write test on the Self-test tab, or tick the bypass box above.";
+                return;
+            }
+            Engine.Charge.ApplyOverride = true;
+            Engine.Charge.FullOverride = false;
+            Engine.Charge.Calibrating = false;
+            Engine.Charge.Reset();
+            txApplyStatus.Text = (s.DryRun ? "Dry run is ON - nothing is written to the laptop. " : "")
+                + (Engine.Battery.OnAc ? "Applying the " + s.ChargeLimitPercent + "% limit now." : "On battery - the " + s.ChargeLimitPercent + "% limit is applied as soon as you plug in.");
+            Log.Info("Apply limit now: " + s.ChargeLimitPercent + "% (bypass test: " + s.ChargeBypassTest + ")");
             var _ = TickAsync();
         }
 

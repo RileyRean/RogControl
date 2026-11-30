@@ -11,11 +11,12 @@ namespace RogControl.Services
         int _lastApplied = -1;
         DateTime _failAt = DateTime.MinValue;
         public bool FullOverride;
+        public bool ApplyOverride;
         public bool Calibrating;
 
         public void Reset() { _lastApplied = -1; _failAt = DateTime.MinValue; }
 
-        public void StartCalibration() { Calibrating = true; Reset(); }
+        public void StartCalibration() { Calibrating = true; ApplyOverride = false; Reset(); }
 
         public string Tick(BatteryInfo b, AppSettings s, AsusAcpi acpi, bool dry)
         {
@@ -23,7 +24,7 @@ namespace RogControl.Services
             if (_first || b.OnAc != _prevAc)
             {
                 _pluggedSince = b.OnAc ? DateTime.Now : (DateTime?)null;
-                if (!b.OnAc) FullOverride = false;
+                if (!b.OnAc) { FullOverride = false; ApplyOverride = false; }
                 _prevAc = b.OnAc;
                 _first = false;
             }
@@ -46,13 +47,14 @@ namespace RogControl.Services
                     }
                 }
                 else if (FullOverride) { target = 100; status = "Full charge override active until unplugged"; }
+                else if (ApplyOverride) { target = s.ChargeLimitPercent; status = "Limit " + target + "% applied manually (until unplugged)"; }
                 else if (!s.ChargeLimitEnabled) { target = 100; status = "Charge limit disabled"; }
                 else if (mins >= s.PluggedMinutesBeforeLimit) { target = s.ChargeLimitPercent; status = "Plugged " + (int)mins + " min - limit " + target + "% active"; }
                 else { target = 100; status = "Plugged " + (int)mins + " min - limit " + s.ChargeLimitPercent + "% in " + (int)(s.PluggedMinutesBeforeLimit - mins) + " min"; }
             }
 
-            if (target < 100 && !dry && !SelfTestGate.ChargeOk(s))
-                return status + " - LOCKED: pass the battery write test (Self-test tab) to enable the limit";
+            if (target < 100 && !dry && !s.ChargeBypassTest && !SelfTestGate.ChargeOk(s))
+                return status + " - LOCKED: pass the battery write test (Self-test tab) or tick the bypass box on the Battery tab";
 
             if (target != _lastApplied)
             {

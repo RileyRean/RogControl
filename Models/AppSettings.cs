@@ -37,6 +37,7 @@ namespace RogControl.Models
         public int ChargeLimitPercent { get; set; } = 80;
         public int PluggedMinutesBeforeLimit { get; set; } = 30;
         public string AsusBatteryLimitDeviceId { get; set; } = "0x00120057";
+        public bool ChargeBypassTest { get; set; } = false;
         public int CalibrationReminderDays { get; set; } = 90;
         public DateTime LastCalibration { get; set; } = DateTime.MinValue;
 
