@@ -2,6 +2,25 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="RogControl" Height="720" Width="900" Background="#1B1B1F" WindowStartupLocation="CenterScreen">
+    <Window.Resources>
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="#26262B"/>
+            <Setter Property="BorderBrush" Value="#3A3D48"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="14,10"/>
+            <Setter Property="Margin" Value="0,0,8,8"/>
+        </Style>
+        <Style x:Key="CardLabel" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#9AA0B0"/>
+            <Setter Property="FontSize" Value="12"/>
+        </Style>
+        <Style x:Key="CardValue" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="#E6E6E6"/>
+            <Setter Property="FontSize" Value="24"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+        </Style>
+    </Window.Resources>
     <Grid Margin="12">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
         <DockPanel Grid.Row="0" Margin="0,0,0,10">
@@ -11,10 +30,19 @@
         </DockPanel>
         <TabControl Grid.Row="1" Background="#1B1B1F" BorderBrush="#3A3D48">
             <TabItem Header="Dashboard">
-                <StackPanel Margin="18">
-                    <TextBlock x:Name="txGpu" FontSize="18" Margin="0,0,0,6"/>
-                    <TextBlock x:Name="txTemps" FontSize="15" Margin="0,0,0,6"/>
-                    <TextBlock x:Name="txGame" FontSize="15" Margin="0,0,0,6"/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
+                    <UniformGrid Columns="3">
+                        <Border Style="{StaticResource Card}"><StackPanel><TextBlock Text="CPU temperature" Style="{StaticResource CardLabel}"/><TextBlock x:Name="tvCpuTemp" Style="{StaticResource CardValue}"/></StackPanel></Border>
+                        <Border Style="{StaticResource Card}"><StackPanel><TextBlock Text="GPU temperature" Style="{StaticResource CardLabel}"/><TextBlock x:Name="tvGpuTemp" Style="{StaticResource CardValue}"/></StackPanel></Border>
+                        <Border Style="{StaticResource Card}"><StackPanel><TextBlock Text="Effective temperature (fans)" Style="{StaticResource CardLabel}"/><TextBlock x:Name="tvEffTemp" Style="{StaticResource CardValue}"/></StackPanel></Border>
+                        <Border Style="{StaticResource Card}"><StackPanel><TextBlock Text="GPU load" Style="{StaticResource CardLabel}"/><TextBlock x:Name="tvGpuLoad" Style="{StaticResource CardValue}"/></StackPanel></Border>
+                        <Border Style="{StaticResource Card}"><StackPanel><TextBlock Text="CPU fan" Style="{StaticResource CardLabel}"/><TextBlock x:Name="tvCpuFan" Style="{StaticResource CardValue}"/></StackPanel></Border>
+                        <Border Style="{StaticResource Card}"><StackPanel><TextBlock Text="GPU fan" Style="{StaticResource CardLabel}"/><TextBlock x:Name="tvGpuFan" Style="{StaticResource CardValue}"/></StackPanel></Border>
+                        <Border Style="{StaticResource Card}"><StackPanel><TextBlock Text="Battery" Style="{StaticResource CardLabel}"/><TextBlock x:Name="tvBatt" Style="{StaticResource CardValue}"/></StackPanel></Border>
+                        <Border Style="{StaticResource Card}"><StackPanel><TextBlock Text="Battery health" Style="{StaticResource CardLabel}"/><TextBlock x:Name="tvBattHealth" Style="{StaticResource CardValue}"/></StackPanel></Border>
+                        <Border Style="{StaticResource Card}"><StackPanel><TextBlock Text="Power state" Style="{StaticResource CardLabel}"/><TextBlock x:Name="tvPState" Style="{StaticResource CardValue}"/></StackPanel></Border>
+                    </UniformGrid>
+                    <TextBlock x:Name="txGame" FontSize="15" Margin="0,10,0,6" TextWrapping="Wrap"/>
                     <TextBlock x:Name="txPower" FontSize="15" Margin="0,0,0,2" TextWrapping="Wrap"/>
                     <TextBlock x:Name="txPowerWhy" Foreground="#9AA0B0" Margin="0,0,0,12" TextWrapping="Wrap"/>
                     <TextBlock Text="Power mode" FontWeight="SemiBold" Margin="0,6,0,4"/>
@@ -23,10 +51,9 @@
                         <RadioButton x:Name="rbPerf" Content="Force performance" Checked="Mode_Checked"/>
                         <RadioButton x:Name="rbSaver" Content="Force saver" Checked="Mode_Checked"/>
                     </StackPanel>
-                    <TextBlock x:Name="txBattLine" FontSize="15" Margin="0,22,0,4"/>
-                    <TextBlock x:Name="txCharge" Foreground="#9AA0B0" Margin="0,0,0,10" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="txCharge" Foreground="#9AA0B0" Margin="0,18,0,6" TextWrapping="Wrap"/>
                     <TextBlock x:Name="txFan" Foreground="#9AA0B0" TextWrapping="Wrap"/>
-                </StackPanel>
+                </StackPanel></ScrollViewer>
             </TabItem>
             <TabItem Header="Power and games">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
@@ -45,6 +72,7 @@
                     </Grid>
                     <TextBlock Text="0 disabled, 1 enabled, 2 aggressive, 3 efficient enabled, 4 efficient aggressive" Foreground="#9AA0B0" Margin="0,2,0,8"/>
                     <CheckBox x:Name="chkOverlay" Content="Also switch Windows power mode overlay (powercfg /overlaysetactive)"/>
+                    <CheckBox x:Name="chkEnergy" Content="Windows Energy saver: on in saver mode, off while gaming"/>
                     <StackPanel Orientation="Horizontal" Margin="0,4">
                         <TextBlock Text="Saver overlay" Margin="0,5,8,0"/><TextBox x:Name="tbOvSaver" Width="200"/>
                         <TextBlock Text="Performance overlay" Margin="16,5,8,0"/><TextBox x:Name="tbOvPerf" Width="200"/>
@@ -104,26 +132,23 @@
             <TabItem Header="Keyboard lighting">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
                     <CheckBox x:Name="chkKb" Content="Enable keyboard lighting controls"/>
-                    <TextBlock Text="Color (hex, e.g. FF0000)" Margin="0,12,0,3"/>
-                    <TextBox x:Name="tbKbColor" Width="140"/>
-                    <TextBlock Text="Brightness (0-3)" Margin="0,10,0,3"/>
-                    <Slider x:Name="slKbBright" Minimum="0" Maximum="3" Width="240" IsSnapToTickEnabled="True" TickFrequency="1"/>
-                    <TextBlock Text="Effect" Margin="0,10,0,3"/>
-                    <ComboBox x:Name="cbKbMode" Width="180">
-                        <ComboBoxItem Content="Static" Tag="static"/>
-                        <ComboBoxItem Content="Breathing" Tag="breathing"/>
-                        <ComboBoxItem Content="Color cycle" Tag="cycle"/>
-                        <ComboBoxItem Content="Rainbow" Tag="rainbow"/>
-                        <ComboBoxItem Content="Strobe" Tag="strobe"/>
-                        <ComboBoxItem Content="Off" Tag="off"/>
-                    </ComboBox>
-                    <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
-                        <TextBlock Text="RGB device ID" Margin="0,5,8,0"/><TextBox x:Name="tbKbRgbId" Width="120"/>
-                        <TextBlock Text="Brightness device ID" Margin="16,5,8,0"/><TextBox x:Name="tbKbBrightId" Width="120"/>
+                    <TextBlock Text="Color (hex, e.g. FF2244)" Margin="0,14,0,3"/>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBox x:Name="tbKbColor" Width="120" TextChanged="TbKbColor_Changed"/>
+                        <Border x:Name="bdKbSwatch" Width="36" Height="26" Margin="10,0,0,0" CornerRadius="4" BorderBrush="#3A3D48" BorderThickness="1" Background="#FF0000" VerticalAlignment="Center"/>
                     </StackPanel>
+                    <TextBlock Text="Effect" FontWeight="SemiBold" Margin="0,16,0,4"/>
+                    <WrapPanel>
+                        <RadioButton x:Name="rbKbStatic" GroupName="kbmode" Content="Static" IsChecked="True"/>
+                        <RadioButton x:Name="rbKbBreathing" GroupName="kbmode" Content="Breathing"/>
+                        <RadioButton x:Name="rbKbCycle" GroupName="kbmode" Content="Color cycle"/>
+                        <RadioButton x:Name="rbKbRainbow" GroupName="kbmode" Content="Rainbow"/>
+                        <RadioButton x:Name="rbKbStrobe" GroupName="kbmode" Content="Strobe"/>
+                    </WrapPanel>
+                    <TextBlock Text="Brightness is controlled with the keyboard's own keys." Foreground="#9AA0B0" Margin="0,10,0,0" TextWrapping="Wrap"/>
                     <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
                         <Button Content="Test lighting (read-only)" Click="BtnKbTest_Click"/>
-                        <Button Content="Apply lighting" Click="BtnKbApply_Click" Margin="12,0,0,0"/>
+                        <Button Content="Apply lighting" Click="BtnKbApply_Click"/>
                     </StackPanel>
                     <TextBlock x:Name="txKbStatus" Foreground="#9AA0B0" Margin="0,10,0,0" TextWrapping="Wrap"/>
                 </StackPanel></ScrollViewer>

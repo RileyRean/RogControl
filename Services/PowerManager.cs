@@ -51,9 +51,10 @@ namespace RogControl.Services
         {
             int boost = st == PState.Saver ? s.SaverBoostMode : s.PerformanceBoostMode;
             string overlay = st == PState.Saver ? s.SaverOverlay : s.PerformanceOverlay;
+            int es = st == PState.Saver ? 100 : 0;
             if (dry)
             {
-                Log.Info("[DRYRUN] Would switch to " + st + " (boost mode " + boost + (s.UseOverlay ? ", overlay " + overlay : "") + ") - " + Reason);
+                Log.Info("[DRYRUN] Would switch to " + st + " (boost mode " + boost + (s.UseOverlay ? ", overlay " + overlay : "") + (s.UseEnergySaver ? ", energy saver " + (es == 100 ? "on" : "off") : "") + ") - " + Reason);
                 return;
             }
             string o;
@@ -64,8 +65,22 @@ namespace RogControl.Services
             }
             Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE " + boost);
             Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE " + boost);
+            if (s.UseEnergySaver)
+            {
+                Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + es);
+                Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + es);
+            }
             Run("powercfg", "/setactive SCHEME_CURRENT");
-            Log.Info("Switched to " + st + " (boost mode " + boost + ") - " + Reason);
+            Log.Info("Switched to " + st + " (boost mode " + boost + (s.UseEnergySaver ? ", energy saver " + (es == 100 ? "on" : "off") : "") + ") - " + Reason);
+        }
+
+        public void RestoreEnergySaver(AppSettings s, bool dry)
+        {
+            if (dry || !s.UseEnergySaver || Current == PState.Unknown) return;
+            Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD 0");
+            Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD 20");
+            Run("powercfg", "/setactive SCHEME_CURRENT");
+            Log.Info("Energy saver restored to Windows defaults (battery 20%, plugged in never)");
         }
 
         static void Run(string exe, string args)

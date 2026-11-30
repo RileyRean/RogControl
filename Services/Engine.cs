@@ -62,7 +62,6 @@ namespace RogControl.Services
 
             ChargeStatus = Charge.Tick(Battery, s, Acpi, dry);
 
-            // Fan writes stay locked until the fan self-test has passed; locked means preview/dry run only.
             if (SelfTestGate.FanTestRunning) FanStatus = "Fan self-test running - linked fans paused";
             else
             {
@@ -82,6 +81,7 @@ namespace RogControl.Services
         public void Shutdown()
         {
             try { Fans.Restore(Acpi, Settings.DryRun); } catch { }
+            try { Power.RestoreEnergySaver(Settings, Settings.DryRun); } catch { }
             Sensors.Dispose();
             Acpi.Dispose();
         }

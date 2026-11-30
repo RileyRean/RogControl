@@ -26,6 +26,7 @@ namespace RogControl.Models
         public bool UseOverlay { get; set; } = true;
         public string SaverOverlay { get; set; } = "OVERLAY_SCHEME_MIN";
         public string PerformanceOverlay { get; set; } = "OVERLAY_SCHEME_HIGH";
+        public bool UseEnergySaver { get; set; } = true;
 
         public string SteamPath { get; set; } = @"C:\Program Files (x86)\Steam";
         public List<string> ExtraGameFolders { get; set; } = new List<string> { @"C:\Program Files\Epic Games", @"C:\GOG Games", @"C:\XboxGames" };
@@ -53,10 +54,7 @@ namespace RogControl.Models
         public int KeyboardR { get; set; } = 255;
         public int KeyboardG { get; set; } = 0;
         public int KeyboardB { get; set; } = 0;
-        public int KeyboardBrightness { get; set; } = 2;
         public int KeyboardSpeed { get; set; } = 1;
-        public string KeyboardRgbDeviceId { get; set; } = "0x00050019";
-        public string KeyboardBrightnessDeviceId { get; set; } = "0x00050021";
 
         public bool StartWithWindows { get; set; } = false;
         public bool StartMinimized { get; set; } = false;

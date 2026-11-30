@@ -72,15 +72,29 @@ namespace RogControl
 
         static string T(double v) { return double.IsNaN(v) ? "n/a" : v.ToString("0") + " C"; }
 
+        string FanText(int pct)
+        {
+            var s = Engine.Settings;
+            if (!s.FanLinkEnabled || double.IsNaN(Engine.Fans.EffectiveTemp)) return "firmware";
+            bool live = s.FanWritesEnabled && !s.DryRun && SelfTestGate.FanOk();
+            return pct + "%" + (live ? "" : " (preview)");
+        }
+
         void Refresh()
         {
             var e = Engine; var b = e.Battery;
-            txGpu.Text = "dGPU load: " + (e.GpuOk ? e.GpuUtil + "%" : "n/a (nvidia-smi unavailable)");
-            txTemps.Text = "CPU " + T(e.CpuTemp) + "    GPU " + T(e.GpuTemp);
+            tvCpuTemp.Text = T(e.CpuTemp);
+            tvGpuTemp.Text = e.GpuOk ? T(e.GpuTemp) : "n/a";
+            tvEffTemp.Text = T(e.Fans.EffectiveTemp);
+            tvGpuLoad.Text = e.GpuOk ? e.GpuUtil + "%" : "n/a";
+            tvCpuFan.Text = FanText(e.Fans.CpuPct);
+            tvGpuFan.Text = FanText(e.Fans.GpuPct);
+            tvBatt.Text = b.Present ? b.Percent + "%  " + (b.OnAc ? "AC" : "battery") : "none";
+            tvBattHealth.Text = b.Present ? b.HealthPercent.ToString("0.0") + "%" : "n/a";
+            tvPState.Text = e.Power.Current == PState.Unknown ? "..." : e.Power.Current.ToString();
             txGame.Text = "Running games: " + (e.Game ?? "none detected") + "   (watching " + e.Games.RootCount + " folders, " + e.Games.Installed.Count + " Steam games installed)";
             txPower.Text = "Power state: " + e.Power.Current + (e.Settings.DryRun ? "  (dry run - not applied)" : "");
             txPowerWhy.Text = e.PowerReason;
-            txBattLine.Text = b.Present ? "Battery " + b.Percent + "%  " + (b.OnAc ? "(AC)" : "(on battery)") + "   health " + b.HealthPercent.ToString("0.0") + "%" : "No battery";
             txCharge.Text = e.ChargeStatus;
             txFan.Text = "Fans: " + e.FanStatus;
             txHealth.Text = "Battery health: " + b.HealthPercent.ToString("0.0") + "%";
@@ -105,7 +119,8 @@ namespace RogControl
             tbSaverDelay.Text = s.EnterSaverAfterMinutes.ToString(CultureInfo.InvariantCulture);
             tbPerfDelay.Text = s.EnterPerformanceAfterMinutes.ToString(CultureInfo.InvariantCulture);
             tbBoostSaver.Text = s.SaverBoostMode.ToString(); tbBoostPerf.Text = s.PerformanceBoostMode.ToString();
-            chkOverlay.IsChecked = s.UseOverlay; tbOvSaver.Text = s.SaverOverlay; tbOvPerf.Text = s.PerformanceOverlay;
+            chkOverlay.IsChecked = s.UseOverlay; chkEnergy.IsChecked = s.UseEnergySaver;
+            tbOvSaver.Text = s.SaverOverlay; tbOvPerf.Text = s.PerformanceOverlay;
             tbSteam.Text = s.SteamPath;
             tbFolders.Text = string.Join(Environment.NewLine, s.ExtraGameFolders);
             tbManual.Text = string.Join(Environment.NewLine, s.ManualProcesses);
@@ -120,9 +135,11 @@ namespace RogControl
             tbGpuCurve.Text = string.Join(Environment.NewLine, s.GpuFanCurve.Select(p => p.Temp + "," + p.Percent));
             chkKb.IsChecked = s.KeyboardLightingEnabled;
             tbKbColor.Text = s.KeyboardR.ToString("X2") + s.KeyboardG.ToString("X2") + s.KeyboardB.ToString("X2");
-            slKbBright.Value = s.KeyboardBrightness;
-            foreach (ComboBoxItem i in cbKbMode.Items) if ((string)i.Tag == s.KeyboardLightingMode) { cbKbMode.SelectedItem = i; break; }
-            tbKbRgbId.Text = s.KeyboardRgbDeviceId; tbKbBrightId.Text = s.KeyboardBrightnessDeviceId;
+            rbKbBreathing.IsChecked = s.KeyboardLightingMode == "breathing";
+            rbKbCycle.IsChecked = s.KeyboardLightingMode == "cycle";
+            rbKbRainbow.IsChecked = s.KeyboardLightingMode == "rainbow";
+            rbKbStrobe.IsChecked = s.KeyboardLightingMode == "strobe";
+            rbKbStatic.IsChecked = !(rbKbBreathing.IsChecked == true || rbKbCycle.IsChecked == true || rbKbRainbow.IsChecked == true || rbKbStrobe.IsChecked == true);
             chkStartWin.IsChecked = s.StartWithWindows; chkStartMin.IsChecked = s.StartMinimized;
             tbPoll.Text = s.PollSeconds.ToString();
             ShowInstalled();
@@ -160,19 +177,30 @@ namespace RogControl
             return list.Count >= 2 ? list.OrderBy(x => x.Temp).ToList() : fallback;
         }
 
+        static bool TryHex(string text, out int r, out int g, out int b)
+        {
+            r = g = b = 0;
+            string hex = (text ?? "").Trim().TrimStart('#');
+            int rgb;
+            if (hex.Length != 6 || !int.TryParse(hex, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out rgb)) return false;
+            r = (rgb >> 16) & 255; g = (rgb >> 8) & 255; b = rgb & 255;
+            return true;
+        }
+
+        void TbKbColor_Changed(object sender, TextChangedEventArgs e)
+        {
+            if (bdKbSwatch == null) return;
+            int r, g, b;
+            if (TryHex(tbKbColor.Text, out r, out g, out b))
+                bdKbSwatch.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)r, (byte)g, (byte)b));
+        }
+
         void SaveKb(AppSettings s)
         {
             s.KeyboardLightingEnabled = chkKb.IsChecked == true;
-            string hex = tbKbColor.Text.Trim().TrimStart('#');
-            if (hex.Length == 6 && int.TryParse(hex, System.Globalization.NumberStyles.HexNumber, CultureInfo.InvariantCulture, out int rgb))
-            {
-                s.KeyboardR = (rgb >> 16) & 255; s.KeyboardG = (rgb >> 8) & 255; s.KeyboardB = rgb & 255;
-            }
-            s.KeyboardBrightness = (int)slKbBright.Value;
-            var item = cbKbMode.SelectedItem as ComboBoxItem;
-            s.KeyboardLightingMode = item == null ? "static" : (string)item.Tag;
-            s.KeyboardRgbDeviceId = tbKbRgbId.Text.Trim();
-            s.KeyboardBrightnessDeviceId = tbKbBrightId.Text.Trim();
+            int r, g, b;
+            if (TryHex(tbKbColor.Text, out r, out g, out b)) { s.KeyboardR = r; s.KeyboardG = g; s.KeyboardB = b; }
+            s.KeyboardLightingMode = rbKbBreathing.IsChecked == true ? "breathing" : rbKbCycle.IsChecked == true ? "cycle" : rbKbRainbow.IsChecked == true ? "rainbow" : rbKbStrobe.IsChecked == true ? "strobe" : "static";
         }
 
         void BtnSave_Click(object sender, RoutedEventArgs ev)
@@ -183,7 +211,8 @@ namespace RogControl
             s.GpuThresholdPercent = I(tbThr, 38, 1, 100);
             s.EnterSaverAfterMinutes = D(tbSaverDelay, 2); s.EnterPerformanceAfterMinutes = D(tbPerfDelay, 0.2);
             s.SaverBoostMode = I(tbBoostSaver, 0, 0, 4); s.PerformanceBoostMode = I(tbBoostPerf, 2, 0, 4);
-            s.UseOverlay = chkOverlay.IsChecked == true; s.SaverOverlay = tbOvSaver.Text.Trim(); s.PerformanceOverlay = tbOvPerf.Text.Trim();
+            s.UseOverlay = chkOverlay.IsChecked == true; s.UseEnergySaver = chkEnergy.IsChecked == true;
+            s.SaverOverlay = tbOvSaver.Text.Trim(); s.PerformanceOverlay = tbOvPerf.Text.Trim();
             s.SteamPath = tbSteam.Text.Trim();
             s.ExtraGameFolders = Lines(tbFolders); s.ManualProcesses = Lines(tbManual); s.IgnoredProcesses = Lines(tbIgnore);
             s.ChargeLimitEnabled = chkLimit.IsChecked == true; s.ChargeLimitPercent = (int)slLimit.Value;
