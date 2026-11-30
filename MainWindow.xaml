@@ -161,6 +161,8 @@
                         <TextBlock Text="Polling interval (seconds)" Margin="0,5,10,0"/><TextBox x:Name="tbPoll" Width="70"/>
                     </StackPanel>
                     <Button Content="Rescan game folders" Click="BtnRescan_Click" HorizontalAlignment="Left"/>
+                    <Button Content="Reset all settings to defaults" Click="BtnReset_Click" HorizontalAlignment="Left" Margin="0,18,8,4"/>
+                    <TextBlock Text="Restores every setting on every tab (power, charge limit, fans, keyboard, startup). Self-test results are kept." Foreground="#9AA0B0" TextWrapping="Wrap"/>
                 </StackPanel>
             </TabItem>
             <TabItem Header="Log">

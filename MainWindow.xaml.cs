@@ -233,6 +233,23 @@ namespace RogControl
             var _ = TickAsync();
         }
 
+        void BtnReset_Click(object sender, RoutedEventArgs e)
+        {
+            var answer = System.Windows.MessageBox.Show("Reset ALL settings to defaults?\n\nThis restores power, charge limit, fan curves, keyboard lighting and startup options. Self-test results are kept. Dry run is turned back on.", "Reset to defaults", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            if (answer != MessageBoxResult.Yes) return;
+            var s = Engine.Settings;
+            bool hadStart = s.StartWithWindows;
+            var def = new AppSettings();
+            foreach (var p in typeof(AppSettings).GetProperties())
+                if (p.CanWrite) p.SetValue(s, p.GetValue(def));
+            if (hadStart) StartupService.Set(false);
+            _timer.Interval = TimeSpan.FromSeconds(Math.Max(1, s.PollSeconds));
+            Engine.SettingsChanged();
+            LoadToUi();
+            Log.Info("All settings reset to defaults");
+            var _ = TickAsync();
+        }
+
         void ChkDry_Click(object sender, RoutedEventArgs e)
         {
             Engine.Settings.DryRun = chkDry.IsChecked == true;
