@@ -1,0 +1,1 @@
+G-Helper-compatible ASUS WMI keyboard lighting service: static color, brightness, breathing/off modes, test/read capability, safe apply-only-on-button behavior.
