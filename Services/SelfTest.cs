@@ -224,7 +224,7 @@ namespace RogControl.Services
                 uint id = Convert.ToUInt32(s.AsusBatteryLimitDeviceId.Trim(), 16);
                 int v = _e.Acpi.DeviceGet(id);
                 if (v == int.MinValue) return F("Device " + s.AsusBatteryLimitDeviceId + " did not answer", "The device ID may be wrong for this model");
-                return v >= 0 && v <= 100 ? P("Current limit reads " + v + "%") : W("Unexpected value " + v, "The device ID may be wrong for this model");
+                return v >= 0 && v <= 100 ? P("Current limit reads " + v + "%") : W("Readback value " + v + " is not a percentage", "Normal on many models - the battery write test checks that the firmware accepts the write instead");
             }));
             l.Add(Check(ASU, "Performance mode device readable", () =>
             {
@@ -250,11 +250,10 @@ namespace RogControl.Services
                 return P("Safety " + s.FanSafetyTemp + " C, ramp up " + s.FanRampUpSeconds + " s, ramp down " + s.FanRampDownSeconds + " s");
             }));
 
-            l.Add(Check(KB, "Keyboard lighting WMI", () =>
+            l.Add(Check(KB, "Keyboard lighting (USB HID)", () =>
             {
-                if (!s.KeyboardLightingEnabled) return S("Keyboard lighting controls are disabled");
                 string result = new KeyboardLightingService().Test(s);
-                return result.StartsWith("WMI responded") ? P(result) : W(result, "Try a different RGB device ID or keep Armoury Crate lighting enabled");
+                return result.StartsWith("OK") ? P(result) : W(result, "Close Armoury Crate and try again");
             }));
 
             l.Add(Check(APP, "Conflicting ASUS or tuning apps", () =>
@@ -295,25 +294,25 @@ namespace RogControl.Services
             catch { return new TestResult { Area = A, Name = N, Status = TestStatus.Fail, Detail = "Invalid device ID " + s.AsusBatteryLimitDeviceId, Hint = "Fix it on the Battery tab" }; }
 
             int before = a.DeviceGet(id);
-            if (before == int.MinValue || before < 0 || before > 100)
-            {
-                SelfTestGate.SetCharge(s.AsusBatteryLimitDeviceId, false);
-                return new TestResult { Area = A, Name = N, Status = TestStatus.Fail, Detail = "Could not read the current limit (got " + before + ")", Hint = "The device ID may be wrong for this model" };
-            }
-            int target = before == 98 ? 97 : 98;
+            bool readable = before >= 0 && before <= 100;
+            int target = readable && before == 98 ? 97 : 98;
+            int restoreTo = readable ? before : 100;
             int w1 = a.DeviceSet(id, target);
             int back = a.DeviceGet(id);
-            int w2 = a.DeviceSet(id, before);
+            int w2 = a.DeviceSet(id, restoreTo);
             int restored = a.DeviceGet(id);
-            if (restored != before) { a.DeviceSet(id, before); restored = a.DeviceGet(id); }
-            bool pass = w1 == 1 && back == target && w2 == 1 && restored == before;
+            if (w2 != 1) { w2 = a.DeviceSet(id, restoreTo); restored = a.DeviceGet(id); }
+            bool pass = w1 == 1 && w2 == 1 && (!readable || (back == target && restored == restoreTo));
             SelfTestGate.SetCharge(s.AsusBatteryLimitDeviceId, pass);
-            string detail = "Previous " + before + "% -> set " + target + "% (result " + w1 + ", readback " + back + ") -> restored " + before + "% (result " + w2 + ", readback " + restored + ")";
+            _e.Charge.Reset();
+            string detail = readable
+                ? "Previous " + before + "% -> set " + target + "% (result " + w1 + ", readback " + back + ") -> restored " + restoreTo + "% (result " + w2 + ", readback " + restored + ")"
+                : "Firmware accepted the write: set " + target + "% (result " + w1 + ") then " + restoreTo + "% (result " + w2 + "). This model does not report the limit back, so the limit is re-applied by the app within a few seconds.";
             Log.Info("Charge write test: " + detail + " -> " + (pass ? "PASS" : "FAIL"));
             return new TestResult
             {
                 Area = A, Name = N, Status = pass ? TestStatus.Pass : TestStatus.Fail, Detail = detail,
-                Hint = pass ? null : (restored != before ? "The limit could not be restored - check it in MyASUS now" : "Write or readback did not match; the charge limit stays locked")
+                Hint = pass ? null : "Write was rejected or did not read back; the charge limit stays locked. Check the limit in MyASUS now."
             };
         }
 

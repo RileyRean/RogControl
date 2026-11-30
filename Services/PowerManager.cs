@@ -14,7 +14,6 @@ namespace RogControl.Services
         DateTime _since;
         public string Reason = "";
 
-        // Returns true when 'target' should be applied now.
         public bool Decide(AppSettings s, UserMode mode, bool onAc, bool battPresent, int gpuUtil, string game, out PState target)
         {
             PState want;
@@ -25,11 +24,13 @@ namespace RogControl.Services
             else if (s.SaverOnBattery && battPresent && !onAc) { want = PState.Saver; why = "running on battery"; }
             else
             {
-                bool gpuBusy = s.UseGpuThreshold && gpuUtil > s.GpuThresholdPercent;
+                int thr = s.GpuThresholdPercent;
+                if (Current == PState.Performance) thr = Math.Max(1, thr - 10);
+                bool gpuBusy = s.UseGpuThreshold && gpuUtil > thr;
                 bool busy = game != null || gpuBusy;
                 want = busy ? PState.Performance : PState.Saver;
                 if (game != null) why = "game running: " + game;
-                else if (gpuBusy) why = "GPU " + gpuUtil + "% > " + s.GpuThresholdPercent + "%";
+                else if (gpuBusy) why = "GPU " + gpuUtil + "% > " + thr + "%";
                 else why = "GPU " + gpuUtil + "% and no game";
                 delayMin = want == PState.Saver ? s.EnterSaverAfterMinutes : s.EnterPerformanceAfterMinutes;
             }

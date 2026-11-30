@@ -9,10 +9,11 @@ namespace RogControl.Services
         bool _prevAc;
         bool _first = true;
         int _lastApplied = -1;
+        DateTime _failAt = DateTime.MinValue;
         public bool FullOverride;
         public bool Calibrating;
 
-        public void Reset() { _lastApplied = -1; }
+        public void Reset() { _lastApplied = -1; _failAt = DateTime.MinValue; }
 
         public void StartCalibration() { Calibrating = true; Reset(); }
 
@@ -50,14 +51,17 @@ namespace RogControl.Services
                 else { target = 100; status = "Plugged " + (int)mins + " min - limit " + s.ChargeLimitPercent + "% in " + (int)(s.PluggedMinutesBeforeLimit - mins) + " min"; }
             }
 
-            // Limiting below 100% stays locked until the battery write test has passed (raising to 100% is always allowed).
             if (target < 100 && !dry && !SelfTestGate.ChargeOk(s))
                 return status + " - LOCKED: pass the battery write test (Self-test tab) to enable the limit";
 
             if (target != _lastApplied)
             {
-                if (SetLimit(target, s, acpi, dry)) _lastApplied = target;
-                else status += " (limit write FAILED)";
+                if ((DateTime.Now - _failAt).TotalSeconds >= 60)
+                {
+                    if (SetLimit(target, s, acpi, dry)) { _lastApplied = target; _failAt = DateTime.MinValue; }
+                    else { _failAt = DateTime.Now; status += " (limit write FAILED, retrying in 60 s)"; }
+                }
+                else status += " (last limit write failed, waiting to retry)";
             }
             return status;
         }
