@@ -163,7 +163,15 @@
                     <StackPanel Orientation="Horizontal" Margin="0,10">
                         <TextBlock Text="Polling interval (seconds)" Margin="0,5,10,0"/><TextBox x:Name="tbPoll" Width="70"/>
                     </StackPanel>
-                    <Button Content="Rescan game folders" Click="BtnRescan_Click" HorizontalAlignment="Left"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                        <TextBlock Text="Re-check and re-apply settings every (minutes, 0 = off)" Margin="0,5,10,0"/><TextBox x:Name="tbEnforce" Width="70"/>
+                    </StackPanel>
+                    <CheckBox x:Name="chkKbStart" Content="Re-apply keyboard color at startup and after sleep"/>
+                    <TextBlock x:Name="txEnforce" Foreground="#9AA0B0" Margin="0,6,0,6" TextWrapping="Wrap"/>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="Re-apply all settings now" Click="BtnReapply_Click"/>
+                        <Button Content="Rescan game folders" Click="BtnRescan_Click"/>
+                    </StackPanel>
                     <Button Content="Reset all settings to defaults" Click="BtnReset_Click" HorizontalAlignment="Left" Margin="0,18,8,4"/>
                     <TextBlock Text="Restores every setting on every tab (power, charge limit, fans, keyboard, startup). Self-test results are kept." Foreground="#9AA0B0" TextWrapping="Wrap"/>
                 </StackPanel>

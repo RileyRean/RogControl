@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using Microsoft.Win32;
 using RogControl.Models;
 
 namespace RogControl.Services
@@ -16,6 +17,8 @@ namespace RogControl.Services
         public readonly ChargeManager Charge = new ChargeManager();
         public readonly FanLinkService Fans = new FanLinkService();
 
+        public event Action Resumed;
+
         public int GpuUtil;
         public bool GpuOk;
         public double GpuTemp = double.NaN, CpuTemp = double.NaN;
@@ -28,7 +31,23 @@ namespace RogControl.Services
             Settings = ConfigService.Load();
             Games.Configure(Settings);
             Acpi.TryOpen();
+            SystemEvents.PowerModeChanged += OnPowerMode;
             Log.Info("RogControl started. Dry run: " + Settings.DryRun);
+        }
+
+        void OnPowerMode(object sender, PowerModeChangedEventArgs e)
+        {
+            if (e.Mode != PowerModes.Resume) return;
+            Log.Info("Resumed from sleep - re-applying settings");
+            ReapplyAll();
+            var h = Resumed;
+            if (h != null) h();
+        }
+
+        public void ReapplyAll()
+        {
+            Charge.Reset();
+            Power.Current = PState.Unknown;
         }
 
         public void SettingsChanged()
@@ -56,6 +75,7 @@ namespace RogControl.Services
                     Power.Apply(target, s, dry);
                     Power.Commit(target);
                 }
+                else if (Power.RecheckDue(s)) Power.Apply(Power.Current, s, dry, true);
                 PowerReason = Power.Reason;
             }
             else PowerReason = "Power manager disabled";
@@ -80,6 +100,7 @@ namespace RogControl.Services
 
         public void Shutdown()
         {
+            try { SystemEvents.PowerModeChanged -= OnPowerMode; } catch { }
             try { Fans.Restore(Acpi, Settings.DryRun); } catch { }
             try { Power.RestoreEnergySaver(Settings, Settings.DryRun); } catch { }
             Sensors.Dispose();

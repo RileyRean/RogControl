@@ -9,6 +9,7 @@ namespace RogControl.Services
     public class PowerManager
     {
         public PState Current = PState.Unknown;
+        public DateTime AppliedAt = DateTime.MinValue;
         bool _pending;
         PState _pendingState;
         DateTime _since;
@@ -47,14 +48,20 @@ namespace RogControl.Services
 
         public void Commit(PState st) { Current = st; _pending = false; }
 
-        public void Apply(PState st, AppSettings s, bool dry)
+        public bool RecheckDue(AppSettings s)
+        {
+            return s.EnforceMinutes > 0 && Current != PState.Unknown && (DateTime.Now - AppliedAt).TotalMinutes >= s.EnforceMinutes;
+        }
+
+        public void Apply(PState st, AppSettings s, bool dry, bool recheck = false)
         {
             int boost = st == PState.Saver ? s.SaverBoostMode : s.PerformanceBoostMode;
             string overlay = st == PState.Saver ? s.SaverOverlay : s.PerformanceOverlay;
             int es = st == PState.Saver ? 100 : 0;
+            AppliedAt = DateTime.Now;
             if (dry)
             {
-                Log.Info("[DRYRUN] Would switch to " + st + " (boost mode " + boost + (s.UseOverlay ? ", overlay " + overlay : "") + (s.UseEnergySaver ? ", energy saver " + (es == 100 ? "on" : "off") : "") + ") - " + Reason);
+                if (!recheck) Log.Info("[DRYRUN] Would switch to " + st + " (boost mode " + boost + (s.UseOverlay ? ", overlay " + overlay : "") + (s.UseEnergySaver ? ", energy saver " + (es == 100 ? "on" : "off") : "") + ") - " + Reason);
                 return;
             }
             string o;
@@ -71,7 +78,7 @@ namespace RogControl.Services
                 Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + es);
             }
             Run("powercfg", "/setactive SCHEME_CURRENT");
-            Log.Info("Switched to " + st + " (boost mode " + boost + (s.UseEnergySaver ? ", energy saver " + (es == 100 ? "on" : "off") : "") + ") - " + Reason);
+            Log.Info((recheck ? "Re-checked and re-applied " : "Switched to ") + st + " (boost mode " + boost + (s.UseEnergySaver ? ", energy saver " + (es == 100 ? "on" : "off") : "") + ") - " + Reason);
         }
 
         public void RestoreEnergySaver(AppSettings s, bool dry)

@@ -13,6 +13,7 @@ namespace RogControl.Models
     {
         public bool DryRun { get; set; } = true;
         public int PollSeconds { get; set; } = 3;
+        public int EnforceMinutes { get; set; } = 10;
 
         public bool PowerManagerEnabled { get; set; } = true;
         public bool SaverOnBattery { get; set; } = true;
@@ -51,6 +52,7 @@ namespace RogControl.Models
         public List<FanPoint> GpuFanCurve { get; set; } = DefaultCurve();
 
         public bool KeyboardLightingEnabled { get; set; } = false;
+        public bool KeyboardApplyOnStart { get; set; } = true;
         public string KeyboardLightingMode { get; set; } = "static";
         public int KeyboardR { get; set; } = 255;
         public int KeyboardG { get; set; } = 0;

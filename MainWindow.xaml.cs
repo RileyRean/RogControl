@@ -30,6 +30,8 @@ namespace RogControl
             _timer.Tick += async (s, e) => await TickAsync();
             _timer.Interval = TimeSpan.FromSeconds(Math.Max(1, Engine.Settings.PollSeconds));
             _timer.Start();
+            Engine.Resumed += () => Dispatcher.BeginInvoke(new Action(() => ApplyKeyboardLater("after wake")));
+            ApplyKeyboardLater("at startup");
             var _ = TickAsync();
         }
 
@@ -72,12 +74,32 @@ namespace RogControl
 
         static string T(double v) { return double.IsNaN(v) ? "n/a" : v.ToString("0") + " C"; }
 
+        static string At(DateTime t) { return t == DateTime.MinValue ? "not yet" : t.ToString("HH:mm:ss"); }
+
         string FanText(int pct)
         {
             var s = Engine.Settings;
             if (!s.FanLinkEnabled || double.IsNaN(Engine.Fans.EffectiveTemp)) return "firmware";
             bool live = s.FanWritesEnabled && !s.DryRun && SelfTestGate.FanOk();
             return pct + "%" + (live ? "" : " (preview)");
+        }
+
+        void ApplyKeyboardLater(string why)
+        {
+            var s = Engine.Settings;
+            if (!s.KeyboardLightingEnabled || !s.KeyboardApplyOnStart) return;
+            var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
+            t.Tick += (a, b) =>
+            {
+                t.Stop();
+                var cur = Engine.Settings;
+                if (!cur.KeyboardLightingEnabled) return;
+                if (cur.DryRun) { Log.Info("[DRYRUN] Would re-apply keyboard lighting " + why); return; }
+                string r = _kb.Apply(cur);
+                txKbStatus.Text = r;
+                Log.Info("Keyboard lighting re-applied " + why + ": " + r);
+            };
+            t.Start();
         }
 
         void Refresh()
@@ -97,6 +119,8 @@ namespace RogControl
             txPowerWhy.Text = e.PowerReason;
             txCharge.Text = e.ChargeStatus;
             txFan.Text = "Fans: " + e.FanStatus;
+            txEnforce.Text = "Last applied: power settings " + At(e.Power.AppliedAt) + ", charge limit " + At(e.Charge.AppliedAt)
+                + (e.Settings.EnforceMinutes > 0 ? "   (re-check every " + e.Settings.EnforceMinutes + " min)" : "   (re-check off)");
             txHealth.Text = "Battery health: " + b.HealthPercent.ToString("0.0") + "%";
             txCap.Text = "Design capacity: " + b.DesignMwh.ToString("0") + " mWh  (~" + b.ToMah(b.DesignMwh).ToString("0") + " mAh)";
             txCap2.Text = "Full-charge capacity now: " + b.FullMwh.ToString("0") + " mWh  (~" + b.ToMah(b.FullMwh).ToString("0") + " mAh)";
@@ -143,6 +167,8 @@ namespace RogControl
             rbKbStatic.IsChecked = !(rbKbBreathing.IsChecked == true || rbKbCycle.IsChecked == true || rbKbRainbow.IsChecked == true || rbKbStrobe.IsChecked == true);
             chkStartWin.IsChecked = s.StartWithWindows; chkStartMin.IsChecked = s.StartMinimized;
             tbPoll.Text = s.PollSeconds.ToString();
+            tbEnforce.Text = s.EnforceMinutes.ToString();
+            chkKbStart.IsChecked = s.KeyboardApplyOnStart;
             ShowInstalled();
         }
 
@@ -199,6 +225,7 @@ namespace RogControl
         void SaveKb(AppSettings s)
         {
             s.KeyboardLightingEnabled = chkKb.IsChecked == true;
+            s.KeyboardApplyOnStart = chkKbStart.IsChecked == true;
             int r, g, b;
             if (TryHex(tbKbColor.Text, out r, out g, out b)) { s.KeyboardR = r; s.KeyboardG = g; s.KeyboardB = b; }
             s.KeyboardLightingMode = rbKbBreathing.IsChecked == true ? "breathing" : rbKbCycle.IsChecked == true ? "cycle" : rbKbRainbow.IsChecked == true ? "rainbow" : rbKbStrobe.IsChecked == true ? "strobe" : "static";
@@ -227,11 +254,20 @@ namespace RogControl
             bool oldStart = s.StartWithWindows;
             s.StartWithWindows = chkStartWin.IsChecked == true; s.StartMinimized = chkStartMin.IsChecked == true;
             s.PollSeconds = I(tbPoll, 3, 1, 60);
+            s.EnforceMinutes = I(tbEnforce, 10, 0, 1440);
             _timer.Interval = TimeSpan.FromSeconds(s.PollSeconds);
             if (oldStart != s.StartWithWindows) StartupService.Set(s.StartWithWindows);
             Engine.SettingsChanged();
             LoadToUi();
             Log.Info("Settings saved");
+            var _ = TickAsync();
+        }
+
+        void BtnReapply_Click(object sender, RoutedEventArgs e)
+        {
+            Engine.ReapplyAll();
+            ApplyKeyboardLater("manually");
+            Log.Info("Re-applying all settings now");
             var _ = TickAsync();
         }
 
