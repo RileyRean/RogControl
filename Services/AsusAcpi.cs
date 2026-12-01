@@ -12,6 +12,7 @@ namespace RogControl.Services
         public const uint DEV_PERF_MODE = 0x00120075;
         public const uint DEV_CPU_FAN_CURVE = 0x00110024;
         public const uint DEV_GPU_FAN_CURVE = 0x00110025;
+        public const uint DEV_GPU_ECO = 0x00090020;
 
         static readonly IntPtr Invalid = new IntPtr(-1);
         IntPtr _h = IntPtr.Zero;

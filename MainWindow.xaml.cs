@@ -106,14 +106,15 @@ namespace RogControl
         {
             var e = Engine; var b = e.Battery;
             tvCpuTemp.Text = T(e.CpuTemp);
-            tvGpuTemp.Text = e.GpuOk ? T(e.GpuTemp) : "n/a";
+            tvGpuTemp.Text = e.Power.DgpuOff ? "off (Eco)" : e.GpuOk ? T(e.GpuTemp) : "n/a";
             tvEffTemp.Text = T(e.Fans.EffectiveTemp);
-            tvGpuLoad.Text = e.GpuOk ? e.GpuUtil + "%" : "n/a";
+            tvGpuLoad.Text = e.Power.DgpuOff ? "off (Eco)" : e.GpuOk ? e.GpuUtil + "%" : "n/a";
             tvCpuFan.Text = FanText(e.Fans.CpuPct);
             tvGpuFan.Text = FanText(e.Fans.GpuPct);
             tvBatt.Text = b.Present ? b.Percent + "%  " + (b.OnAc ? "AC" : "battery") : "none";
             tvBattHealth.Text = b.Present ? b.HealthPercent.ToString("0.0") + "%" : "n/a";
             tvPState.Text = e.Power.Current == PState.Unknown ? "..." : e.Power.Current.ToString();
+            txChargerInfo.Text = "Charger: " + e.ChargerNow.Text + (e.ChargerNow.IsLow && e.Settings.SaverOnLowCharger ? "  -> LOW-WATTAGE, saver mode" : "");
             txGame.Text = "Running games: " + (e.Game ?? "none detected") + "   (watching " + e.Games.RootCount + " folders, " + e.Games.Installed.Count + " Steam games installed)";
             txPower.Text = "Power state: " + e.Power.Current + (e.Settings.DryRun ? "  (dry run - not applied)" : "");
             txPowerWhy.Text = e.PowerReason;
@@ -138,6 +139,8 @@ namespace RogControl
             var s = Engine.Settings;
             chkDry.IsChecked = s.DryRun;
             chkPower.IsChecked = s.PowerManagerEnabled; chkSaverBatt.IsChecked = s.SaverOnBattery;
+            chkLowCharger.IsChecked = s.SaverOnLowCharger; tbLowW.Text = s.LowChargerWatts.ToString();
+            chkEco.IsChecked = s.EcoInSaver;
             chkGpuThr.IsChecked = s.UseGpuThreshold; chkGameDet.IsChecked = s.GameDetectionEnabled;
             tbThr.Text = s.GpuThresholdPercent.ToString();
             tbSaverDelay.Text = s.EnterSaverAfterMinutes.ToString(CultureInfo.InvariantCulture);
@@ -235,6 +238,8 @@ namespace RogControl
         {
             var s = Engine.Settings;
             s.PowerManagerEnabled = chkPower.IsChecked == true; s.SaverOnBattery = chkSaverBatt.IsChecked == true;
+            s.SaverOnLowCharger = chkLowCharger.IsChecked == true; s.LowChargerWatts = I(tbLowW, 120, 10, 400);
+            s.EcoInSaver = chkEco.IsChecked == true;
             s.UseGpuThreshold = chkGpuThr.IsChecked == true; s.GameDetectionEnabled = chkGameDet.IsChecked == true;
             s.GpuThresholdPercent = I(tbThr, 38, 1, 100);
             s.EnterSaverAfterMinutes = D(tbSaverDelay, 2); s.EnterPerformanceAfterMinutes = D(tbPerfDelay, 0.2);

@@ -17,6 +17,9 @@ namespace RogControl.Models
 
         public bool PowerManagerEnabled { get; set; } = true;
         public bool SaverOnBattery { get; set; } = true;
+        public bool SaverOnLowCharger { get; set; } = true;
+        public int LowChargerWatts { get; set; } = 120;
+        public bool EcoInSaver { get; set; } = false;
         public bool UseGpuThreshold { get; set; } = true;
         public bool GameDetectionEnabled { get; set; } = true;
         public int GpuThresholdPercent { get; set; } = 38;

@@ -1,0 +1,152 @@
+using System;
+using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
+using RogControl.Models;
+
+namespace RogControl.Services
+{
+    public class ChargerInfo
+    {
+        public bool OnAc;
+        public double Watts = double.NaN;
+        public bool Weak;
+        public bool IsLow;
+        public string LowReason;
+        public string Text = "checking...";
+    }
+
+    // Detects a low-wattage charger. Windows has no public API for its "Slow charger" flag, so this uses:
+    // 1) the negotiated charger contract (current x voltage) from the battery driver, when the laptop exposes it;
+    // 2) otherwise: AC is online but the battery keeps draining (charger cannot carry the load).
+    public class ChargerService
+    {
+        static readonly Guid BatteryClass = new Guid("72631E54-78A4-11D0-BCF7-00AA00B7B32A");
+        const uint IoctlTag = 0x00294040;
+        const uint IoctlInfo = 0x00294044;
+
+        string _path;
+        bool _pathTried;
+        int _failCount;
+        bool _contractUnsupported;
+        DateTime? _dischargingSince;
+        bool _latched;
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct SP_DEVICE_INTERFACE_DATA
+        {
+            public int cbSize;
+            public Guid InterfaceClassGuid;
+            public int Flags;
+            public IntPtr Reserved;
+        }
+
+        [DllImport("setupapi.dll", SetLastError = true)]
+        static extern IntPtr SetupDiGetClassDevsW(ref Guid classGuid, IntPtr enumerator, IntPtr hwndParent, int flags);
+        [DllImport("setupapi.dll", SetLastError = true)]
+        static extern bool SetupDiEnumDeviceInterfaces(IntPtr set, IntPtr info, ref Guid guid, int index, ref SP_DEVICE_INTERFACE_DATA data);
+        [DllImport("setupapi.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern bool SetupDiGetDeviceInterfaceDetailW(IntPtr set, ref SP_DEVICE_INTERFACE_DATA data, IntPtr detail, int size, out int required, IntPtr info);
+        [DllImport("setupapi.dll", SetLastError = true)]
+        static extern bool SetupDiDestroyDeviceInfoList(IntPtr set);
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sec, uint disp, uint flags, IntPtr tmpl);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool DeviceIoControl(SafeFileHandle h, uint code, byte[] inBuf, int inSize, byte[] outBuf, int outSize, out int returned, IntPtr ov);
+        [DllImport("powrprof.dll")]
+        static extern uint CallNtPowerInformation(int level, IntPtr input, int inputLen, byte[] output, int outputLen);
+
+        static string FindPath()
+        {
+            Guid g = BatteryClass;
+            IntPtr set = SetupDiGetClassDevsW(ref g, IntPtr.Zero, IntPtr.Zero, 0x12);
+            if (set == new IntPtr(-1)) return null;
+            try
+            {
+                var d = new SP_DEVICE_INTERFACE_DATA { cbSize = Marshal.SizeOf(typeof(SP_DEVICE_INTERFACE_DATA)) };
+                if (!SetupDiEnumDeviceInterfaces(set, IntPtr.Zero, ref g, 0, ref d)) return null;
+                int need;
+                SetupDiGetDeviceInterfaceDetailW(set, ref d, IntPtr.Zero, 0, out need, IntPtr.Zero);
+                if (need <= 0) return null;
+                IntPtr det = Marshal.AllocHGlobal(need);
+                try
+                {
+                    Marshal.WriteInt32(det, IntPtr.Size == 8 ? 8 : 6);
+                    if (!SetupDiGetDeviceInterfaceDetailW(set, ref d, det, need, out need, IntPtr.Zero)) return null;
+                    return Marshal.PtrToStringUni(det + 4);
+                }
+                finally { Marshal.FreeHGlobal(det); }
+            }
+            finally { SetupDiDestroyDeviceInfoList(set); }
+        }
+
+        double ReadContractWatts()
+        {
+            if (_contractUnsupported) return double.NaN;
+            if (_path == null)
+            {
+                if (_pathTried) return double.NaN;
+                _pathTried = true;
+                _path = FindPath();
+                if (_path == null) return double.NaN;
+            }
+            using (var h = CreateFileW(_path, 0xC0000000, 3, IntPtr.Zero, 3, 0x80, IntPtr.Zero))
+            {
+                if (h.IsInvalid) return double.NaN;
+                byte[] wait = new byte[4], tag = new byte[4];
+                int ret;
+                if (!DeviceIoControl(h, IoctlTag, wait, 4, tag, 4, out ret, IntPtr.Zero) || ret != 4) return double.NaN;
+                uint t = BitConverter.ToUInt32(tag, 0);
+                if (t == 0) return double.NaN;
+                byte[] input = new byte[12];
+                BitConverter.GetBytes(t).CopyTo(input, 0);
+                BitConverter.GetBytes(11).CopyTo(input, 4);
+                byte[] output = new byte[256];
+                if (!DeviceIoControl(h, IoctlInfo, input, 12, output, output.Length, out ret, IntPtr.Zero))
+                {
+                    _failCount++;
+                    if (_failCount >= 3) _contractUnsupported = true;
+                    return double.NaN;
+                }
+                if (ret < 20) return double.NaN;
+                uint cur = BitConverter.ToUInt32(output, 12), mv = BitConverter.ToUInt32(output, 16);
+                if (cur == 0 || mv == 0 || cur == 0xFFFFFFFF || mv == 0xFFFFFFFF) return double.NaN;
+                return cur * (double)mv / 1000000.0;
+            }
+        }
+
+        public ChargerInfo Read(AppSettings s)
+        {
+            var r = new ChargerInfo();
+            try
+            {
+                byte[] b = new byte[32];
+                if (CallNtPowerInformation(5, IntPtr.Zero, 0, b, b.Length) != 0) { r.Text = "state unavailable"; return r; }
+                r.OnAc = b[0] != 0;
+                bool discharging = b[3] != 0;
+                if (!r.OnAc)
+                {
+                    _dischargingSince = null;
+                    _latched = false;
+                    r.Text = "none (on battery)";
+                    return r;
+                }
+                r.Watts = ReadContractWatts();
+                if (discharging)
+                {
+                    if (!_dischargingSince.HasValue) _dischargingSince = DateTime.Now;
+                    else if ((DateTime.Now - _dischargingSince.Value).TotalSeconds >= 20) _latched = true;
+                }
+                else _dischargingSince = null;
+
+                bool known = !double.IsNaN(r.Watts);
+                bool lowByWatts = known && r.Watts < s.LowChargerWatts;
+                r.Weak = _latched && (!known || r.Watts < s.LowChargerWatts);
+                r.IsLow = lowByWatts || r.Weak;
+                r.LowReason = lowByWatts ? r.Watts.ToString("0") + " W (below " + s.LowChargerWatts + " W)" : r.Weak ? "battery drains while plugged in" : null;
+                r.Text = "AC " + (known ? r.Watts.ToString("0") + " W" : "(wattage not reported by this laptop)") + (r.Weak ? ", battery draining" : "");
+            }
+            catch (Exception ex) { r.Text = "error: " + ex.Message; }
+            return r;
+        }
+    }
+}

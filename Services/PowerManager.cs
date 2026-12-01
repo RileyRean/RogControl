@@ -10,12 +10,13 @@ namespace RogControl.Services
     {
         public PState Current = PState.Unknown;
         public DateTime AppliedAt = DateTime.MinValue;
+        public bool DgpuOff;
         bool _pending;
         PState _pendingState;
         DateTime _since;
         public string Reason = "";
 
-        public bool Decide(AppSettings s, UserMode mode, bool onAc, bool battPresent, int gpuUtil, string game, out PState target)
+        public bool Decide(AppSettings s, UserMode mode, bool onAc, bool battPresent, int gpuUtil, string game, string lowCharger, out PState target)
         {
             PState want;
             string why;
@@ -23,6 +24,7 @@ namespace RogControl.Services
             if (mode == UserMode.ForcePerformance) { want = PState.Performance; why = "manual: performance"; }
             else if (mode == UserMode.ForceSaver) { want = PState.Saver; why = "manual: saver"; }
             else if (s.SaverOnBattery && battPresent && !onAc) { want = PState.Saver; why = "running on battery"; }
+            else if (lowCharger != null) { want = PState.Saver; why = "low-wattage charger: " + lowCharger; }
             else
             {
                 int thr = s.GpuThresholdPercent;
@@ -53,7 +55,29 @@ namespace RogControl.Services
             return s.EnforceMinutes > 0 && Current != PState.Unknown && (DateTime.Now - AppliedAt).TotalMinutes >= s.EnforceMinutes;
         }
 
-        public void Apply(PState st, AppSettings s, bool dry, bool recheck = false)
+        void ApplyGpu(PState st, AppSettings s, bool dry, AsusAcpi acpi, bool recheck)
+        {
+            bool want = s.EcoInSaver && st == PState.Saver;
+            if (!s.EcoInSaver && !DgpuOff) return;
+            if (want == DgpuOff && !recheck) return;
+            if (dry)
+            {
+                if (!recheck) Log.Info("[DRYRUN] Would switch the NVIDIA GPU " + (want ? "OFF (Eco mode, AMD graphics only)" : "ON (Standard mode)"));
+                return;
+            }
+            if (acpi == null || !acpi.TryOpen()) return;
+            bool curOn = acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1;
+            if (curOn == want) { DgpuOff = want; return; }
+            int r = acpi.DeviceSet(AsusAcpi.DEV_GPU_ECO, want ? 1 : 0);
+            if (r == 1)
+            {
+                DgpuOff = want;
+                Log.Info("NVIDIA GPU " + (want ? "switched OFF (Eco mode, AMD graphics only)" : "switched ON (Standard mode)"));
+            }
+            else Log.Warn("BIOS did not accept GPU " + (want ? "Eco" : "Standard") + " mode (result " + r + "). Close apps that use the NVIDIA GPU; will retry at the next re-check.");
+        }
+
+        public void Apply(PState st, AppSettings s, bool dry, AsusAcpi acpi, bool recheck = false)
         {
             int boost = st == PState.Saver ? s.SaverBoostMode : s.PerformanceBoostMode;
             string overlay = st == PState.Saver ? s.SaverOverlay : s.PerformanceOverlay;
@@ -62,6 +86,7 @@ namespace RogControl.Services
             if (dry)
             {
                 if (!recheck) Log.Info("[DRYRUN] Would switch to " + st + " (boost mode " + boost + (s.UseOverlay ? ", overlay " + overlay : "") + (s.UseEnergySaver ? ", energy saver " + (es == 100 ? "on" : "off") : "") + ") - " + Reason);
+                ApplyGpu(st, s, dry, acpi, recheck);
                 return;
             }
             string o;
@@ -79,6 +104,15 @@ namespace RogControl.Services
             }
             Run("powercfg", "/setactive SCHEME_CURRENT");
             Log.Info((recheck ? "Re-checked and re-applied " : "Switched to ") + st + " (boost mode " + boost + (s.UseEnergySaver ? ", energy saver " + (es == 100 ? "on" : "off") : "") + ") - " + Reason);
+            ApplyGpu(st, s, dry, acpi, recheck);
+        }
+
+        public void RestoreGpu(bool dry, AsusAcpi acpi)
+        {
+            if (dry || !DgpuOff || acpi == null || !acpi.TryOpen()) return;
+            int r = acpi.DeviceSet(AsusAcpi.DEV_GPU_ECO, 0);
+            Log.Info("NVIDIA GPU switched back on at exit (result " + r + ")");
+            DgpuOff = false;
         }
 
         public void RestoreEnergySaver(AppSettings s, bool dry)

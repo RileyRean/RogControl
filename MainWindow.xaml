@@ -42,7 +42,8 @@
                         <Border Style="{StaticResource Card}"><StackPanel><TextBlock Text="Battery health" Style="{StaticResource CardLabel}"/><TextBlock x:Name="tvBattHealth" Style="{StaticResource CardValue}"/></StackPanel></Border>
                         <Border Style="{StaticResource Card}"><StackPanel><TextBlock Text="Power state" Style="{StaticResource CardLabel}"/><TextBlock x:Name="tvPState" Style="{StaticResource CardValue}"/></StackPanel></Border>
                     </UniformGrid>
-                    <TextBlock x:Name="txGame" FontSize="15" Margin="0,10,0,6" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="txChargerInfo" FontSize="15" Margin="0,10,0,6" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="txGame" FontSize="15" Margin="0,0,0,6" TextWrapping="Wrap"/>
                     <TextBlock x:Name="txPower" FontSize="15" Margin="0,0,0,2" TextWrapping="Wrap"/>
                     <TextBlock x:Name="txPowerWhy" Foreground="#9AA0B0" Margin="0,0,0,12" TextWrapping="Wrap"/>
                     <TextBlock Text="Power mode" FontWeight="SemiBold" Margin="0,6,0,4"/>
@@ -59,6 +60,10 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
                     <CheckBox x:Name="chkPower" Content="Enable automatic power manager"/>
                     <CheckBox x:Name="chkSaverBatt" Content="Always use saver while on battery"/>
+                    <CheckBox x:Name="chkLowCharger" Content="Also use saver when a low-wattage charger is connected"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,2,0,4">
+                        <TextBlock Text="A charger counts as low-wattage below (W)" Margin="0,5,10,0"/><TextBox x:Name="tbLowW" Width="70"/>
+                    </StackPanel>
                     <CheckBox x:Name="chkGpuThr" Content="Treat GPU load above threshold as 'performance needed'"/>
                     <CheckBox x:Name="chkGameDet" Content="Detect games (Steam libraries, extra folders, manual list)"/>
                     <Grid Margin="0,10,0,0">
@@ -73,6 +78,8 @@
                     <TextBlock Text="0 disabled, 1 enabled, 2 aggressive, 3 efficient enabled, 4 efficient aggressive" Foreground="#9AA0B0" Margin="0,2,0,8"/>
                     <CheckBox x:Name="chkOverlay" Content="Also switch Windows power mode overlay (powercfg /overlaysetactive)"/>
                     <CheckBox x:Name="chkEnergy" Content="Windows Energy saver: on in saver mode, off while gaming"/>
+                    <CheckBox x:Name="chkEco" Content="In saver mode switch off the NVIDIA GPU (ASUS Eco mode: AMD graphics only)"/>
+                    <TextBlock Text="Eco turns the NVIDIA GPU back on when a game starts. A game that is already running keeps using AMD graphics until you restart it." Foreground="#9AA0B0" Margin="0,2,0,6" TextWrapping="Wrap"/>
                     <StackPanel Orientation="Horizontal" Margin="0,4">
                         <TextBlock Text="Saver overlay" Margin="0,5,8,0"/><TextBox x:Name="tbOvSaver" Width="200"/>
                         <TextBlock Text="Performance overlay" Margin="16,5,8,0"/><TextBox x:Name="tbOvPerf" Width="200"/>

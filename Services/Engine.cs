@@ -16,6 +16,7 @@ namespace RogControl.Services
         public readonly PowerManager Power = new PowerManager();
         public readonly ChargeManager Charge = new ChargeManager();
         public readonly FanLinkService Fans = new FanLinkService();
+        public readonly ChargerService Charger = new ChargerService();
 
         public event Action Resumed;
 
@@ -24,6 +25,7 @@ namespace RogControl.Services
         public double GpuTemp = double.NaN, CpuTemp = double.NaN;
         public string Game;
         public BatteryInfo Battery = new BatteryInfo();
+        public ChargerInfo ChargerNow = new ChargerInfo();
         public string ChargeStatus = "", FanStatus = "", PowerReason = "";
 
         public Engine()
@@ -55,27 +57,30 @@ namespace RogControl.Services
             ConfigService.Save(Settings);
             Games.Configure(Settings);
             Charge.Reset();
+            Power.AppliedAt = DateTime.MinValue;
         }
 
         public async Task TickAsync()
         {
             var s = Settings;
             bool dry = s.DryRun;
-            var gpu = await Task.Run(() => Sensors.ReadGpu());
+            var gpu = Power.DgpuOff ? new GpuReading() : await Task.Run(() => Sensors.ReadGpu());
             CpuTemp = await Task.Run(() => Sensors.ReadCpuTemp());
             Battery = await Task.Run(() => Batt.Read());
+            ChargerNow = await Task.Run(() => Charger.Read(s));
             Game = s.GameDetectionEnabled ? await Task.Run(() => Games.FindRunning()) : null;
             GpuOk = gpu.Ok; GpuUtil = gpu.Ok ? gpu.Util : 0; GpuTemp = gpu.Ok ? gpu.Temp : double.NaN;
 
             if (s.PowerManagerEnabled)
             {
                 PState target;
-                if (Power.Decide(s, Mode, Battery.OnAc, Battery.Present, GpuUtil, Game, out target))
+                string lowCharger = s.SaverOnLowCharger && ChargerNow.IsLow ? ChargerNow.LowReason : null;
+                if (Power.Decide(s, Mode, Battery.OnAc, Battery.Present, GpuUtil, Game, lowCharger, out target))
                 {
-                    Power.Apply(target, s, dry);
+                    Power.Apply(target, s, dry, Acpi);
                     Power.Commit(target);
                 }
-                else if (Power.RecheckDue(s)) Power.Apply(Power.Current, s, dry, true);
+                else if (Power.RecheckDue(s)) Power.Apply(Power.Current, s, dry, Acpi, true);
                 PowerReason = Power.Reason;
             }
             else PowerReason = "Power manager disabled";
@@ -86,7 +91,8 @@ namespace RogControl.Services
             else
             {
                 bool fanLocked = !SelfTestGate.FanOk();
-                FanStatus = Fans.Tick(CpuTemp, GpuTemp, s, Acpi, dry || fanLocked);
+                double gpuForFans = Power.DgpuOff ? CpuTemp : GpuTemp;
+                FanStatus = Fans.Tick(CpuTemp, gpuForFans, s, Acpi, dry || fanLocked);
                 if (fanLocked && s.FanWritesEnabled && !dry) FanStatus += " [LOCKED: pass the fan self-test to enable writes]";
             }
         }
@@ -103,6 +109,7 @@ namespace RogControl.Services
             try { SystemEvents.PowerModeChanged -= OnPowerMode; } catch { }
             try { Fans.Restore(Acpi, Settings.DryRun); } catch { }
             try { Power.RestoreEnergySaver(Settings, Settings.DryRun); } catch { }
+            try { Power.RestoreGpu(Settings.DryRun, Acpi); } catch { }
             Sensors.Dispose();
             Acpi.Dispose();
         }
