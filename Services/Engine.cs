@@ -52,6 +52,11 @@ namespace RogControl.Services
             Power.Current = PState.Unknown;
         }
 
+        public void ReapplyPower()
+        {
+            Power.Current = PState.Unknown;
+        }
+
         public void SettingsChanged()
         {
             ConfigService.Save(Settings);
@@ -67,8 +72,9 @@ namespace RogControl.Services
             var gpu = Power.DgpuOff ? new GpuReading() : await Task.Run(() => Sensors.ReadGpu());
             CpuTemp = await Task.Run(() => Sensors.ReadCpuTemp());
             Battery = await Task.Run(() => Batt.Read());
-            ChargerNow = await Task.Run(() => Charger.Read(s));
             Game = s.GameDetectionEnabled ? await Task.Run(() => Games.FindRunning()) : null;
+            bool gaming = Game != null;
+            ChargerNow = await Task.Run(() => Charger.Read(s, gaming));
             GpuOk = gpu.Ok; GpuUtil = gpu.Ok ? gpu.Util : 0; GpuTemp = gpu.Ok ? gpu.Temp : double.NaN;
 
             if (s.PowerManagerEnabled)

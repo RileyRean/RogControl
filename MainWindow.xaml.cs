@@ -30,6 +30,7 @@ namespace RogControl
             _timer.Tick += async (s, e) => await TickAsync();
             _timer.Interval = TimeSpan.FromSeconds(Math.Max(1, Engine.Settings.PollSeconds));
             _timer.Start();
+            StateChanged += (s, e) => UpdateMaxState();
             Engine.Resumed += () => Dispatcher.BeginInvoke(new Action(() => ApplyKeyboardLater("after wake")));
             ApplyKeyboardLater("at startup");
             var _ = TickAsync();
@@ -49,9 +50,29 @@ namespace RogControl
 
         protected override void OnClosing(CancelEventArgs e)
         {
-            if (!Exiting) { e.Cancel = true; Hide(); return; }
+            if (!Exiting)
+            {
+                e.Cancel = true;
+                if (Engine.Settings.CloseToTray) Hide();
+                else { Exiting = true; Application.Current.Shutdown(); }
+                return;
+            }
             base.OnClosing(e);
         }
+
+        void UpdateMaxState()
+        {
+            bool max = WindowState == WindowState.Maximized;
+            var t = SystemParameters.WindowResizeBorderThickness;
+            Root.Margin = max ? new Thickness(t.Left, t.Top, t.Right, t.Bottom) : new Thickness(0);
+            btnMax.Content = max ? "\uE923" : "\uE922";
+            btnMax.ToolTip = max ? "Restore" : "Maximize";
+        }
+
+        void BtnMin_Click(object sender, RoutedEventArgs e) { WindowState = WindowState.Minimized; }
+        void BtnMax_Click(object sender, RoutedEventArgs e) { WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; }
+        void BtnClose_Click(object sender, RoutedEventArgs e) { Close(); }
+        void BtnExit_Click(object sender, RoutedEventArgs e) { Exiting = true; Application.Current.Shutdown(); }
 
         void OnLog(string line)
         {
@@ -136,10 +157,16 @@ namespace RogControl
 
         void LoadToUi()
         {
+            chkDry.IsChecked = Engine.Settings.DryRun;
+            LoadPower(); LoadBattery(); LoadFans(); LoadKb(); LoadGeneral();
+        }
+
+        void LoadPower()
+        {
             var s = Engine.Settings;
-            chkDry.IsChecked = s.DryRun;
             chkPower.IsChecked = s.PowerManagerEnabled; chkSaverBatt.IsChecked = s.SaverOnBattery;
             chkLowCharger.IsChecked = s.SaverOnLowCharger; tbLowW.Text = s.LowChargerWatts.ToString();
+            chkFallback.IsChecked = s.LowChargerFallback; chkFallbackGame.IsChecked = s.FallbackNotInGame;
             chkEco.IsChecked = s.EcoInSaver;
             chkGpuThr.IsChecked = s.UseGpuThreshold; chkGameDet.IsChecked = s.GameDetectionEnabled;
             tbThr.Text = s.GpuThresholdPercent.ToString();
@@ -152,15 +179,31 @@ namespace RogControl
             tbFolders.Text = string.Join(Environment.NewLine, s.ExtraGameFolders);
             tbManual.Text = string.Join(Environment.NewLine, s.ManualProcesses);
             tbIgnore.Text = string.Join(Environment.NewLine, s.IgnoredProcesses);
+            ShowInstalled();
+        }
+
+        void LoadBattery()
+        {
+            var s = Engine.Settings;
             chkLimit.IsChecked = s.ChargeLimitEnabled; slLimit.Value = s.ChargeLimitPercent;
             txLimitVal.Text = s.ChargeLimitPercent + "%";
             tbPlug.Text = s.PluggedMinutesBeforeLimit.ToString(); tbDevId.Text = s.AsusBatteryLimitDeviceId;
             chkChargeBypass.IsChecked = s.ChargeBypassTest;
             tbCalDays.Text = s.CalibrationReminderDays.ToString();
+        }
+
+        void LoadFans()
+        {
+            var s = Engine.Settings;
             chkFan.IsChecked = s.FanLinkEnabled; chkFanWrite.IsChecked = s.FanWritesEnabled;
             tbSafety.Text = s.FanSafetyTemp.ToString();
             tbCpuCurve.Text = string.Join(Environment.NewLine, s.CpuFanCurve.Select(p => p.Temp + "," + p.Percent));
             tbGpuCurve.Text = string.Join(Environment.NewLine, s.GpuFanCurve.Select(p => p.Temp + "," + p.Percent));
+        }
+
+        void LoadKb()
+        {
+            var s = Engine.Settings;
             chkKb.IsChecked = s.KeyboardLightingEnabled;
             tbKbColor.Text = s.KeyboardR.ToString("X2") + s.KeyboardG.ToString("X2") + s.KeyboardB.ToString("X2");
             rbKbBreathing.IsChecked = s.KeyboardLightingMode == "breathing";
@@ -168,11 +211,16 @@ namespace RogControl
             rbKbRainbow.IsChecked = s.KeyboardLightingMode == "rainbow";
             rbKbStrobe.IsChecked = s.KeyboardLightingMode == "strobe";
             rbKbStatic.IsChecked = !(rbKbBreathing.IsChecked == true || rbKbCycle.IsChecked == true || rbKbRainbow.IsChecked == true || rbKbStrobe.IsChecked == true);
+        }
+
+        void LoadGeneral()
+        {
+            var s = Engine.Settings;
             chkStartWin.IsChecked = s.StartWithWindows; chkStartMin.IsChecked = s.StartMinimized;
+            chkCloseTray.IsChecked = s.CloseToTray;
             tbPoll.Text = s.PollSeconds.ToString();
             tbEnforce.Text = s.EnforceMinutes.ToString();
             chkKbStart.IsChecked = s.KeyboardApplyOnStart;
-            ShowInstalled();
         }
 
         static int I(TextBox t, int def, int min, int max)
@@ -225,20 +273,11 @@ namespace RogControl
                 bdKbSwatch.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)r, (byte)g, (byte)b));
         }
 
-        void SaveKb(AppSettings s)
+        void SavePower(AppSettings s)
         {
-            s.KeyboardLightingEnabled = chkKb.IsChecked == true;
-            s.KeyboardApplyOnStart = chkKbStart.IsChecked == true;
-            int r, g, b;
-            if (TryHex(tbKbColor.Text, out r, out g, out b)) { s.KeyboardR = r; s.KeyboardG = g; s.KeyboardB = b; }
-            s.KeyboardLightingMode = rbKbBreathing.IsChecked == true ? "breathing" : rbKbCycle.IsChecked == true ? "cycle" : rbKbRainbow.IsChecked == true ? "rainbow" : rbKbStrobe.IsChecked == true ? "strobe" : "static";
-        }
-
-        void BtnSave_Click(object sender, RoutedEventArgs ev)
-        {
-            var s = Engine.Settings;
             s.PowerManagerEnabled = chkPower.IsChecked == true; s.SaverOnBattery = chkSaverBatt.IsChecked == true;
             s.SaverOnLowCharger = chkLowCharger.IsChecked == true; s.LowChargerWatts = I(tbLowW, 120, 10, 400);
+            s.LowChargerFallback = chkFallback.IsChecked == true; s.FallbackNotInGame = chkFallbackGame.IsChecked == true;
             s.EcoInSaver = chkEco.IsChecked == true;
             s.UseGpuThreshold = chkGpuThr.IsChecked == true; s.GameDetectionEnabled = chkGameDet.IsChecked == true;
             s.GpuThresholdPercent = I(tbThr, 38, 1, 100);
@@ -248,24 +287,83 @@ namespace RogControl
             s.SaverOverlay = tbOvSaver.Text.Trim(); s.PerformanceOverlay = tbOvPerf.Text.Trim();
             s.SteamPath = tbSteam.Text.Trim();
             s.ExtraGameFolders = Lines(tbFolders); s.ManualProcesses = Lines(tbManual); s.IgnoredProcesses = Lines(tbIgnore);
+        }
+
+        void SaveBattery(AppSettings s)
+        {
             s.ChargeLimitEnabled = chkLimit.IsChecked == true; s.ChargeLimitPercent = (int)slLimit.Value;
             s.PluggedMinutesBeforeLimit = I(tbPlug, 30, 0, 100000); s.AsusBatteryLimitDeviceId = tbDevId.Text.Trim();
             s.ChargeBypassTest = chkChargeBypass.IsChecked == true;
             s.CalibrationReminderDays = I(tbCalDays, 90, 1, 3650);
+        }
+
+        void SaveFans(AppSettings s)
+        {
             s.FanLinkEnabled = chkFan.IsChecked == true; s.FanWritesEnabled = chkFanWrite.IsChecked == true;
             s.FanSafetyTemp = I(tbSafety, 88, 60, 105);
             s.CpuFanCurve = Curve(tbCpuCurve, s.CpuFanCurve); s.GpuFanCurve = Curve(tbGpuCurve, s.GpuFanCurve);
-            SaveKb(s);
+        }
+
+        void SaveKb(AppSettings s)
+        {
+            s.KeyboardLightingEnabled = chkKb.IsChecked == true;
+            int r, g, b;
+            if (TryHex(tbKbColor.Text, out r, out g, out b)) { s.KeyboardR = r; s.KeyboardG = g; s.KeyboardB = b; }
+            s.KeyboardLightingMode = rbKbBreathing.IsChecked == true ? "breathing" : rbKbCycle.IsChecked == true ? "cycle" : rbKbRainbow.IsChecked == true ? "rainbow" : rbKbStrobe.IsChecked == true ? "strobe" : "static";
+        }
+
+        void SaveGeneral(AppSettings s)
+        {
             bool oldStart = s.StartWithWindows;
             s.StartWithWindows = chkStartWin.IsChecked == true; s.StartMinimized = chkStartMin.IsChecked == true;
+            s.CloseToTray = chkCloseTray.IsChecked == true;
             s.PollSeconds = I(tbPoll, 3, 1, 60);
             s.EnforceMinutes = I(tbEnforce, 10, 0, 1440);
+            s.KeyboardApplyOnStart = chkKbStart.IsChecked == true;
             _timer.Interval = TimeSpan.FromSeconds(s.PollSeconds);
             if (oldStart != s.StartWithWindows) StartupService.Set(s.StartWithWindows);
+        }
+
+        void FinishSave(string what, TextBlock status, Action reload)
+        {
             Engine.SettingsChanged();
-            LoadToUi();
-            Log.Info("Settings saved");
+            reload();
+            if (status != null) status.Text = what + " applied " + DateTime.Now.ToString("HH:mm:ss");
+            Log.Info(what + " settings saved and applied");
             var _ = TickAsync();
+        }
+
+        void BtnSave_Click(object sender, RoutedEventArgs ev)
+        {
+            var s = Engine.Settings;
+            SavePower(s); SaveBattery(s); SaveFans(s); SaveKb(s); SaveGeneral(s);
+            Engine.ReapplyPower();
+            FinishSave("All", null, LoadToUi);
+        }
+
+        void BtnApplyPower_Click(object sender, RoutedEventArgs e)
+        {
+            SavePower(Engine.Settings);
+            Engine.ReapplyPower();
+            FinishSave("Power and games", txPowerSaved, LoadPower);
+        }
+
+        void BtnApplyBatt_Click(object sender, RoutedEventArgs e)
+        {
+            SaveBattery(Engine.Settings);
+            FinishSave("Battery", txBattSaved, LoadBattery);
+        }
+
+        void BtnApplyFans_Click(object sender, RoutedEventArgs e)
+        {
+            SaveFans(Engine.Settings);
+            FinishSave("Fan", txFansSaved, LoadFans);
+        }
+
+        void BtnApplyGeneral_Click(object sender, RoutedEventArgs e)
+        {
+            SaveGeneral(Engine.Settings);
+            FinishSave("General", txGeneralSaved, LoadGeneral);
         }
 
         void BtnReapply_Click(object sender, RoutedEventArgs e)

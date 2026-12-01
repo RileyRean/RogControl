@@ -1,7 +1,11 @@
 <Window x:Class="RogControl.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="RogControl" Height="720" Width="900" Background="#1B1B1F" WindowStartupLocation="CenterScreen">
+        xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
+        Title="RogControl" Height="740" Width="920" MinHeight="480" MinWidth="720" Background="#1B1B1F" WindowStartupLocation="CenterScreen">
+    <shell:WindowChrome.WindowChrome>
+        <shell:WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+    </shell:WindowChrome.WindowChrome>
     <Window.Resources>
         <Style x:Key="Card" TargetType="Border">
             <Setter Property="Background" Value="#26262B"/>
@@ -20,15 +24,71 @@
             <Setter Property="FontSize" Value="24"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
         </Style>
+        <Style x:Key="Bar" TargetType="Border">
+            <Setter Property="Background" Value="#212126"/>
+            <Setter Property="BorderBrush" Value="#3A3D48"/>
+            <Setter Property="BorderThickness" Value="0,1,0,0"/>
+            <Setter Property="Padding" Value="18,6"/>
+        </Style>
+        <Style x:Key="CaptionBtn" TargetType="Button">
+            <Setter Property="Width" Value="46"/>
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Foreground" Value="#E6E6E6"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="#33FFFFFF"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bg" Property="Background" Value="#22FFFFFF"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="CaptionClose" TargetType="Button">
+            <Setter Property="Width" Value="46"/>
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="Margin" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="Foreground" Value="#E6E6E6"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Background="Transparent">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Bg" Property="Background" Value="#E81123"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Bg" Property="Background" Value="#B50E1C"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
-    <Grid Margin="12">
-        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-        <DockPanel Grid.Row="0" Margin="0,0,0,10">
-            <Button x:Name="btnSave" DockPanel.Dock="Right" Content="Save settings" Click="BtnSave_Click"/>
-            <CheckBox x:Name="chkDry" DockPanel.Dock="Right" Content="DRY RUN (log only)" Margin="0,0,16,0" VerticalAlignment="Center" Click="ChkDry_Click"/>
-            <TextBlock Text="RogControl" FontSize="22" FontWeight="SemiBold" VerticalAlignment="Center"/>
-        </DockPanel>
-        <TabControl Grid.Row="1" Background="#1B1B1F" BorderBrush="#3A3D48">
+    <Grid x:Name="Root">
+        <Grid.RowDefinitions><RowDefinition Height="44"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <Grid Grid.Row="0" Background="#15151A">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <TextBlock Text="RogControl" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" Margin="16,0,0,0"/>
+            <StackPanel Grid.Column="1" Orientation="Horizontal">
+                <CheckBox x:Name="chkDry" Content="DRY RUN (log only)" Margin="0,0,12,0" VerticalAlignment="Center" Click="ChkDry_Click" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                <Button x:Name="btnSave" Content="Save all" Margin="0,0,10,0" VerticalAlignment="Center" Click="BtnSave_Click" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                <Button x:Name="btnMin" Style="{StaticResource CaptionBtn}" Content="&#xE921;" ToolTip="Minimize" Click="BtnMin_Click" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                <Button x:Name="btnMax" Style="{StaticResource CaptionBtn}" Content="&#xE922;" ToolTip="Maximize" Click="BtnMax_Click" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+                <Button x:Name="btnClose" Style="{StaticResource CaptionClose}" Content="&#xE8BB;" ToolTip="Close" Click="BtnClose_Click" shell:WindowChrome.IsHitTestVisibleInChrome="True"/>
+            </StackPanel>
+        </Grid>
+        <TabControl Grid.Row="1" Margin="12,6,12,12" Background="#1B1B1F" BorderBrush="#3A3D48">
             <TabItem Header="Dashboard">
                 <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
                     <UniformGrid Columns="3">
@@ -57,131 +117,171 @@
                 </StackPanel></ScrollViewer>
             </TabItem>
             <TabItem Header="Power and games">
-                <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
-                    <CheckBox x:Name="chkPower" Content="Enable automatic power manager"/>
-                    <CheckBox x:Name="chkSaverBatt" Content="Always use saver while on battery"/>
-                    <CheckBox x:Name="chkLowCharger" Content="Also use saver when a low-wattage charger is connected"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,2,0,4">
-                        <TextBlock Text="A charger counts as low-wattage below (W)" Margin="0,5,10,0"/><TextBox x:Name="tbLowW" Width="70"/>
-                    </StackPanel>
-                    <CheckBox x:Name="chkGpuThr" Content="Treat GPU load above threshold as 'performance needed'"/>
-                    <CheckBox x:Name="chkGameDet" Content="Detect games (Steam libraries, extra folders, manual list)"/>
-                    <Grid Margin="0,10,0,0">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="90"/></Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-                        <TextBlock Text="GPU threshold (%)" Margin="0,5"/><TextBox x:Name="tbThr" Grid.Column="1" Margin="0,3"/>
-                        <TextBlock Grid.Row="1" Text="Go to saver after GPU idle (minutes)" Margin="0,5"/><TextBox x:Name="tbSaverDelay" Grid.Row="1" Grid.Column="1" Margin="0,3"/>
-                        <TextBlock Grid.Row="2" Text="Go to performance after load (minutes)" Margin="0,5"/><TextBox x:Name="tbPerfDelay" Grid.Row="2" Grid.Column="1" Margin="0,3"/>
-                        <TextBlock Grid.Row="3" Text="Saver CPU boost mode (0-4)" Margin="0,5"/><TextBox x:Name="tbBoostSaver" Grid.Row="3" Grid.Column="1" Margin="0,3"/>
-                        <TextBlock Grid.Row="4" Text="Performance CPU boost mode (0-4)" Margin="0,5"/><TextBox x:Name="tbBoostPerf" Grid.Row="4" Grid.Column="1" Margin="0,3"/>
-                    </Grid>
-                    <TextBlock Text="0 disabled, 1 enabled, 2 aggressive, 3 efficient enabled, 4 efficient aggressive" Foreground="#9AA0B0" Margin="0,2,0,8"/>
-                    <CheckBox x:Name="chkOverlay" Content="Also switch Windows power mode overlay (powercfg /overlaysetactive)"/>
-                    <CheckBox x:Name="chkEnergy" Content="Windows Energy saver: on in saver mode, off while gaming"/>
-                    <CheckBox x:Name="chkEco" Content="In saver mode switch off the NVIDIA GPU (ASUS Eco mode: AMD graphics only)"/>
-                    <TextBlock Text="Eco turns the NVIDIA GPU back on when a game starts. A game that is already running keeps using AMD graphics until you restart it." Foreground="#9AA0B0" Margin="0,2,0,6" TextWrapping="Wrap"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,4">
-                        <TextBlock Text="Saver overlay" Margin="0,5,8,0"/><TextBox x:Name="tbOvSaver" Width="200"/>
-                        <TextBlock Text="Performance overlay" Margin="16,5,8,0"/><TextBox x:Name="tbOvPerf" Width="200"/>
-                    </StackPanel>
-                    <TextBlock Text="Steam folder" Margin="0,14,0,3"/><TextBox x:Name="tbSteam"/>
-                    <TextBlock Text="Extra game folders (one per line - Epic, GOG, etc.)" Margin="0,10,0,3"/>
-                    <TextBox x:Name="tbFolders" Height="70" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
-                    <TextBlock Text="Manual game processes (one per line, without .exe)" Margin="0,10,0,3"/>
-                    <TextBox x:Name="tbManual" Height="60" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
-                    <TextBlock Text="Ignored processes (never count as a game, e.g. Wallpaper Engine)" Margin="0,10,0,3"/>
-                    <TextBox x:Name="tbIgnore" Height="70" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
-                    <TextBlock Text="Installed Steam games found (read-only)" Margin="0,14,0,3"/>
-                    <TextBox x:Name="tbInstalled" Height="160" IsReadOnly="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"/>
-                </StackPanel></ScrollViewer>
+                <DockPanel>
+                    <Border DockPanel.Dock="Bottom" Style="{StaticResource Bar}">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Apply power and games settings" Click="BtnApplyPower_Click"/>
+                            <TextBlock x:Name="txPowerSaved" Foreground="#9AA0B0" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
+                        <CheckBox x:Name="chkPower" Content="Enable automatic power manager"/>
+                        <CheckBox x:Name="chkSaverBatt" Content="Always use saver while on battery"/>
+                        <CheckBox x:Name="chkLowCharger" Content="Also use saver when a low-wattage charger is connected"/>
+                        <StackPanel Orientation="Horizontal" Margin="24,2,0,4">
+                            <TextBlock Text="A charger counts as low-wattage below (W)" Margin="0,5,10,0"/><TextBox x:Name="tbLowW" Width="70"/>
+                        </StackPanel>
+                        <CheckBox x:Name="chkFallback" Content="If Windows does not report the wattage, also detect a weak charger when the battery drains while plugged in" Margin="24,4,0,4"/>
+                        <CheckBox x:Name="chkFallbackGame" Content="...but never use that detection while a game is running" Margin="48,0,0,4"/>
+                        <CheckBox x:Name="chkGpuThr" Content="Treat GPU load above threshold as 'performance needed'"/>
+                        <CheckBox x:Name="chkGameDet" Content="Detect games (Steam libraries, extra folders, manual list)"/>
+                        <Grid Margin="0,10,0,0">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="300"/><ColumnDefinition Width="90"/></Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                            <TextBlock Text="GPU threshold (%)" Margin="0,5"/><TextBox x:Name="tbThr" Grid.Column="1" Margin="0,3"/>
+                            <TextBlock Grid.Row="1" Text="Go to saver after GPU idle (minutes)" Margin="0,5"/><TextBox x:Name="tbSaverDelay" Grid.Row="1" Grid.Column="1" Margin="0,3"/>
+                            <TextBlock Grid.Row="2" Text="Go to performance after load (minutes)" Margin="0,5"/><TextBox x:Name="tbPerfDelay" Grid.Row="2" Grid.Column="1" Margin="0,3"/>
+                            <TextBlock Grid.Row="3" Text="Saver CPU boost mode (0-4)" Margin="0,5"/><TextBox x:Name="tbBoostSaver" Grid.Row="3" Grid.Column="1" Margin="0,3"/>
+                            <TextBlock Grid.Row="4" Text="Performance CPU boost mode (0-4)" Margin="0,5"/><TextBox x:Name="tbBoostPerf" Grid.Row="4" Grid.Column="1" Margin="0,3"/>
+                        </Grid>
+                        <TextBlock Text="0 disabled, 1 enabled, 2 aggressive, 3 efficient enabled, 4 efficient aggressive" Foreground="#9AA0B0" Margin="0,2,0,8"/>
+                        <CheckBox x:Name="chkOverlay" Content="Also switch Windows power mode overlay (powercfg /overlaysetactive)"/>
+                        <CheckBox x:Name="chkEnergy" Content="Windows Energy saver: on in saver mode, off while gaming"/>
+                        <CheckBox x:Name="chkEco" Content="In saver mode switch off the NVIDIA GPU (ASUS Eco mode: AMD graphics only)"/>
+                        <TextBlock Text="Eco turns the NVIDIA GPU back on when a game starts. A game that is already running keeps using AMD graphics until you restart it." Foreground="#9AA0B0" Margin="0,2,0,6" TextWrapping="Wrap"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,4">
+                            <TextBlock Text="Saver overlay" Margin="0,5,8,0"/><TextBox x:Name="tbOvSaver" Width="200"/>
+                            <TextBlock Text="Performance overlay" Margin="16,5,8,0"/><TextBox x:Name="tbOvPerf" Width="200"/>
+                        </StackPanel>
+                        <TextBlock Text="Steam folder" Margin="0,14,0,3"/><TextBox x:Name="tbSteam"/>
+                        <TextBlock Text="Extra game folders (one per line - Epic, GOG, etc.)" Margin="0,10,0,3"/>
+                        <TextBox x:Name="tbFolders" Height="70" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
+                        <TextBlock Text="Manual game processes (one per line, without .exe)" Margin="0,10,0,3"/>
+                        <TextBox x:Name="tbManual" Height="60" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
+                        <TextBlock Text="Ignored processes (never count as a game, e.g. Wallpaper Engine)" Margin="0,10,0,3"/>
+                        <TextBox x:Name="tbIgnore" Height="70" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
+                        <TextBlock Text="Installed Steam games found (read-only)" Margin="0,14,0,3"/>
+                        <TextBox x:Name="tbInstalled" Height="160" IsReadOnly="True" TextWrapping="NoWrap" VerticalScrollBarVisibility="Auto"/>
+                    </StackPanel></ScrollViewer>
+                </DockPanel>
             </TabItem>
             <TabItem Header="Battery">
-                <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
-                    <TextBlock x:Name="txHealth" FontSize="20" Margin="0,0,0,6"/>
-                    <TextBlock x:Name="txCap" Margin="0,0,0,3"/>
-                    <TextBlock x:Name="txCap2" Margin="0,0,0,3"/>
-                    <TextBlock x:Name="txCycles" Margin="0,0,0,3"/>
-                    <TextBlock x:Name="txCalib" Foreground="Orange" Margin="0,6,0,0" TextWrapping="Wrap"/>
-                    <CheckBox x:Name="chkLimit" Content="Enable charge limit" Margin="0,18,0,4"/>
-                    <StackPanel Orientation="Horizontal">
-                        <Slider x:Name="slLimit" Minimum="60" Maximum="80" Width="300" TickFrequency="5" IsSnapToTickEnabled="True" TickPlacement="BottomRight" ValueChanged="SlLimit_Changed"/>
-                        <TextBlock x:Name="txLimitVal" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
-                        <TextBlock Text="Apply limit after plugged in for (minutes)" Margin="0,5,10,0"/><TextBox x:Name="tbPlug" Width="80"/>
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                        <TextBlock Text="ASUS battery limit device ID" Margin="0,5,10,0"/><TextBox x:Name="tbDevId" Width="120"/>
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                        <TextBlock Text="Calibration reminder every (days)" Margin="0,5,10,0"/><TextBox x:Name="tbCalDays" Width="80"/>
-                    </StackPanel>
-                    <CheckBox x:Name="chkChargeBypass" Content="Bypass the battery write test (apply the limit without passing the self-test)" Margin="0,16,0,4"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                        <Button Content="Apply limit now" Click="BtnApplyLimit_Click"/>
-                        <Button Content="Full charge 100% (until unplugged)" Click="BtnFull_Click"/>
-                        <Button Content="Start calibration charge" Click="BtnCal_Click"/>
-                    </StackPanel>
-                    <TextBlock x:Name="txApplyStatus" Foreground="#9AA0B0" Margin="0,6,0,0" TextWrapping="Wrap"/>
-                </StackPanel></ScrollViewer>
+                <DockPanel>
+                    <Border DockPanel.Dock="Bottom" Style="{StaticResource Bar}">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Apply battery settings" Click="BtnApplyBatt_Click"/>
+                            <TextBlock x:Name="txBattSaved" Foreground="#9AA0B0" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
+                        <TextBlock x:Name="txHealth" FontSize="20" Margin="0,0,0,6"/>
+                        <TextBlock x:Name="txCap" Margin="0,0,0,3"/>
+                        <TextBlock x:Name="txCap2" Margin="0,0,0,3"/>
+                        <TextBlock x:Name="txCycles" Margin="0,0,0,3"/>
+                        <TextBlock x:Name="txCalib" Foreground="Orange" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                        <CheckBox x:Name="chkLimit" Content="Enable charge limit" Margin="0,18,0,4"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Slider x:Name="slLimit" Minimum="60" Maximum="80" Width="300" TickFrequency="5" IsSnapToTickEnabled="True" TickPlacement="BottomRight" ValueChanged="SlLimit_Changed"/>
+                            <TextBlock x:Name="txLimitVal" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                            <TextBlock Text="Apply limit after plugged in for (minutes)" Margin="0,5,10,0"/><TextBox x:Name="tbPlug" Width="80"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <TextBlock Text="ASUS battery limit device ID" Margin="0,5,10,0"/><TextBox x:Name="tbDevId" Width="120"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <TextBlock Text="Calibration reminder every (days)" Margin="0,5,10,0"/><TextBox x:Name="tbCalDays" Width="80"/>
+                        </StackPanel>
+                        <CheckBox x:Name="chkChargeBypass" Content="Bypass the battery write test (apply the limit without passing the self-test)" Margin="0,16,0,4"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                            <Button Content="Apply limit now" Click="BtnApplyLimit_Click"/>
+                            <Button Content="Full charge 100% (until unplugged)" Click="BtnFull_Click"/>
+                            <Button Content="Start calibration charge" Click="BtnCal_Click"/>
+                        </StackPanel>
+                        <TextBlock x:Name="txApplyStatus" Foreground="#9AA0B0" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                    </StackPanel></ScrollViewer>
+                </DockPanel>
             </TabItem>
             <TabItem Header="Fans">
-                <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
-                    <CheckBox x:Name="chkFan" Content="Linked fans: both fans use max(CPU temp, GPU temp)"/>
-                    <CheckBox x:Name="chkFanWrite" Content="Allow writing fan curves to firmware (EXPERIMENTAL - unverified on G614PW)"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,8">
-                        <TextBlock Text="Safety: force 100% at (C)" Margin="0,5,10,0"/><TextBox x:Name="tbSafety" Width="70"/>
-                    </StackPanel>
-                    <TextBlock Text="CPU fan curve - one 'temp,percent' per line" Margin="0,10,0,3"/>
-                    <TextBox x:Name="tbCpuCurve" Height="120" AcceptsReturn="True"/>
-                    <TextBlock Text="GPU fan curve - one 'temp,percent' per line" Margin="0,10,0,3"/>
-                    <TextBox x:Name="tbGpuCurve" Height="120" AcceptsReturn="True"/>
-                    <TextBlock x:Name="txFanLive" Foreground="#9AA0B0" Margin="0,12,0,0" TextWrapping="Wrap"/>
-                </StackPanel></ScrollViewer>
+                <DockPanel>
+                    <Border DockPanel.Dock="Bottom" Style="{StaticResource Bar}">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Apply fan settings" Click="BtnApplyFans_Click"/>
+                            <TextBlock x:Name="txFansSaved" Foreground="#9AA0B0" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
+                        <CheckBox x:Name="chkFan" Content="Linked fans: both fans use max(CPU temp, GPU temp)"/>
+                        <CheckBox x:Name="chkFanWrite" Content="Allow writing fan curves to firmware (EXPERIMENTAL - unverified on G614PW)"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,8">
+                            <TextBlock Text="Safety: force 100% at (C)" Margin="0,5,10,0"/><TextBox x:Name="tbSafety" Width="70"/>
+                        </StackPanel>
+                        <TextBlock Text="CPU fan curve - one 'temp,percent' per line" Margin="0,10,0,3"/>
+                        <TextBox x:Name="tbCpuCurve" Height="120" AcceptsReturn="True"/>
+                        <TextBlock Text="GPU fan curve - one 'temp,percent' per line" Margin="0,10,0,3"/>
+                        <TextBox x:Name="tbGpuCurve" Height="120" AcceptsReturn="True"/>
+                        <TextBlock x:Name="txFanLive" Foreground="#9AA0B0" Margin="0,12,0,0" TextWrapping="Wrap"/>
+                    </StackPanel></ScrollViewer>
+                </DockPanel>
             </TabItem>
             <TabItem Header="Keyboard lighting">
-                <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
-                    <CheckBox x:Name="chkKb" Content="Enable keyboard lighting controls"/>
-                    <TextBlock Text="Color (hex, e.g. FF2244)" Margin="0,14,0,3"/>
-                    <StackPanel Orientation="Horizontal">
-                        <TextBox x:Name="tbKbColor" Width="120" TextChanged="TbKbColor_Changed"/>
-                        <Border x:Name="bdKbSwatch" Width="36" Height="26" Margin="10,0,0,0" CornerRadius="4" BorderBrush="#3A3D48" BorderThickness="1" Background="#FF0000" VerticalAlignment="Center"/>
-                    </StackPanel>
-                    <TextBlock Text="Effect" FontWeight="SemiBold" Margin="0,16,0,4"/>
-                    <WrapPanel>
-                        <RadioButton x:Name="rbKbStatic" GroupName="kbmode" Content="Static" IsChecked="True"/>
-                        <RadioButton x:Name="rbKbBreathing" GroupName="kbmode" Content="Breathing"/>
-                        <RadioButton x:Name="rbKbCycle" GroupName="kbmode" Content="Color cycle"/>
-                        <RadioButton x:Name="rbKbRainbow" GroupName="kbmode" Content="Rainbow"/>
-                        <RadioButton x:Name="rbKbStrobe" GroupName="kbmode" Content="Strobe"/>
-                    </WrapPanel>
-                    <TextBlock Text="Brightness is controlled with the keyboard's own keys." Foreground="#9AA0B0" Margin="0,10,0,0" TextWrapping="Wrap"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
-                        <Button Content="Test lighting (read-only)" Click="BtnKbTest_Click"/>
-                        <Button Content="Apply lighting" Click="BtnKbApply_Click"/>
-                    </StackPanel>
-                    <TextBlock x:Name="txKbStatus" Foreground="#9AA0B0" Margin="0,10,0,0" TextWrapping="Wrap"/>
-                </StackPanel></ScrollViewer>
+                <DockPanel>
+                    <Border DockPanel.Dock="Bottom" Style="{StaticResource Bar}">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Apply lighting" Click="BtnKbApply_Click"/>
+                            <Button Content="Test lighting (read-only)" Click="BtnKbTest_Click"/>
+                            <TextBlock x:Name="txKbStatus" Foreground="#9AA0B0" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
+                        <CheckBox x:Name="chkKb" Content="Enable keyboard lighting controls"/>
+                        <TextBlock Text="Color (hex, e.g. FF2244)" Margin="0,14,0,3"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBox x:Name="tbKbColor" Width="120" TextChanged="TbKbColor_Changed"/>
+                            <Border x:Name="bdKbSwatch" Width="36" Height="26" Margin="10,0,0,0" CornerRadius="4" BorderBrush="#3A3D48" BorderThickness="1" Background="#FF0000" VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <TextBlock Text="Effect" FontWeight="SemiBold" Margin="0,16,0,4"/>
+                        <WrapPanel>
+                            <RadioButton x:Name="rbKbStatic" GroupName="kbmode" Content="Static" IsChecked="True"/>
+                            <RadioButton x:Name="rbKbBreathing" GroupName="kbmode" Content="Breathing"/>
+                            <RadioButton x:Name="rbKbCycle" GroupName="kbmode" Content="Color cycle"/>
+                            <RadioButton x:Name="rbKbRainbow" GroupName="kbmode" Content="Rainbow"/>
+                            <RadioButton x:Name="rbKbStrobe" GroupName="kbmode" Content="Strobe"/>
+                        </WrapPanel>
+                        <TextBlock Text="Brightness is controlled with the keyboard's own keys." Foreground="#9AA0B0" Margin="0,10,0,0" TextWrapping="Wrap"/>
+                    </StackPanel></ScrollViewer>
+                </DockPanel>
             </TabItem>
             <TabItem Header="General">
-                <StackPanel Margin="18">
-                    <CheckBox x:Name="chkStartWin" Content="Start with Windows (scheduled task, runs elevated)"/>
-                    <CheckBox x:Name="chkStartMin" Content="Start hidden in tray"/>
-                    <StackPanel Orientation="Horizontal" Margin="0,10">
-                        <TextBlock Text="Polling interval (seconds)" Margin="0,5,10,0"/><TextBox x:Name="tbPoll" Width="70"/>
-                    </StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                        <TextBlock Text="Re-check and re-apply settings every (minutes, 0 = off)" Margin="0,5,10,0"/><TextBox x:Name="tbEnforce" Width="70"/>
-                    </StackPanel>
-                    <CheckBox x:Name="chkKbStart" Content="Re-apply keyboard color at startup and after sleep"/>
-                    <TextBlock x:Name="txEnforce" Foreground="#9AA0B0" Margin="0,6,0,6" TextWrapping="Wrap"/>
-                    <StackPanel Orientation="Horizontal">
-                        <Button Content="Re-apply all settings now" Click="BtnReapply_Click"/>
-                        <Button Content="Rescan game folders" Click="BtnRescan_Click"/>
-                    </StackPanel>
-                    <Button Content="Reset all settings to defaults" Click="BtnReset_Click" HorizontalAlignment="Left" Margin="0,18,8,4"/>
-                    <TextBlock Text="Restores every setting on every tab (power, charge limit, fans, keyboard, startup). Self-test results are kept." Foreground="#9AA0B0" TextWrapping="Wrap"/>
-                </StackPanel>
+                <DockPanel>
+                    <Border DockPanel.Dock="Bottom" Style="{StaticResource Bar}">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Apply general settings" Click="BtnApplyGeneral_Click"/>
+                            <TextBlock x:Name="txGeneralSaved" Foreground="#9AA0B0" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                        </StackPanel>
+                    </Border>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="18">
+                        <CheckBox x:Name="chkStartWin" Content="Start with Windows (scheduled task, runs elevated)"/>
+                        <CheckBox x:Name="chkStartMin" Content="Start hidden in tray"/>
+                        <CheckBox x:Name="chkCloseTray" Content="Close button (X) hides RogControl to the tray instead of exiting"/>
+                        <StackPanel Orientation="Horizontal" Margin="0,10">
+                            <TextBlock Text="Polling interval (seconds)" Margin="0,5,10,0"/><TextBox x:Name="tbPoll" Width="70"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
+                            <TextBlock Text="Re-check and re-apply settings every (minutes, 0 = off)" Margin="0,5,10,0"/><TextBox x:Name="tbEnforce" Width="70"/>
+                        </StackPanel>
+                        <CheckBox x:Name="chkKbStart" Content="Re-apply keyboard color at startup and after sleep"/>
+                        <TextBlock x:Name="txEnforce" Foreground="#9AA0B0" Margin="0,6,0,6" TextWrapping="Wrap"/>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="Re-apply all settings now" Click="BtnReapply_Click"/>
+                            <Button Content="Rescan game folders" Click="BtnRescan_Click"/>
+                            <Button Content="Exit RogControl" Click="BtnExit_Click"/>
+                        </StackPanel>
+                        <Button Content="Reset all settings to defaults" Click="BtnReset_Click" HorizontalAlignment="Left" Margin="0,18,8,4"/>
+                        <TextBlock Text="Restores every setting on every tab (power, charge limit, fans, keyboard, startup). Self-test results are kept." Foreground="#9AA0B0" TextWrapping="Wrap"/>
+                    </StackPanel></ScrollViewer>
+                </DockPanel>
             </TabItem>
             <TabItem Header="Log">
                 <TextBox x:Name="tbLog" IsReadOnly="True" Background="#0E0E12" Foreground="#6EE7A0" FontFamily="Consolas" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"/>

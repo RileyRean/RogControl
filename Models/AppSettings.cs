@@ -14,11 +14,14 @@ namespace RogControl.Models
         public bool DryRun { get; set; } = true;
         public int PollSeconds { get; set; } = 3;
         public int EnforceMinutes { get; set; } = 10;
+        public bool CloseToTray { get; set; } = true;
 
         public bool PowerManagerEnabled { get; set; } = true;
         public bool SaverOnBattery { get; set; } = true;
         public bool SaverOnLowCharger { get; set; } = true;
         public int LowChargerWatts { get; set; } = 120;
+        public bool LowChargerFallback { get; set; } = true;
+        public bool FallbackNotInGame { get; set; } = true;
         public bool EcoInSaver { get; set; } = false;
         public bool UseGpuThreshold { get; set; } = true;
         public bool GameDetectionEnabled { get; set; } = true;

@@ -17,7 +17,7 @@ namespace RogControl.Services
 
     // Detects a low-wattage charger. Windows has no public API for its "Slow charger" flag, so this uses:
     // 1) the negotiated charger contract (current x voltage) from the battery driver, when the laptop exposes it;
-    // 2) otherwise: AC is online but the battery keeps draining (charger cannot carry the load).
+    // 2) optionally: AC is online but the battery keeps draining (charger cannot carry the load).
     public class ChargerService
     {
         static readonly Guid BatteryClass = new Guid("72631E54-78A4-11D0-BCF7-00AA00B7B32A");
@@ -114,7 +114,7 @@ namespace RogControl.Services
             }
         }
 
-        public ChargerInfo Read(AppSettings s)
+        public ChargerInfo Read(AppSettings s, bool gaming)
         {
             var r = new ChargerInfo();
             try
@@ -131,7 +131,10 @@ namespace RogControl.Services
                     return r;
                 }
                 r.Watts = ReadContractWatts();
-                if (discharging)
+
+                bool useFallback = s.LowChargerFallback && !(gaming && s.FallbackNotInGame);
+                if (!s.LowChargerFallback) _latched = false;
+                if (useFallback && discharging)
                 {
                     if (!_dischargingSince.HasValue) _dischargingSince = DateTime.Now;
                     else if ((DateTime.Now - _dischargingSince.Value).TotalSeconds >= 20) _latched = true;
@@ -140,10 +143,12 @@ namespace RogControl.Services
 
                 bool known = !double.IsNaN(r.Watts);
                 bool lowByWatts = known && r.Watts < s.LowChargerWatts;
-                r.Weak = _latched && (!known || r.Watts < s.LowChargerWatts);
+                r.Weak = useFallback && _latched && (!known || r.Watts < s.LowChargerWatts);
                 r.IsLow = lowByWatts || r.Weak;
                 r.LowReason = lowByWatts ? r.Watts.ToString("0") + " W (below " + s.LowChargerWatts + " W)" : r.Weak ? "battery drains while plugged in" : null;
                 r.Text = "AC " + (known ? r.Watts.ToString("0") + " W" : "(wattage not reported by this laptop)") + (r.Weak ? ", battery draining" : "");
+                if (s.LowChargerFallback && !useFallback) r.Text += " - drain detection paused while gaming";
+                if (!s.LowChargerFallback) r.Text += " - drain detection off";
             }
             catch (Exception ex) { r.Text = "error: " + ex.Message; }
             return r;
