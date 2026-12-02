@@ -24,6 +24,8 @@ namespace RogControl.Services
         public int GpuUtil;
         public bool GpuOk;
         public double GpuTemp = double.NaN, CpuTemp = double.NaN;
+        public CpuReading Cpu = new CpuReading();
+        public bool? EnergySaverOn;
         public string Game;
         public BatteryInfo Battery = new BatteryInfo();
         public ChargerInfo ChargerNow = new ChargerInfo();
@@ -31,14 +33,35 @@ namespace RogControl.Services
         public int CpuFanRpm = -1, GpuFanRpm = -1, MidFanRpm = -1;
         public bool MidSupported;
         bool _midChecked;
+        bool _cpuWarned;
+        static bool _hooked;
 
         public Engine()
         {
             Settings = ConfigService.Load();
+            Log.Verbose = Settings.VerboseLog;
+            HookUnhandled();
+            if (Settings.SettingsVersion < 10)
+            {
+                Settings.SaverCpuCap = false;
+                Settings.SettingsVersion = 10;
+                ConfigService.Save(Settings);
+                Log.Info("Settings upgraded to version 10: saver CPU limits switched off (re-enable on the Power and games tab if wanted).");
+            }
             Games.Configure(Settings);
             Acpi.TryOpen();
             SystemEvents.PowerModeChanged += OnPowerMode;
             Log.Info("RogControl started. Dry run: " + Settings.DryRun);
+        }
+
+        static void HookUnhandled()
+        {
+            if (_hooked) return;
+            _hooked = true;
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => Log.Error("Unhandled exception: " + e.ExceptionObject);
+            TaskScheduler.UnobservedTaskException += (s, e) => { Log.Warn("Unobserved task exception: " + e.Exception); e.SetObserved(); };
+            var app = System.Windows.Application.Current;
+            if (app != null) app.DispatcherUnhandledException += (s, e) => Log.Error("UI exception: " + e.Exception);
         }
 
         void OnPowerMode(object sender, PowerModeChangedEventArgs e)
@@ -64,6 +87,7 @@ namespace RogControl.Services
 
         public void SettingsChanged()
         {
+            Log.Verbose = Settings.VerboseLog;
             ConfigService.Save(Settings);
             Games.Configure(Settings);
             Charge.Reset();
@@ -90,14 +114,32 @@ namespace RogControl.Services
         {
             var s = Settings;
             bool dry = s.DryRun;
-            var gpu = Power.DgpuOff ? new GpuReading() : await Task.Run(() => Sensors.ReadGpu());
-            CpuTemp = await Task.Run(() => Sensors.ReadCpuTemp());
+            int gpuPoll = s.GpuPollSeconds;
+            var gpu = Power.DgpuOff ? new GpuReading() : await Task.Run(() => Sensors.ReadGpuCached(gpuPoll));
+            Cpu = await Task.Run(() => Sensors.ReadCpu());
+            CpuTemp = Cpu.MaxTemp;
+            if (double.IsNaN(CpuTemp) && !_cpuWarned)
+            {
+                _cpuWarned = true;
+                Log.Warn("No CPU temperature reported - PawnIO driver missing or not running as administrator? Linked fans stay off.");
+            }
             Battery = await Task.Run(() => Batt.Read());
             Game = s.GameDetectionEnabled ? await Task.Run(() => Games.FindRunning()) : null;
             bool gaming = Game != null;
             ChargerNow = await Task.Run(() => Charger.Read(s, gaming, Acpi));
             await Task.Run(() => ReadFans());
+            EnergySaverOn = DiagnosticsService.EnergySaverOn();
             GpuOk = gpu.Ok; GpuUtil = gpu.Ok ? gpu.Util : 0; GpuTemp = gpu.Ok ? gpu.Temp : double.NaN;
+
+            if (gaming != Power.GameRunning)
+            {
+                Power.GameRunning = gaming;
+                if (s.PowerManagerEnabled && s.NoCapInGame && Power.Current == PState.Saver)
+                {
+                    Log.Info(gaming ? "Game started while in saver: CPU limits lifted" : "Game ended while in saver: saver CPU limits restored");
+                    await Task.Run(() => Power.Apply(Power.Current, s, dry, Acpi, true));
+                }
+            }
 
             if (s.PowerManagerEnabled)
             {
@@ -105,10 +147,10 @@ namespace RogControl.Services
                 string lowCharger = s.SaverOnLowCharger && ChargerNow.IsLow ? ChargerNow.LowReason : null;
                 if (Power.Decide(s, Mode, Battery.OnAc, Battery.Present, GpuUtil, Game, lowCharger, out target))
                 {
-                    Power.Apply(target, s, dry, Acpi);
+                    await Task.Run(() => Power.Apply(target, s, dry, Acpi));
                     Power.Commit(target);
                 }
-                else if (Power.RecheckDue(s)) Power.Apply(Power.Current, s, dry, Acpi, true);
+                else if (Power.RecheckDue(s)) await Task.Run(() => Power.Apply(Power.Current, s, dry, Acpi, true));
                 PowerReason = Power.Reason;
             }
             else PowerReason = "Power manager disabled";

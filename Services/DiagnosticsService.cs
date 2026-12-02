@@ -1,0 +1,157 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace RogControl.Services
+{
+    public static class DiagnosticsService
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        struct SystemPowerStatus
+        {
+            public byte ACLineStatus;
+            public byte BatteryFlag;
+            public byte BatteryLifePercent;
+            public byte SystemStatusFlag;
+            public int BatteryLifeTime;
+            public int BatteryFullLifeTime;
+        }
+
+        [DllImport("kernel32.dll")]
+        static extern bool GetSystemPowerStatus(out SystemPowerStatus status);
+
+        static readonly Regex HexValue = new Regex("0x[0-9a-fA-F]{8}");
+        static readonly string[] Hints = { "armoury", "asus", "ghelper", "nahimic", "myasus", "rogliveservice" };
+
+        // Windows reports whether energy saver (battery saver) is currently on. Unverified while plugged in.
+        public static bool? EnergySaverOn()
+        {
+            try
+            {
+                SystemPowerStatus st;
+                if (!GetSystemPowerStatus(out st)) return null;
+                return (st.SystemStatusFlag & 1) != 0;
+            }
+            catch { return null; }
+        }
+
+        // Returns {AC, DC} index values of a power setting in the active plan, or null.
+        public static int[] ReadIndexes(string subgroup, string setting)
+        {
+            string o;
+            int c = Proc.Run("powercfg", "/query SCHEME_CURRENT " + subgroup + " " + setting, out o, 6000);
+            if (c != 0) { Log.Debug("powercfg /query " + subgroup + " " + setting + " failed (" + c + "): " + o); return null; }
+            var m = HexValue.Matches(o);
+            if (m.Count < 2) return null;
+            return new[]
+            {
+                unchecked((int)Convert.ToUInt32(m[m.Count - 2].Value.Substring(2), 16)),
+                unchecked((int)Convert.ToUInt32(m[m.Count - 1].Value.Substring(2), 16))
+            };
+        }
+
+        public static string Fmt(int[] v) { return v == null ? "n/a" : v[0] + "/" + v[1]; }
+
+        static bool MatchesHint(string name)
+        {
+            if (string.IsNullOrEmpty(name)) return false;
+            string n = name.ToLowerInvariant();
+            return Hints.Any(h => n.Contains(h));
+        }
+
+        public static string BuildReport(Engine e)
+        {
+            var s = e.Settings;
+            var sb = new StringBuilder();
+            var findings = new List<string>();
+            sb.AppendLine("=== RogControl diagnostics " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ===");
+            sb.AppendLine("Dry run: " + (s.DryRun ? "ON (nothing is written)" : "off"));
+            sb.AppendLine("Power mode: " + e.Mode + ", state: " + e.Power.Current + ", reason: " + e.Power.Reason);
+            sb.AppendLine("Game: " + (e.Game ?? "none") + ", charger: " + e.ChargerNow.Text);
+            sb.AppendLine("RogControl saver limits: CPU cap " + (s.SaverCpuCap ? "ON (" + s.SaverMaxCpuPercent + "%)" : "off") + ", saver boost mode " + s.SaverBoostMode + ", never limit in games: " + s.NoCapInGame);
+            sb.AppendLine();
+
+            string o;
+            int c = Proc.Run("powercfg", "/getactivescheme", out o, 6000);
+            sb.AppendLine("Active power plan: " + (c == 0 ? o : "failed (" + c + ") " + o));
+            var max = ReadIndexes("SUB_PROCESSOR", "PROCTHROTTLEMAX");
+            var boost = ReadIndexes("SUB_PROCESSOR", "PERFBOOSTMODE");
+            var epp = ReadIndexes("SUB_PROCESSOR", "PERFEPP");
+            var es = ReadIndexes("SUB_ENERGYSAVER", "ESBATTTHRESHOLD");
+            sb.AppendLine("Maximum processor state, plugged in/battery: " + Fmt(max) + " %");
+            sb.AppendLine("CPU boost mode, plugged in/battery: " + Fmt(boost) + " (0 disabled, 1 enabled, 2 aggressive, 3 efficient enabled, 4 efficient aggressive)");
+            sb.AppendLine("Energy preference, plugged in/battery: " + Fmt(epp) + " (0 performance, 100 efficiency)");
+            sb.AppendLine("Energy saver threshold, plugged in/battery: " + Fmt(es));
+            var esOn = EnergySaverOn();
+            sb.AppendLine("Windows reports energy saver: " + (esOn == null ? "unknown" : esOn.Value ? "on" : "off"));
+
+            var clocks = e.Cpu.Cores.Where(x => !double.IsNaN(x.Mhz)).Select(x => x.Mhz).ToList();
+            sb.AppendLine("CPU load: " + (double.IsNaN(e.Cpu.TotalLoad) ? "n/a" : e.Cpu.TotalLoad.ToString("0") + "%") + ", average core clock: " + (clocks.Count == 0 ? "n/a" : (clocks.Average() / 1000.0).ToString("0.00") + " GHz") + ", hottest sensor: " + (double.IsNaN(e.Cpu.MaxTemp) ? "n/a" : e.Cpu.MaxTemp.ToString("0") + " C"));
+            sb.AppendLine();
+
+            var procs = new SortedDictionary<string, int>();
+            foreach (var p in Process.GetProcesses())
+            {
+                string n = null;
+                try { n = p.ProcessName; } catch { }
+                p.Dispose();
+                if (n == null || string.Equals(n, "RogControl", StringComparison.OrdinalIgnoreCase)) continue;
+                if (!MatchesHint(n)) continue;
+                int cnt;
+                procs.TryGetValue(n, out cnt);
+                procs[n] = cnt + 1;
+            }
+            sb.AppendLine("ASUS / related programs running: " + (procs.Count == 0 ? "none" : string.Join(", ", procs.Select(k => k.Key + (k.Value > 1 ? " x" + k.Value : "")))));
+
+            var services = new List<string>();
+            c = Proc.Run("sc", "query type= service state= all", out o, 15000);
+            if (c == 0)
+            {
+                string name = null, disp = "";
+                foreach (var raw in o.Split('\n'))
+                {
+                    string line = raw.Trim();
+                    if (line.StartsWith("SERVICE_NAME:")) { name = line.Substring(13).Trim(); disp = ""; }
+                    else if (line.StartsWith("DISPLAY_NAME:")) disp = line.Substring(13).Trim();
+                    else if (line.StartsWith("STATE") && name != null)
+                    {
+                        if (MatchesHint(name) || MatchesHint(disp))
+                            services.Add(name + " (" + disp + "): " + (line.Contains("RUNNING") ? "running" : line.Contains("STOPPED") ? "stopped" : line));
+                        name = null;
+                    }
+                }
+            }
+            else sb.AppendLine("Service list failed (" + c + "): " + o);
+            sb.AppendLine("ASUS / related services:" + (services.Count == 0 ? " none found" : ""));
+            foreach (var sv in services) sb.AppendLine("  " + sv);
+            sb.AppendLine();
+
+            bool saver = e.Power.Current == PState.Saver;
+            if (max != null && (max[0] < 100 || max[1] < 100) && !saver)
+                findings.Add("Maximum processor state is below 100% (" + Fmt(max) + ") although RogControl is not in saver. Another program or a stale setting is limiting the CPU. Re-apply settings or check the ASUS software below.");
+            if (max != null && (max[0] < 100 || max[1] < 100) && saver && e.Game != null)
+                findings.Add("A game is running while a CPU cap is active (" + Fmt(max) + "). Enable 'Never limit the CPU in saver while a game is running' on the Power and games tab.");
+            if (saver && e.Game != null)
+                findings.Add("RogControl is in saver while a game runs. Reason: " + e.Power.Reason + ". A wrongly detected low-wattage or USB-C charger can cause this.");
+            if (boost != null && (boost[0] == 0 || boost[1] == 0) && !saver)
+                findings.Add("CPU boost mode is disabled (" + Fmt(boost) + ") although RogControl is not in saver.");
+            if (procs.Keys.Any(k => k.ToLowerInvariant().Contains("armoury")))
+                findings.Add("Armoury Crate is running. It can change power profiles, fan curves and the charge limit behind this app.");
+            else if (procs.Count > 0 || services.Any(x => x.EndsWith("running")))
+                findings.Add("ASUS software is running and may overwrite power or charge settings.");
+            if (e.ChargerNow.IsLow && s.SaverOnLowCharger)
+                findings.Add("The charger counts as low-wattage, so saver is forced. If that is wrong, check the Charger value on the Dashboard or turn off the USB-C rule.");
+            if (e.Power.DgpuOff)
+                findings.Add("The NVIDIA GPU is switched off (Eco mode).");
+            if (findings.Count == 0)
+                findings.Add("No obvious conflicts found. If slowdowns continue, note the time and check the Log for what RogControl did then.");
+            sb.AppendLine("Findings:");
+            foreach (var f in findings) sb.AppendLine("  - " + f);
+            return sb.ToString();
+        }
+    }
+}

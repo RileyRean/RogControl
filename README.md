@@ -4,6 +4,8 @@ A tray app for the ASUS ROG Strix G16 (G614PW), written in C# / WPF on .NET 8. P
 
 > Personal project. Charge-limit, fan-write and HID keyboard code uses ASUS firmware calls that are unverified on every model except the author's, and the latest changes have not been compiled or run by the assistant that wrote them. Dry run is ON by default.
 
+See CHANGELOG.md for what changed in each version.
+
 ## Requirements
 - Windows 10/11, .NET 8 SDK, Visual Studio 2022 with the .NET desktop workload. Run as Administrator (the app manifest requires it).
 - **PawnIO driver (required for CPU temperature)** - https://pawnio.eu. Without it there is no CPU temperature, so linked fans stay off.
@@ -18,8 +20,8 @@ flowchart TD
   UI["WPF window and tray icon"] <--> CFG[("settings.json")]
   UI --> ENG
   subgraph IN["Inputs"]
-    NV["nvidia-smi: GPU load and temp"]
-    LHM["LibreHardwareMonitor + PawnIO: CPU temp"]
+    NV["nvidia-smi: GPU load and temp (own interval)"]
+    LHM["LibreHardwareMonitor + PawnIO: CPU temp, per-core load and clock"]
     WMI["Windows battery WMI: health, capacity, AC"]
     CH["Charger: battery driver wattage, ASUS charger mode, USB-C, drain fallback"]
     GD["Game detector"]
@@ -31,10 +33,11 @@ flowchart TD
   CH --> ENG
   GD --> ENG
   FR --> ENG
-  ENG --> PM["Power manager: saver or performance, CPU cap, Eco, Energy saver"]
+  ENG --> PM["Power manager: saver or performance, game guard, CPU cap, Eco, Energy saver, readback"]
   ENG --> CM["Charge manager: limit, 100% override"]
   ENG --> FL["Fan link: CPU, GPU and mid fan curves"]
   ENG --> DS["Display service: refresh rate per state"]
+  ENG --> DG["Diagnostics: powercfg readbacks, ASUS programs and services, findings"]
   UI --> KB["Keyboard lighting over HID"]
   PM --> PCFG["powercfg and Windows Energy saver"]
   CM --> ACPI["ASUS ATKACPI driver"]
@@ -43,7 +46,7 @@ flowchart TD
   PM --> ACPI
   DS --> WIN["Windows display settings"]
   ACPI --> FW["ASUS firmware"]
-  DRY{"Dry run on?"} -. "log only, no writes" .-> LOG["Log tab"]
+  DRY{"Dry run on?"} -. "log only, no writes" .-> LOG["Log tab and log.txt"]
   PM --> DRY
   CM --> DRY
   FL --> DRY
@@ -54,7 +57,9 @@ flowchart TD
 
 ### Power manager
 - Switches between saver and performance automatically: a detected game or high GPU load means performance; battery, a low-wattage charger or idle GPU means saver.
-- Optional saver extras: CPU boost mode, Windows power overlay, maximum processor state and energy preference, Windows Energy saver, and NVIDIA Eco mode (AMD graphics only).
+- Optional saver extras: CPU boost mode, Windows power overlay, maximum processor state and energy preference (off by default), Windows Energy saver, and NVIDIA Eco mode (AMD graphics only).
+- Game guard (on by default): while a game is running, saver never limits the CPU.
+- After every apply the app reads the values back from Windows and logs a warning if they differ.
 - Manual override: Auto, Force performance, Force saver.
 
 ### Low-wattage charger
@@ -65,11 +70,10 @@ flowchart TD
 - Health, design and current capacity, cycle count when reported, calibration reminder.
 - Charge limit written the same way G-Helper does: ASUS battery limit device 0x00120057 plus the ASUS ChargingRate registry value, clamped to 40-100%.
 - Applied after the configured plugged-in time, re-checked on a timer, after wake and at startup. Lifted to 100% on battery.
-- Full charge 100% and calibration charge buttons.
 - Gated by a battery write self-test unless bypassed. Dry run only logs.
 
 ### Fans (experimental)
-- CPU and GPU fans follow max(CPU temp, GPU temp) with editable curves of any number of points; an optional third (mid) fan has its own curve and source.
+- CPU and GPU fans follow max(CPU temp, GPU temp) with editable curves; an optional third (mid) fan has its own curve and source.
 - Safety temperature forces 100%. Fan percentages are commanded values; RPM comes from the firmware when available.
 - Disabled by default and gated behind a separate checkbox and self-test.
 
@@ -77,11 +81,15 @@ flowchart TD
 - Display tab: refresh rate per situation (normal, gaming, battery, low-wattage charger); 0 means highest.
 - Keyboard lighting over HID: color, effects and optional backlight level.
 
+### Diagnostics and log
+- Tray menu > Run diagnostics writes a report to the Log: active power plan, CPU limits, Windows energy saver state, ASUS programs and services, and findings.
+- Log records warnings, errors, readbacks and unhandled exceptions; enable Verbose log in settings for debug detail. The log file is in %APPDATA%\RogControl and rotates at 5 MB.
+
 ### App
-- Minimize and close both hide to the tray when the tray option is on; tray menu has Open, modes, Re-apply settings and Exit.
+- Minimize and close both hide to the tray when the tray option is on; tray menu has Open, modes, Re-apply settings, Run diagnostics and Exit.
 - Start with Windows and start hidden.
 - Settings re-applied at startup, after wake and every N minutes.
-- Reset to defaults, live log tab, settings in %APPDATA%\RogControl\settings.json.
+- Reset to defaults, settings in %APPDATA%\RogControl\settings.json.
 
 ## Build
 1. Open RogControl.csproj in Visual Studio (as Administrator).

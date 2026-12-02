@@ -18,6 +18,7 @@ namespace RogControl.Services
             menu.Items.Add("Mode: Force performance", null, (s, e) => UI(() => _win.SetMode(UserMode.ForcePerformance)));
             menu.Items.Add("Mode: Force saver", null, (s, e) => UI(() => _win.SetMode(UserMode.ForceSaver)));
             menu.Items.Add("Re-apply settings", null, (s, e) => UI(() => _win.ReapplyNow()));
+            menu.Items.Add("Run diagnostics (report goes to the Log tab)", null, (s, e) => System.Threading.Tasks.Task.Run(() => Log.Info(DiagnosticsService.BuildReport(_win.Engine))));
             menu.Items.Add("Exit", null, (s, e) => UI(() => _win.ExitApp()));
             _icon = new WinForms.NotifyIcon { Icon = SystemIcons.Application, Text = "RogControl", Visible = true, ContextMenuStrip = menu };
             _icon.DoubleClick += (s, e) => UI(() => _win.ShowFromTray());

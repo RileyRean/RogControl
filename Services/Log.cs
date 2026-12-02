@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 
@@ -8,6 +9,10 @@ namespace RogControl.Services
     {
         static readonly object Gate = new object();
         static readonly StringBuilder Buffer = new StringBuilder();
+        static string _lastKey = "";
+        static DateTime _lastAt = DateTime.MinValue;
+        static int _repeat;
+        public static bool Verbose;
         public static event Action<string> Line;
 
         public static string Dir
@@ -16,23 +21,51 @@ namespace RogControl.Services
         }
         static string FilePath { get { return System.IO.Path.Combine(Dir, "log.txt"); } }
 
+        public static void Debug(string m) { if (Verbose) Write("DEBUG", m); }
         public static void Info(string m) { Write("INFO", m); }
         public static void Warn(string m) { Write("WARN", m); }
         public static void Error(string m) { Write("ERROR", m); }
 
         public static string Dump() { lock (Gate) { return Buffer.ToString(); } }
 
+        static string Format(string level, string m)
+        {
+            return DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " [" + level + "] " + m;
+        }
+
+        static void Rotate()
+        {
+            var fi = new FileInfo(FilePath);
+            if (!fi.Exists || fi.Length < 5000000) return;
+            string old = System.IO.Path.Combine(Dir, "log.old.txt");
+            if (File.Exists(old)) File.Delete(old);
+            File.Move(FilePath, old);
+        }
+
         static void Write(string level, string m)
         {
-            string line = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " [" + level + "] " + m;
+            string key = level + "|" + m;
+            var lines = new List<string>();
             lock (Gate)
             {
-                Buffer.AppendLine(line);
-                if (Buffer.Length > 40000) Buffer.Remove(0, 10000);
-                try { Directory.CreateDirectory(Dir); File.AppendAllText(FilePath, line + Environment.NewLine); } catch { }
+                if (key == _lastKey && (DateTime.Now - _lastAt).TotalSeconds < 30) { _repeat++; return; }
+                if (_repeat > 0) lines.Add(Format("INFO", "(previous message repeated " + _repeat + " more times)"));
+                _repeat = 0;
+                _lastKey = key;
+                _lastAt = DateTime.Now;
+                lines.Add(Format(level, m));
+                foreach (var l in lines) Buffer.AppendLine(l);
+                if (Buffer.Length > 60000) Buffer.Remove(0, 15000);
+                try
+                {
+                    Directory.CreateDirectory(Dir);
+                    Rotate();
+                    File.AppendAllText(FilePath, string.Join(Environment.NewLine, lines) + Environment.NewLine);
+                }
+                catch { }
             }
             var h = Line;
-            if (h != null) h(line);
+            if (h != null) foreach (var l in lines) h(l);
         }
     }
 }

@@ -11,6 +11,7 @@ namespace RogControl.Services
         public PState Current = PState.Unknown;
         public DateTime AppliedAt = DateTime.MinValue;
         public bool DgpuOff;
+        public bool GameRunning;
         bool _pending;
         PState _pendingState;
         DateTime _since;
@@ -86,8 +87,15 @@ namespace RogControl.Services
             int epp = st == PState.Saver ? s.SaverEpp : s.PerformanceEpp;
             maxCpu = Math.Max(5, Math.Min(100, maxCpu));
             epp = Math.Max(0, Math.Min(100, epp));
+            bool guard = st == PState.Saver && s.NoCapInGame && GameRunning;
+            if (guard)
+            {
+                boost = s.PerformanceBoostMode;
+                maxCpu = Math.Max(5, Math.Min(100, s.PerformanceMaxCpuPercent));
+                epp = Math.Max(0, Math.Min(100, s.PerformanceEpp));
+            }
             AppliedAt = DateTime.Now;
-            string capText = s.SaverCpuCap ? ", max CPU state " + maxCpu + "%, efficiency preference " + epp : "";
+            string capText = (s.SaverCpuCap ? ", max CPU state " + maxCpu + "%, efficiency preference " + epp : "") + (guard ? " [game guard: CPU limits not applied]" : "");
             if (dry)
             {
                 if (!recheck) Log.Info("[DRYRUN] Would switch to " + st + " (boost mode " + boost + capText + (s.UseOverlay ? ", overlay " + overlay : "") + (s.UseEnergySaver ? ", energy saver " + (es == 100 ? "on" : "off") : "") + ") - " + Reason);
@@ -110,7 +118,31 @@ namespace RogControl.Services
             }
             Run("powercfg", "/setactive SCHEME_CURRENT");
             Log.Info((recheck ? "Re-checked and re-applied " : "Switched to ") + st + " (boost mode " + boost + capText + (s.UseEnergySaver ? ", energy saver " + (es == 100 ? "on" : "off") : "") + ") - " + Reason);
+            Verify(s, boost, maxCpu, es, recheck);
             ApplyGpu(st, s, dry, acpi, recheck);
+        }
+
+        // Reads the values back from Windows so a setting that did not stick (or was changed by another program) shows up in the log.
+        void Verify(AppSettings s, int boost, int maxCpu, int es, bool recheck)
+        {
+            try
+            {
+                var b = DiagnosticsService.ReadIndexes("SUB_PROCESSOR", "PERFBOOSTMODE");
+                var m = DiagnosticsService.ReadIndexes("SUB_PROCESSOR", "PROCTHROTTLEMAX");
+                var p = DiagnosticsService.ReadIndexes("SUB_PROCESSOR", "PERFEPP");
+                var e = DiagnosticsService.ReadIndexes("SUB_ENERGYSAVER", "ESBATTTHRESHOLD");
+                string text = "Readback (plugged in/battery): boost " + DiagnosticsService.Fmt(b) + ", max CPU state " + DiagnosticsService.Fmt(m) + ", energy preference " + DiagnosticsService.Fmt(p) + ", energy saver threshold " + DiagnosticsService.Fmt(e);
+                if (recheck) Log.Debug(text); else Log.Info(text);
+                if (b != null && (b[0] != boost || b[1] != boost))
+                    Log.Warn("Boost mode readback " + DiagnosticsService.Fmt(b) + " differs from the requested " + boost + " - another program may be changing the power plan.");
+                if (s.SaverCpuCap && m != null && (m[0] != maxCpu || m[1] != maxCpu))
+                    Log.Warn("Max CPU state readback " + DiagnosticsService.Fmt(m) + " differs from the requested " + maxCpu + " - another program may be changing the power plan.");
+                if (s.UseEnergySaver && e != null && (e[0] != es || e[1] != es))
+                    Log.Warn("Energy saver threshold readback " + DiagnosticsService.Fmt(e) + " differs from the requested " + es + " - Windows or another program did not accept it.");
+                if (s.UseEnergySaver && e == null)
+                    Log.Debug("Energy saver threshold could not be read back (setting not exposed by this Windows build?).");
+            }
+            catch (Exception ex) { Log.Warn("Readback failed: " + ex.Message); }
         }
 
         static void SetCpuCap(int maxCpu, int epp)

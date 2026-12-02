@@ -11,8 +11,11 @@ namespace RogControl.Models
 
     public class AppSettings
     {
+        public int SettingsVersion { get; set; } = 0;
         public bool DryRun { get; set; } = true;
         public int PollSeconds { get; set; } = 3;
+        public int GpuPollSeconds { get; set; } = 6;
+        public bool VerboseLog { get; set; } = false;
         public int EnforceMinutes { get; set; } = 10;
         public bool CloseToTray { get; set; } = true;
 
@@ -36,7 +39,8 @@ namespace RogControl.Models
         public string PerformanceOverlay { get; set; } = "OVERLAY_SCHEME_HIGH";
         public bool UseEnergySaver { get; set; } = true;
 
-        public bool SaverCpuCap { get; set; } = true;
+        public bool SaverCpuCap { get; set; } = false;
+        public bool NoCapInGame { get; set; } = true;
         public int SaverMaxCpuPercent { get; set; } = 60;
         public int SaverEpp { get; set; } = 100;
         public int PerformanceMaxCpuPercent { get; set; } = 100;
