@@ -51,6 +51,15 @@ namespace RogControl.Models
         public int HzGaming { get; set; } = 0;
         public int HzOnBattery { get; set; } = 60;
         public int HzLowCharger { get; set; } = 60;
+        public bool VrrEnsure { get; set; } = false;
+
+        public bool UvAck { get; set; } = false;
+        public int UvOffset { get; set; } = 0;
+        public int UvMin { get; set; } = -40;
+        public int UvMax { get; set; } = 0;
+        public string UvExePath { get; set; } = "";
+        public string UvArgs { get; set; } = "";
+        public bool UvApplyOnStart { get; set; } = false;
 
         public string SteamPath { get; set; } = @"C:\Program Files (x86)\Steam";
         public List<string> ExtraGameFolders { get; set; } = new List<string> { @"C:\Program Files\Epic Games", @"C:\GOG Games", @"C:\XboxGames" };

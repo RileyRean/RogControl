@@ -21,6 +21,7 @@ namespace RogControl
             _win = new MainWindow();
             MainWindow = _win;
             AddSelfTestTab(_win);
+            UiExtras.Install(_win);
             _tray = new TrayService(_win);
             if (!_win.Engine.Settings.StartMinimized) _win.Show();
         }
@@ -41,7 +42,7 @@ namespace RogControl
             tabs.Items.Insert(System.Math.Max(0, tabs.Items.Count - 1), item);
         }
 
-        static System.Windows.Controls.TabControl FindTabs(object node)
+        internal static System.Windows.Controls.TabControl FindTabs(object node)
         {
             var dep = node as DependencyObject;
             if (dep == null) return null;

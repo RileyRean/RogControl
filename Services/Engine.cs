@@ -18,6 +18,8 @@ namespace RogControl.Services
         public readonly FanLinkService Fans = new FanLinkService();
         public readonly ChargerService Charger = new ChargerService();
         public readonly DisplayService Display = new DisplayService();
+        public readonly VrrService Vrr = new VrrService();
+        public readonly UndervoltService Undervolt = new UndervoltService();
 
         public event Action Resumed;
 
@@ -34,6 +36,7 @@ namespace RogControl.Services
         public bool MidSupported;
         bool _midChecked;
         bool _cpuWarned;
+        bool _uvStartDone;
         static bool _hooked;
 
         public Engine()
@@ -68,6 +71,7 @@ namespace RogControl.Services
         {
             if (e.Mode != PowerModes.Resume) return;
             Log.Info("Resumed from sleep - re-applying settings");
+            _uvStartDone = false;
             ReapplyAll();
             var h = Resumed;
             if (h != null) h();
@@ -131,6 +135,12 @@ namespace RogControl.Services
             EnergySaverOn = DiagnosticsService.EnergySaverOn();
             GpuOk = gpu.Ok; GpuUtil = gpu.Ok ? gpu.Util : 0; GpuTemp = gpu.Ok ? gpu.Temp : double.NaN;
 
+            if (!_uvStartDone)
+            {
+                _uvStartDone = true;
+                if (s.UvApplyOnStart && s.UvAck) await Task.Run(() => Undervolt.Apply(s, dry, s.UvOffset));
+            }
+
             if (gaming != Power.GameRunning)
             {
                 Power.GameRunning = gaming;
@@ -161,6 +171,8 @@ namespace RogControl.Services
                 bool onBat = Battery.Present && !Battery.OnAc;
                 await Task.Run(() => Display.Tick(s, onBat, lowChg, gaming, dry));
             }
+
+            await Task.Run(() => Vrr.Tick(s, dry));
 
             ChargeStatus = Charge.Tick(Battery, s, Acpi, dry);
 
