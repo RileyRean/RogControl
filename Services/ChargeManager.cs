@@ -1,10 +1,17 @@
 using System;
+using System.Globalization;
+using Microsoft.Win32;
 using RogControl.Models;
 
 namespace RogControl.Services
 {
     public class ChargeManager
     {
+        // G-Helper uses this ASUS device for the battery charge limit.
+        public const uint BatteryLimitDevice = 0x00120057;
+        const string AsusOptKey = @"SOFTWARE\ASUS\ASUS System Control Interface\AsusOptimization\ASUS Keyboard Hotkeys";
+        const string ChargingRateName = "ChargingRate";
+
         DateTime? _pluggedSince;
         bool _prevAc;
         bool _first = true;
@@ -18,6 +25,8 @@ namespace RogControl.Services
         public void Reset() { _lastApplied = -1; _failAt = DateTime.MinValue; }
 
         public void StartCalibration() { Calibrating = true; ApplyOverride = false; Reset(); }
+
+        static int Clamp(int pct) { return Math.Max(40, Math.Min(100, pct)); }
 
         public string Tick(BatteryInfo b, AppSettings s, AsusAcpi acpi, bool dry)
         {
@@ -48,10 +57,10 @@ namespace RogControl.Services
                     }
                 }
                 else if (FullOverride) { target = 100; status = "Full charge override active until unplugged"; }
-                else if (ApplyOverride) { target = s.ChargeLimitPercent; status = "Limit " + target + "% applied manually (until unplugged)"; }
+                else if (ApplyOverride) { target = Clamp(s.ChargeLimitPercent); status = "Limit " + target + "% applied manually (until unplugged)"; }
                 else if (!s.ChargeLimitEnabled) { target = 100; status = "Charge limit disabled"; }
-                else if (mins >= s.PluggedMinutesBeforeLimit) { target = s.ChargeLimitPercent; status = "Plugged " + (int)mins + " min - limit " + target + "% active"; }
-                else { target = 100; status = "Plugged " + (int)mins + " min - limit " + s.ChargeLimitPercent + "% in " + (int)(s.PluggedMinutesBeforeLimit - mins) + " min"; }
+                else if (mins >= s.PluggedMinutesBeforeLimit) { target = Clamp(s.ChargeLimitPercent); status = "Plugged " + (int)mins + " min - limit " + target + "% active"; }
+                else { target = 100; status = "Plugged " + (int)mins + " min - limit " + Clamp(s.ChargeLimitPercent) + "% in " + (int)(s.PluggedMinutesBeforeLimit - mins) + " min"; }
             }
 
             if (target < 100 && !dry && !s.ChargeBypassTest && !SelfTestGate.ChargeOk(s))
@@ -72,22 +81,45 @@ namespace RogControl.Services
 
         public bool ForceLimit(int pct, AppSettings s, AsusAcpi acpi, bool dry)
         {
-            bool ok = SetLimit(pct, s, acpi, dry, false);
-            if (ok) { _lastApplied = pct; AppliedAt = DateTime.Now; }
+            bool ok = SetLimit(Clamp(pct), s, acpi, dry, false);
+            if (ok) { _lastApplied = Clamp(pct); AppliedAt = DateTime.Now; }
             return ok;
         }
 
         static bool SetLimit(int pct, AppSettings s, AsusAcpi acpi, bool dry, bool recheck)
         {
-            if (dry) { if (!recheck) Log.Info("[DRYRUN] Would set battery charge limit to " + pct + "%"); return true; }
+            pct = Clamp(pct);
+            if (dry)
+            {
+                if (!recheck) Log.Info("[DRYRUN] Would set ASUS battery limit to " + pct + "% (device 0x00120057) and write ChargingRate=" + pct);
+                return true;
+            }
             if (!acpi.TryOpen()) return false;
-            uint id;
-            try { id = Convert.ToUInt32(s.AsusBatteryLimitDeviceId.Trim(), 16); }
-            catch { Log.Error("Invalid device ID: " + s.AsusBatteryLimitDeviceId); return false; }
-            int res = acpi.DeviceSet(id, pct);
-            int back = acpi.DeviceGet(id);
-            if (!recheck || res != 1) Log.Info((recheck ? "Charge limit re-check: " : "Charge limit set to ") + pct + "% (result " + res + ", readback " + back + ")");
-            return res == 1;
+            int res = acpi.DeviceSet(BatteryLimitDevice, pct);
+            int back = acpi.DeviceGet(BatteryLimitDevice);
+            bool wmiOk = res == 1;
+            bool regOk = WriteChargingRate(pct);
+            if (!recheck || !wmiOk || !regOk)
+                Log.Info((recheck ? "Charge limit re-check: " : "Charge limit set to ") + pct + "% (WMI result " + res + ", readback " + back + ", ChargingRate " + (regOk ? "written" : "FAILED") + ")");
+            return wmiOk && regOk;
+        }
+
+        static bool WriteChargingRate(int pct)
+        {
+            try
+            {
+                using (var k = Registry.LocalMachine.CreateSubKey(AsusOptKey))
+                {
+                    if (k == null) return false;
+                    k.SetValue(ChargingRateName, pct.ToString(CultureInfo.InvariantCulture), RegistryValueKind.DWord);
+                    return true;
+                }
+            }
+            catch (Exception ex)
+            {
+                Log.Error("Could not write ASUS ChargingRate registry value: " + ex.Message);
+                return false;
+            }
         }
     }
 }
