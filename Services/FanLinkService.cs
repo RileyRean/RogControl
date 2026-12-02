@@ -5,22 +5,24 @@ using RogControl.Models;
 
 namespace RogControl.Services
 {
-    // Both fans follow max(CPU temp, GPU temp); each fan keeps its own curve.
+    // CPU and GPU fans follow max(CPU temp, GPU temp); each fan keeps its own curve.
+    // An optional third (mid) fan has its own curve and follows CPU, GPU or the higher of both.
     // Firmware curves are rewritten as flat curves at the computed percentage,
     // with a failsafe ramp above the current temperature in case the app dies.
     public class FanLinkService
     {
         static readonly byte[] TempPoints = { 30, 40, 50, 60, 70, 80, 90, 100 };
-        double _curCpu = -1, _curGpu = -1;
+        double _curCpu = -1, _curGpu = -1, _curMid = -1;
         double _lastT = double.NaN, _lastWriteT = double.NaN;
         DateTime _lastTick = DateTime.MinValue;
-        int _lastCpu = -100, _lastGpu = -100;
+        int _lastCpu = -100, _lastGpu = -100, _lastMid = -100;
         DateTime _lastWrite = DateTime.MinValue;
         bool _tookOver;
         int _savedMode = int.MinValue;
-        int _failures;
+        int _failures, _midFailures;
         public double EffectiveTemp = double.NaN;
-        public int CpuPct, GpuPct;
+        public int CpuPct, GpuPct, MidPct;
+        public bool MidSupported;
 
         public static int Interp(List<FanPoint> curve, double t)
         {
@@ -69,10 +71,13 @@ namespace RogControl.Services
 
             double t = Math.Max(cpuT, gpuT);
             EffectiveTemp = t;
+            bool midOn = s.MidFanEnabled && MidSupported;
+            double tMid = s.MidFanSource == "gpu" ? gpuT : s.MidFanSource == "max" ? t : cpuT;
             int tgtC = Interp(s.CpuFanCurve, t);
             int tgtG = Interp(s.GpuFanCurve, t);
+            int tgtM = midOn ? Interp(s.MidFanCurve, tMid) : 0;
             bool safety = t >= s.FanSafetyTemp;
-            if (safety) { tgtC = 100; tgtG = 100; }
+            if (safety) { tgtC = 100; tgtG = 100; if (midOn) tgtM = 100; }
 
             DateTime now = DateTime.Now;
             double dt = _lastTick == DateTime.MinValue ? 0 : Math.Min(10, Math.Max(0.1, (now - _lastTick).TotalSeconds));
@@ -84,12 +89,16 @@ namespace RogControl.Services
             _curGpu = Step(_curGpu, tgtG, dt, instantUp, s);
             CpuPct = (int)Math.Round(_curCpu);
             GpuPct = (int)Math.Round(_curGpu);
+            if (midOn) { _curMid = Step(_curMid, tgtM, dt, instantUp, s); MidPct = (int)Math.Round(_curMid); }
+            else { _curMid = -1; MidPct = 0; }
 
             string head = "Effective temp " + t.ToString("0") + "C -> CPU fan " + CpuPct + "% (target " + tgtC + "%), GPU fan " + GpuPct + "% (target " + tgtG + "%)"
+                + (midOn ? ", mid fan " + MidPct + "% (target " + tgtM + "%)" : "")
                 + (sudden ? " [sudden load]" : "") + (safety ? " [SAFETY]" : "");
             if (!s.FanWritesEnabled) return head + " (preview only - writes off)";
 
             bool changed = Math.Abs(CpuPct - _lastCpu) >= 3 || Math.Abs(GpuPct - _lastGpu) >= 3
+                || (midOn && Math.Abs(MidPct - _lastMid) >= 3)
                 || (CpuPct == 100) != (_lastCpu == 100) || (GpuPct == 100) != (_lastGpu == 100)
                 || double.IsNaN(_lastWriteT) || Math.Abs(t - _lastWriteT) >= 4;
             bool stale = (now - _lastWrite).TotalSeconds > 20;
@@ -97,8 +106,8 @@ namespace RogControl.Services
 
             if (dry)
             {
-                if (changed) Log.Info("[DRYRUN] Would write fan curves: CPU " + CpuPct + "%, GPU " + GpuPct + "% at " + t.ToString("0") + "C");
-                _lastCpu = CpuPct; _lastGpu = GpuPct; _lastWrite = now; _lastWriteT = t;
+                if (changed) Log.Info("[DRYRUN] Would write fan curves: CPU " + CpuPct + "%, GPU " + GpuPct + "%" + (midOn ? ", mid " + MidPct + "%" : "") + " at " + t.ToString("0") + "C");
+                _lastCpu = CpuPct; _lastGpu = GpuPct; _lastMid = MidPct; _lastWrite = now; _lastWriteT = t;
                 return head + " (dry run)";
             }
             if (!acpi.TryOpen()) return head + " (ATKACPI unavailable)";
@@ -113,9 +122,22 @@ namespace RogControl.Services
             {
                 _tookOver = true;
                 _failures = 0;
+                string midNote = "";
+                if (midOn)
+                {
+                    int r3 = acpi.DeviceSet(AsusAcpi.DEV_MID_FAN_CURVE, Failsafe(MidPct, tMid));
+                    if (r3 == 1) { _midFailures = 0; _lastMid = MidPct; }
+                    else
+                    {
+                        _midFailures++;
+                        midNote = " (mid fan write failed)";
+                        Log.Warn("Mid fan write failed (result " + r3 + ") attempt " + _midFailures);
+                        if (_midFailures >= 3) { Log.Error("Disabling mid fan writes after 3 failures"); s.MidFanEnabled = false; }
+                    }
+                }
                 _lastCpu = CpuPct; _lastGpu = GpuPct; _lastWrite = now; _lastWriteT = t;
-                if (changed) Log.Info("Fan curves written: CPU " + CpuPct + "%, GPU " + GpuPct + "% at " + t.ToString("0") + "C");
-                return head + " (applied)";
+                if (changed) Log.Info("Fan curves written: CPU " + CpuPct + "%, GPU " + GpuPct + "%" + (midOn ? ", mid " + MidPct + "%" : "") + " at " + t.ToString("0") + "C");
+                return head + " (applied)" + midNote;
             }
             _failures++;
             Log.Error("Fan write failed (cpu=" + r1 + ", gpu=" + r2 + ") attempt " + _failures);
@@ -145,7 +167,7 @@ namespace RogControl.Services
 
         void Reset(AsusAcpi acpi, bool dry)
         {
-            _curCpu = -1; _curGpu = -1;
+            _curCpu = -1; _curGpu = -1; _curMid = -1;
             _lastT = double.NaN; _lastWriteT = double.NaN;
             _lastTick = DateTime.MinValue;
             Restore(acpi, dry);
@@ -155,7 +177,7 @@ namespace RogControl.Services
         {
             if (!_tookOver) return;
             _tookOver = false;
-            _lastCpu = -100; _lastGpu = -100;
+            _lastCpu = -100; _lastGpu = -100; _lastMid = -100;
             if (dry || _savedMode == int.MinValue || !acpi.TryOpen()) return;
             int r = acpi.DeviceSet(AsusAcpi.DEV_PERF_MODE, _savedMode);
             Log.Info("Fans returned to firmware curves (mode " + _savedMode + ", result " + r + ")");

@@ -10,14 +10,17 @@ namespace RogControl.Services
         public bool OnAc;
         public double Watts = double.NaN;
         public bool Weak;
+        public bool UsbC;
+        public int ChargerMode = -1;
         public bool IsLow;
         public string LowReason;
         public string Text = "checking...";
     }
 
-    // Detects a low-wattage charger. Windows has no public API for its "Slow charger" flag, so this uses:
-    // 1) the negotiated charger contract (current x voltage) from the battery driver, when the laptop exposes it;
-    // 2) optionally: AC is online but the battery keeps draining (charger cannot carry the load).
+    // Detects a low-wattage charger:
+    // 1) ASUS charger type (0x0012006C): 2 = USB-C, 1 = barrel;
+    // 2) the negotiated charger contract (current x voltage) from the battery driver, when the laptop exposes it;
+    // 3) optionally: AC is online but the battery keeps draining (charger cannot carry the load).
     public class ChargerService
     {
         static readonly Guid BatteryClass = new Guid("72631E54-78A4-11D0-BCF7-00AA00B7B32A");
@@ -114,7 +117,7 @@ namespace RogControl.Services
             }
         }
 
-        public ChargerInfo Read(AppSettings s, bool gaming)
+        public ChargerInfo Read(AppSettings s, bool gaming, AsusAcpi acpi)
         {
             var r = new ChargerInfo();
             try
@@ -132,6 +135,13 @@ namespace RogControl.Services
                 }
                 r.Watts = ReadContractWatts();
 
+                if (acpi != null && acpi.IsOpen)
+                {
+                    int v = acpi.DeviceGet(AsusAcpi.DEV_CHARGER_MODE);
+                    if (v != int.MinValue && v >= 0) r.ChargerMode = v & 0xFF;
+                }
+                r.UsbC = r.ChargerMode == 2;
+
                 bool useFallback = s.LowChargerFallback && !(gaming && s.FallbackNotInGame);
                 if (!s.LowChargerFallback) _latched = false;
                 if (useFallback && discharging)
@@ -143,10 +153,12 @@ namespace RogControl.Services
 
                 bool known = !double.IsNaN(r.Watts);
                 bool lowByWatts = known && r.Watts < s.LowChargerWatts;
+                bool lowByUsb = s.UsbCCountsAsLow && r.UsbC;
                 r.Weak = useFallback && _latched && (!known || r.Watts < s.LowChargerWatts);
-                r.IsLow = lowByWatts || r.Weak;
-                r.LowReason = lowByWatts ? r.Watts.ToString("0") + " W (below " + s.LowChargerWatts + " W)" : r.Weak ? "battery drains while plugged in" : null;
-                r.Text = "AC " + (known ? r.Watts.ToString("0") + " W" : "(wattage not reported by this laptop)") + (r.Weak ? ", battery draining" : "");
+                r.IsLow = lowByWatts || lowByUsb || r.Weak;
+                r.LowReason = lowByUsb ? "USB-C charger" : lowByWatts ? r.Watts.ToString("0") + " W (below " + s.LowChargerWatts + " W)" : r.Weak ? "battery drains while plugged in" : null;
+                string kind = r.ChargerMode == 2 ? "USB-C" : r.ChargerMode == 1 ? "barrel" : r.ChargerMode >= 0 ? "type " + r.ChargerMode : "type unknown";
+                r.Text = "AC, " + kind + ", " + (known ? r.Watts.ToString("0") + " W" : "wattage not reported by this laptop") + (r.Weak ? ", battery draining" : "");
                 if (s.LowChargerFallback && !useFallback) r.Text += " - drain detection paused while gaming";
                 if (!s.LowChargerFallback) r.Text += " - drain detection off";
             }

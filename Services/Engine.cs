@@ -17,6 +17,7 @@ namespace RogControl.Services
         public readonly ChargeManager Charge = new ChargeManager();
         public readonly FanLinkService Fans = new FanLinkService();
         public readonly ChargerService Charger = new ChargerService();
+        public readonly DisplayService Display = new DisplayService();
 
         public event Action Resumed;
 
@@ -27,6 +28,9 @@ namespace RogControl.Services
         public BatteryInfo Battery = new BatteryInfo();
         public ChargerInfo ChargerNow = new ChargerInfo();
         public string ChargeStatus = "", FanStatus = "", PowerReason = "";
+        public int CpuFanRpm = -1, GpuFanRpm = -1, MidFanRpm = -1;
+        public bool MidSupported;
+        bool _midChecked;
 
         public Engine()
         {
@@ -49,6 +53,7 @@ namespace RogControl.Services
         public void ReapplyAll()
         {
             Charge.Reset();
+            Display.Reset();
             Power.Current = PState.Unknown;
         }
 
@@ -62,7 +67,23 @@ namespace RogControl.Services
             ConfigService.Save(Settings);
             Games.Configure(Settings);
             Charge.Reset();
+            Display.Reset();
             Power.AppliedAt = DateTime.MinValue;
+        }
+
+        void ReadFans()
+        {
+            if (!Acpi.IsOpen) return;
+            if (!_midChecked)
+            {
+                MidSupported = Acpi.IsSupported(AsusAcpi.DEV_MID_FAN_SPEED);
+                _midChecked = true;
+                Log.Info("Third (mid) fan " + (MidSupported ? "found" : "not found on this laptop"));
+            }
+            Fans.MidSupported = MidSupported;
+            CpuFanRpm = Acpi.GetFanRpm(AsusAcpi.DEV_CPU_FAN_SPEED);
+            GpuFanRpm = Acpi.GetFanRpm(AsusAcpi.DEV_GPU_FAN_SPEED);
+            MidFanRpm = MidSupported ? Acpi.GetFanRpm(AsusAcpi.DEV_MID_FAN_SPEED) : -1;
         }
 
         public async Task TickAsync()
@@ -74,7 +95,8 @@ namespace RogControl.Services
             Battery = await Task.Run(() => Batt.Read());
             Game = s.GameDetectionEnabled ? await Task.Run(() => Games.FindRunning()) : null;
             bool gaming = Game != null;
-            ChargerNow = await Task.Run(() => Charger.Read(s, gaming));
+            ChargerNow = await Task.Run(() => Charger.Read(s, gaming, Acpi));
+            await Task.Run(() => ReadFans());
             GpuOk = gpu.Ok; GpuUtil = gpu.Ok ? gpu.Util : 0; GpuTemp = gpu.Ok ? gpu.Temp : double.NaN;
 
             if (s.PowerManagerEnabled)
@@ -90,6 +112,13 @@ namespace RogControl.Services
                 PowerReason = Power.Reason;
             }
             else PowerReason = "Power manager disabled";
+
+            if (s.DisplayEnabled)
+            {
+                bool lowChg = s.SaverOnLowCharger && ChargerNow.IsLow;
+                bool onBat = Battery.Present && !Battery.OnAc;
+                await Task.Run(() => Display.Tick(s, onBat, lowChg, gaming, dry));
+            }
 
             ChargeStatus = Charge.Tick(Battery, s, Acpi, dry);
 
@@ -115,7 +144,9 @@ namespace RogControl.Services
             try { SystemEvents.PowerModeChanged -= OnPowerMode; } catch { }
             try { Fans.Restore(Acpi, Settings.DryRun); } catch { }
             try { Power.RestoreEnergySaver(Settings, Settings.DryRun); } catch { }
+            try { Power.RestoreCpu(Settings, Settings.DryRun); } catch { }
             try { Power.RestoreGpu(Settings.DryRun, Acpi); } catch { }
+            try { if (Settings.DisplayEnabled) Display.RestoreMax(Settings.DryRun); } catch { }
             Sensors.Dispose();
             Acpi.Dispose();
         }

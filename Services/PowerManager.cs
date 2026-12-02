@@ -82,10 +82,15 @@ namespace RogControl.Services
             int boost = st == PState.Saver ? s.SaverBoostMode : s.PerformanceBoostMode;
             string overlay = st == PState.Saver ? s.SaverOverlay : s.PerformanceOverlay;
             int es = st == PState.Saver ? 100 : 0;
+            int maxCpu = st == PState.Saver ? s.SaverMaxCpuPercent : s.PerformanceMaxCpuPercent;
+            int epp = st == PState.Saver ? s.SaverEpp : s.PerformanceEpp;
+            maxCpu = Math.Max(5, Math.Min(100, maxCpu));
+            epp = Math.Max(0, Math.Min(100, epp));
             AppliedAt = DateTime.Now;
+            string capText = s.SaverCpuCap ? ", max CPU state " + maxCpu + "%, efficiency preference " + epp : "";
             if (dry)
             {
-                if (!recheck) Log.Info("[DRYRUN] Would switch to " + st + " (boost mode " + boost + (s.UseOverlay ? ", overlay " + overlay : "") + (s.UseEnergySaver ? ", energy saver " + (es == 100 ? "on" : "off") : "") + ") - " + Reason);
+                if (!recheck) Log.Info("[DRYRUN] Would switch to " + st + " (boost mode " + boost + capText + (s.UseOverlay ? ", overlay " + overlay : "") + (s.UseEnergySaver ? ", energy saver " + (es == 100 ? "on" : "off") : "") + ") - " + Reason);
                 ApplyGpu(st, s, dry, acpi, recheck);
                 return;
             }
@@ -97,14 +102,31 @@ namespace RogControl.Services
             }
             Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE " + boost);
             Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE " + boost);
+            if (s.SaverCpuCap) SetCpuCap(maxCpu, epp);
             if (s.UseEnergySaver)
             {
                 Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + es);
                 Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + es);
             }
             Run("powercfg", "/setactive SCHEME_CURRENT");
-            Log.Info((recheck ? "Re-checked and re-applied " : "Switched to ") + st + " (boost mode " + boost + (s.UseEnergySaver ? ", energy saver " + (es == 100 ? "on" : "off") : "") + ") - " + Reason);
+            Log.Info((recheck ? "Re-checked and re-applied " : "Switched to ") + st + " (boost mode " + boost + capText + (s.UseEnergySaver ? ", energy saver " + (es == 100 ? "on" : "off") : "") + ") - " + Reason);
             ApplyGpu(st, s, dry, acpi, recheck);
+        }
+
+        static void SetCpuCap(int maxCpu, int epp)
+        {
+            Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX " + maxCpu);
+            Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX " + maxCpu);
+            Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFEPP " + epp);
+            Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFEPP " + epp);
+        }
+
+        public void RestoreCpu(AppSettings s, bool dry)
+        {
+            if (dry || !s.SaverCpuCap || Current == PState.Unknown) return;
+            SetCpuCap(Math.Max(5, Math.Min(100, s.PerformanceMaxCpuPercent)), Math.Max(0, Math.Min(100, s.PerformanceEpp)));
+            Run("powercfg", "/setactive SCHEME_CURRENT");
+            Log.Info("CPU maximum state and efficiency preference restored to the performance values");
         }
 
         public void RestoreGpu(bool dry, AsusAcpi acpi)

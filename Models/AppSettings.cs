@@ -22,6 +22,7 @@ namespace RogControl.Models
         public int LowChargerWatts { get; set; } = 120;
         public bool LowChargerFallback { get; set; } = true;
         public bool FallbackNotInGame { get; set; } = true;
+        public bool UsbCCountsAsLow { get; set; } = true;
         public bool EcoInSaver { get; set; } = false;
         public bool UseGpuThreshold { get; set; } = true;
         public bool GameDetectionEnabled { get; set; } = true;
@@ -34,6 +35,18 @@ namespace RogControl.Models
         public string SaverOverlay { get; set; } = "OVERLAY_SCHEME_MIN";
         public string PerformanceOverlay { get; set; } = "OVERLAY_SCHEME_HIGH";
         public bool UseEnergySaver { get; set; } = true;
+
+        public bool SaverCpuCap { get; set; } = true;
+        public int SaverMaxCpuPercent { get; set; } = 60;
+        public int SaverEpp { get; set; } = 100;
+        public int PerformanceMaxCpuPercent { get; set; } = 100;
+        public int PerformanceEpp { get; set; } = 33;
+
+        public bool DisplayEnabled { get; set; } = false;
+        public int HzNormal { get; set; } = 0;
+        public int HzGaming { get; set; } = 0;
+        public int HzOnBattery { get; set; } = 60;
+        public int HzLowCharger { get; set; } = 60;
 
         public string SteamPath { get; set; } = @"C:\Program Files (x86)\Steam";
         public List<string> ExtraGameFolders { get; set; } = new List<string> { @"C:\Program Files\Epic Games", @"C:\GOG Games", @"C:\XboxGames" };
@@ -56,6 +69,9 @@ namespace RogControl.Models
         public double FanSuddenRiseC { get; set; } = 4;
         public List<FanPoint> CpuFanCurve { get; set; } = DefaultCurve();
         public List<FanPoint> GpuFanCurve { get; set; } = DefaultCurve();
+        public bool MidFanEnabled { get; set; } = false;
+        public string MidFanSource { get; set; } = "cpu";
+        public List<FanPoint> MidFanCurve { get; set; } = DefaultCurve();
 
         public bool KeyboardLightingEnabled { get; set; } = false;
         public bool KeyboardApplyOnStart { get; set; } = true;
@@ -64,6 +80,8 @@ namespace RogControl.Models
         public int KeyboardG { get; set; } = 0;
         public int KeyboardB { get; set; } = 0;
         public int KeyboardSpeed { get; set; } = 1;
+        public bool KeyboardSetBrightness { get; set; } = false;
+        public int KeyboardBrightness { get; set; } = 3;
 
         public bool StartWithWindows { get; set; } = false;
         public bool StartMinimized { get; set; } = false;

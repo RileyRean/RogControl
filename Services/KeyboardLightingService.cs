@@ -7,11 +7,13 @@ using RogControl.Models;
 
 namespace RogControl.Services
 {
-    // ASUS Aura keyboard lighting over USB HID (same packets G-Helper uses). Brightness is left to the keyboard's own keys.
+    // ASUS Aura keyboard lighting over USB HID (same packets G-Helper uses).
+    // Backlight level (0-3) is sent only when the user turns that option on; otherwise the keyboard's own keys control it.
     public class KeyboardLightingService
     {
         const int AsusVid = 0x0B05;
         const byte AuraId = 0x5D;
+        const byte InputId = 0x5A;
         bool _init;
 
         static readonly byte[] Init1 = { 0x5D, 0x41, 0x53, 0x55, 0x53, 0x20, 0x54, 0x65, 0x63, 0x68, 0x2E, 0x49, 0x6E, 0x63, 0x2E, 0x00 };
@@ -34,10 +36,10 @@ namespace RogControl.Services
             return DeviceList.Local.GetHidDevices(AsusVid).Where(d => Has(d, t, id)).ToList();
         }
 
-        static int SendFeature(byte[] data)
+        static int SendFeature(byte id, byte[] data)
         {
             int ok = 0;
-            foreach (var d in With(ReportType.Feature, AuraId))
+            foreach (var d in With(ReportType.Feature, id))
             {
                 try
                 {
@@ -56,14 +58,29 @@ namespace RogControl.Services
             return ok;
         }
 
+        static int SendFeature(byte[] data) { return SendFeature(AuraId, data); }
+
+        // Backlight level 0 (off) .. 3 (full), same packet G-Helper sends to the laptop keyboard.
+        public string SetBrightness(int level)
+        {
+            level = Math.Max(0, Math.Min(3, level));
+            try
+            {
+                int n = SendFeature(InputId, new byte[] { InputId, 0xBA, 0xC5, 0xC4, (byte)level });
+                return n > 0 ? "Backlight level " + level + " sent (" + n + " device(s))" : "FAIL: no ASUS HID device with report 0x5A found - backlight level not sent";
+            }
+            catch (Exception ex) { return "FAIL: " + ex.Message; }
+        }
+
         public string Test(AppSettings s)
         {
             try
             {
                 int all = DeviceList.Local.GetHidDevices(AsusVid).Count();
                 int aura = With(ReportType.Feature, AuraId).Count;
+                int input = With(ReportType.Feature, InputId).Count;
                 if (aura == 0) return "FAIL: no ASUS HID device with Aura report 0x5D found (" + all + " ASUS HID devices seen). Armoury Crate may hold it, or this keyboard uses another interface.";
-                return "OK: " + aura + " Aura device(s) found (" + all + " ASUS HID devices). Nothing was changed.";
+                return "OK: " + aura + " Aura device(s), " + input + " backlight-level device(s) found (" + all + " ASUS HID devices). Nothing was changed.";
             }
             catch (Exception ex) { return "FAIL: " + ex.Message; }
         }
@@ -87,7 +104,9 @@ namespace RogControl.Services
                 int c = SendFeature(msg);
                 SendFeature(SetMsg);
                 SendFeature(ApplyMsg);
-                return "Applied " + s.KeyboardLightingMode + " RGB(" + r + "," + g + "," + bl + ") (color packets: " + c + ")";
+                string result = "Applied " + s.KeyboardLightingMode + " RGB(" + r + "," + g + "," + bl + ") (color packets: " + c + ")";
+                if (s.KeyboardSetBrightness) result += "; " + SetBrightness(s.KeyboardBrightness);
+                return result;
             }
             catch (Exception ex) { return "FAIL: " + ex.Message; }
         }
