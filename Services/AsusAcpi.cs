@@ -13,6 +13,11 @@ namespace RogControl.Services
         public const uint DEV_CPU_FAN_CURVE = 0x00110024;
         public const uint DEV_GPU_FAN_CURVE = 0x00110025;
         public const uint DEV_GPU_ECO = 0x00090020;
+        public const uint DEV_CPU_FAN_SPEED = 0x00110013;
+        public const uint DEV_GPU_FAN_SPEED = 0x00110014;
+        public const uint DEV_MID_FAN_SPEED = 0x00110031;
+        public const uint DEV_MID_FAN_CURVE = 0x00110032;
+        public const uint DEV_CHARGER_MODE = 0x0012006C;
 
         static readonly IntPtr Invalid = new IntPtr(-1);
         IntPtr _h = IntPtr.Zero;
@@ -76,6 +81,25 @@ namespace RogControl.Services
             Array.Copy(data, 0, a, 4, data.Length);
             var r = Call(DEVS, a);
             return r == null ? int.MinValue : BitConverter.ToInt32(r, 0);
+        }
+
+        // True when the firmware answers this device id (value >= 0).
+        public bool IsSupported(uint id)
+        {
+            if (!IsOpen) return false;
+            int v = DeviceGet(id);
+            return v != int.MinValue && v >= 0;
+        }
+
+        // Fan speed in RPM (firmware reports units of 100 RPM), or -1 when unavailable.
+        public int GetFanRpm(uint id)
+        {
+            if (!IsOpen) return -1;
+            int raw = DeviceGet(id);
+            if (raw == int.MinValue) return -1;
+            int fan = raw & 0xFFFF;
+            if (fan > 120 || (fan == 0 && raw < 0)) return -1;
+            return fan * 100;
         }
 
         public void Dispose() { if (IsOpen) CloseHandle(_h); _h = IntPtr.Zero; }

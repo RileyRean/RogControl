@@ -1,0 +1,116 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Runtime.InteropServices;
+using RogControl.Models;
+
+namespace RogControl.Services
+{
+    // Switches the refresh rate of the primary display with the standard Windows display API.
+    public class DisplayService
+    {
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct DEVMODE
+        {
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+            public ushort dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+            public uint dmFields;
+            public int dmPositionX, dmPositionY;
+            public uint dmDisplayOrientation, dmDisplayFixedOutput;
+            public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+            public ushort dmLogPixels;
+            public uint dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency, dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern bool EnumDisplaySettingsW(string dev, int mode, ref DEVMODE dm);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern int ChangeDisplaySettingsExW(string dev, ref DEVMODE dm, IntPtr hwnd, uint flags, IntPtr lp);
+
+        const int ENUM_CURRENT = -1;
+        const uint CDS_UPDATEREGISTRY = 1;
+        const uint DM_FIELDS = 0x400000 | 0x80000 | 0x100000 | 0x40000;
+
+        public int CurrentHz = -1;
+        public List<int> Rates = new List<int>();
+        public string Status = "not checked";
+        DateTime _lastTry = DateTime.MinValue;
+        int _dryLogged = -1;
+
+        static DEVMODE New()
+        {
+            var d = new DEVMODE();
+            d.dmSize = (ushort)Marshal.SizeOf(typeof(DEVMODE));
+            return d;
+        }
+
+        public bool ReadModes()
+        {
+            var cur = New();
+            if (!EnumDisplaySettingsW(null, ENUM_CURRENT, ref cur)) { CurrentHz = -1; return false; }
+            CurrentHz = (int)cur.dmDisplayFrequency;
+            var set = new SortedSet<int>();
+            for (int i = 0; i < 2000; i++)
+            {
+                var m = New();
+                if (!EnumDisplaySettingsW(null, i, ref m)) break;
+                if (m.dmPelsWidth == cur.dmPelsWidth && m.dmPelsHeight == cur.dmPelsHeight && m.dmBitsPerPel == cur.dmBitsPerPel && m.dmDisplayFrequency > 1)
+                    set.Add((int)m.dmDisplayFrequency);
+            }
+            Rates = set.ToList();
+            if (Rates.Count == 0 && CurrentHz > 1) Rates.Add(CurrentHz);
+            return true;
+        }
+
+        // 0 (or less) = the screen's maximum; otherwise the highest supported rate that is not above the request.
+        public int Resolve(int wantHz)
+        {
+            if (Rates.Count == 0) return CurrentHz;
+            if (wantHz <= 0) return Rates.Max();
+            var below = Rates.Where(r => r <= wantHz).ToList();
+            return below.Count > 0 ? below.Max() : Rates.Min();
+        }
+
+        bool Set(int hz)
+        {
+            var cur = New();
+            if (!EnumDisplaySettingsW(null, ENUM_CURRENT, ref cur)) return false;
+            cur.dmDisplayFrequency = (uint)hz;
+            cur.dmFields = DM_FIELDS;
+            return ChangeDisplaySettingsExW(null, ref cur, IntPtr.Zero, CDS_UPDATEREGISTRY, IntPtr.Zero) == 0;
+        }
+
+        public void Reset() { _lastTry = DateTime.MinValue; _dryLogged = -1; }
+
+        public void Tick(AppSettings s, bool onBattery, bool lowCharger, bool gaming, bool dry)
+        {
+            if (!ReadModes() || CurrentHz <= 0) { Status = "refresh rate not readable"; return; }
+            int want;
+            string why;
+            if (lowCharger) { want = s.HzLowCharger; why = "low-wattage charger"; }
+            else if (gaming) { want = s.HzGaming; why = "gaming"; }
+            else if (onBattery) { want = s.HzOnBattery; why = "on battery"; }
+            else { want = s.HzNormal; why = "normal use"; }
+            int target = Resolve(want);
+            Status = CurrentHz + " Hz (target " + target + " Hz: " + why + "; available " + string.Join("/", Rates) + ")";
+            if (CurrentHz == target) { _dryLogged = -1; return; }
+            if (dry)
+            {
+                if (_dryLogged != target) { Log.Info("[DRYRUN] Would set refresh rate " + CurrentHz + " -> " + target + " Hz (" + why + ")"); _dryLogged = target; }
+                return;
+            }
+            if ((DateTime.Now - _lastTry).TotalSeconds < 20) return;
+            _lastTry = DateTime.Now;
+            bool ok = Set(target);
+            Log.Info("Refresh rate " + CurrentHz + " -> " + target + " Hz (" + why + "): " + (ok ? "OK" : "rejected by Windows"));
+        }
+
+        public void RestoreMax(bool dry)
+        {
+            if (dry || !ReadModes() || Rates.Count == 0) return;
+            int max = Rates.Max();
+            if (CurrentHz < max) Set(max);
+        }
+    }
+}
