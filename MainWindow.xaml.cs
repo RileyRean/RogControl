@@ -97,12 +97,22 @@ namespace RogControl
 
         static string At(DateTime t) { return t == DateTime.MinValue ? "not yet" : t.ToString("HH:mm:ss"); }
 
-        string FanText(int pct)
+        string FanText(int pct, int rpm)
         {
             var s = Engine.Settings;
-            if (!s.FanLinkEnabled || double.IsNaN(Engine.Fans.EffectiveTemp)) return "firmware";
+            string r = rpm >= 0 ? rpm + " RPM" : null;
+            if (!s.FanLinkEnabled || double.IsNaN(Engine.Fans.EffectiveTemp)) return r ?? "firmware";
             bool live = s.FanWritesEnabled && !s.DryRun && SelfTestGate.FanOk();
-            return pct + "%" + (live ? "" : " (preview)");
+            return pct + "%" + (live ? "" : " (preview)") + (r != null ? " / " + r : "");
+        }
+
+        string MidText()
+        {
+            var e = Engine;
+            if (!e.MidSupported) return "none";
+            string r = e.MidFanRpm >= 0 ? e.MidFanRpm + " RPM" : "n/a";
+            if (e.Settings.MidFanEnabled && e.Settings.FanLinkEnabled && e.Fans.MidPct > 0) r = e.Fans.MidPct + "% / " + r;
+            return r;
         }
 
         void ApplyKeyboardLater(string why)
@@ -130,8 +140,11 @@ namespace RogControl
             tvGpuTemp.Text = e.Power.DgpuOff ? "off (Eco)" : e.GpuOk ? T(e.GpuTemp) : "n/a";
             tvEffTemp.Text = T(e.Fans.EffectiveTemp);
             tvGpuLoad.Text = e.Power.DgpuOff ? "off (Eco)" : e.GpuOk ? e.GpuUtil + "%" : "n/a";
-            tvCpuFan.Text = FanText(e.Fans.CpuPct);
-            tvGpuFan.Text = FanText(e.Fans.GpuPct);
+            tvCpuFan.Text = FanText(e.Fans.CpuPct, e.CpuFanRpm);
+            tvGpuFan.Text = FanText(e.Fans.GpuPct, e.GpuFanRpm);
+            tvMidFan.Text = MidText();
+            tvHz.Text = e.Settings.DisplayEnabled && e.Display.CurrentHz > 0 ? e.Display.CurrentHz + " Hz" : "n/a";
+            tvCharger.Text = !e.ChargerNow.OnAc ? "battery" : e.ChargerNow.UsbC ? "USB-C" : e.ChargerNow.ChargerMode == 1 ? "barrel" : "AC";
             tvBatt.Text = b.Present ? b.Percent + "%  " + (b.OnAc ? "AC" : "battery") : "none";
             tvBattHealth.Text = b.Present ? b.HealthPercent.ToString("0.0") + "%" : "n/a";
             tvPState.Text = e.Power.Current == PState.Unknown ? "..." : e.Power.Current.ToString();
@@ -153,12 +166,14 @@ namespace RogControl
                 ? "Calibration due (" + (last == DateTime.MinValue ? "never done" : (int)days + " days ago") + "). Optional: it recalibrates the gauge, it does not restore capacity."
                 : "";
             txFanLive.Text = e.FanStatus;
+            txMidInfo.Text = e.MidSupported ? "This laptop has a third fan (reads " + (e.MidFanRpm >= 0 ? e.MidFanRpm + " RPM" : "n/a") + ")." : "No third fan answered on this laptop, so these settings are ignored.";
+            txDisplayLive.Text = e.Settings.DisplayEnabled ? "Screen: " + e.Display.Status : "Refresh-rate switching is off.";
         }
 
         void LoadToUi()
         {
             chkDry.IsChecked = Engine.Settings.DryRun;
-            LoadPower(); LoadBattery(); LoadFans(); LoadKb(); LoadGeneral();
+            LoadPower(); LoadDisplay(); LoadBattery(); LoadFans(); LoadKb(); LoadGeneral();
         }
 
         void LoadPower()
@@ -166,6 +181,7 @@ namespace RogControl
             var s = Engine.Settings;
             chkPower.IsChecked = s.PowerManagerEnabled; chkSaverBatt.IsChecked = s.SaverOnBattery;
             chkLowCharger.IsChecked = s.SaverOnLowCharger; tbLowW.Text = s.LowChargerWatts.ToString();
+            chkUsbC.IsChecked = s.UsbCCountsAsLow;
             chkFallback.IsChecked = s.LowChargerFallback; chkFallbackGame.IsChecked = s.FallbackNotInGame;
             chkEco.IsChecked = s.EcoInSaver;
             chkGpuThr.IsChecked = s.UseGpuThreshold; chkGameDet.IsChecked = s.GameDetectionEnabled;
@@ -173,6 +189,9 @@ namespace RogControl
             tbSaverDelay.Text = s.EnterSaverAfterMinutes.ToString(CultureInfo.InvariantCulture);
             tbPerfDelay.Text = s.EnterPerformanceAfterMinutes.ToString(CultureInfo.InvariantCulture);
             tbBoostSaver.Text = s.SaverBoostMode.ToString(); tbBoostPerf.Text = s.PerformanceBoostMode.ToString();
+            chkCpuCap.IsChecked = s.SaverCpuCap;
+            tbCapSaver.Text = s.SaverMaxCpuPercent.ToString(); tbEppSaver.Text = s.SaverEpp.ToString();
+            tbCapPerf.Text = s.PerformanceMaxCpuPercent.ToString(); tbEppPerf.Text = s.PerformanceEpp.ToString();
             chkOverlay.IsChecked = s.UseOverlay; chkEnergy.IsChecked = s.UseEnergySaver;
             tbOvSaver.Text = s.SaverOverlay; tbOvPerf.Text = s.PerformanceOverlay;
             tbSteam.Text = s.SteamPath;
@@ -180,6 +199,14 @@ namespace RogControl
             tbManual.Text = string.Join(Environment.NewLine, s.ManualProcesses);
             tbIgnore.Text = string.Join(Environment.NewLine, s.IgnoredProcesses);
             ShowInstalled();
+        }
+
+        void LoadDisplay()
+        {
+            var s = Engine.Settings;
+            chkDisplay.IsChecked = s.DisplayEnabled;
+            tbHzNormal.Text = s.HzNormal.ToString(); tbHzGaming.Text = s.HzGaming.ToString();
+            tbHzBattery.Text = s.HzOnBattery.ToString(); tbHzLow.Text = s.HzLowCharger.ToString();
         }
 
         void LoadBattery()
@@ -199,6 +226,9 @@ namespace RogControl
             tbSafety.Text = s.FanSafetyTemp.ToString();
             tbCpuCurve.Text = string.Join(Environment.NewLine, s.CpuFanCurve.Select(p => p.Temp + "," + p.Percent));
             tbGpuCurve.Text = string.Join(Environment.NewLine, s.GpuFanCurve.Select(p => p.Temp + "," + p.Percent));
+            chkMid.IsChecked = s.MidFanEnabled;
+            cbMidSource.SelectedIndex = s.MidFanSource == "gpu" ? 1 : s.MidFanSource == "max" ? 2 : 0;
+            tbMidCurve.Text = string.Join(Environment.NewLine, s.MidFanCurve.Select(p => p.Temp + "," + p.Percent));
         }
 
         void LoadKb()
@@ -211,6 +241,9 @@ namespace RogControl
             rbKbRainbow.IsChecked = s.KeyboardLightingMode == "rainbow";
             rbKbStrobe.IsChecked = s.KeyboardLightingMode == "strobe";
             rbKbStatic.IsChecked = !(rbKbBreathing.IsChecked == true || rbKbCycle.IsChecked == true || rbKbRainbow.IsChecked == true || rbKbStrobe.IsChecked == true);
+            chkKbBright.IsChecked = s.KeyboardSetBrightness;
+            slKbBright.Value = Math.Max(0, Math.Min(3, s.KeyboardBrightness));
+            txKbBrightVal.Text = ((int)slKbBright.Value).ToString();
         }
 
         void LoadGeneral()
@@ -273,20 +306,36 @@ namespace RogControl
                 bdKbSwatch.Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)r, (byte)g, (byte)b));
         }
 
+        void SlKbBright_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
+        {
+            if (txKbBrightVal != null) txKbBrightVal.Text = ((int)slKbBright.Value).ToString();
+        }
+
         void SavePower(AppSettings s)
         {
             s.PowerManagerEnabled = chkPower.IsChecked == true; s.SaverOnBattery = chkSaverBatt.IsChecked == true;
             s.SaverOnLowCharger = chkLowCharger.IsChecked == true; s.LowChargerWatts = I(tbLowW, 120, 10, 400);
+            s.UsbCCountsAsLow = chkUsbC.IsChecked == true;
             s.LowChargerFallback = chkFallback.IsChecked == true; s.FallbackNotInGame = chkFallbackGame.IsChecked == true;
             s.EcoInSaver = chkEco.IsChecked == true;
             s.UseGpuThreshold = chkGpuThr.IsChecked == true; s.GameDetectionEnabled = chkGameDet.IsChecked == true;
             s.GpuThresholdPercent = I(tbThr, 38, 1, 100);
             s.EnterSaverAfterMinutes = D(tbSaverDelay, 2); s.EnterPerformanceAfterMinutes = D(tbPerfDelay, 0.2);
             s.SaverBoostMode = I(tbBoostSaver, 0, 0, 4); s.PerformanceBoostMode = I(tbBoostPerf, 2, 0, 4);
+            s.SaverCpuCap = chkCpuCap.IsChecked == true;
+            s.SaverMaxCpuPercent = I(tbCapSaver, 60, 5, 100); s.SaverEpp = I(tbEppSaver, 100, 0, 100);
+            s.PerformanceMaxCpuPercent = I(tbCapPerf, 100, 5, 100); s.PerformanceEpp = I(tbEppPerf, 33, 0, 100);
             s.UseOverlay = chkOverlay.IsChecked == true; s.UseEnergySaver = chkEnergy.IsChecked == true;
             s.SaverOverlay = tbOvSaver.Text.Trim(); s.PerformanceOverlay = tbOvPerf.Text.Trim();
             s.SteamPath = tbSteam.Text.Trim();
             s.ExtraGameFolders = Lines(tbFolders); s.ManualProcesses = Lines(tbManual); s.IgnoredProcesses = Lines(tbIgnore);
+        }
+
+        void SaveDisplay(AppSettings s)
+        {
+            s.DisplayEnabled = chkDisplay.IsChecked == true;
+            s.HzNormal = I(tbHzNormal, 0, 0, 1000); s.HzGaming = I(tbHzGaming, 0, 0, 1000);
+            s.HzOnBattery = I(tbHzBattery, 60, 0, 1000); s.HzLowCharger = I(tbHzLow, 60, 0, 1000);
         }
 
         void SaveBattery(AppSettings s)
@@ -302,6 +351,9 @@ namespace RogControl
             s.FanLinkEnabled = chkFan.IsChecked == true; s.FanWritesEnabled = chkFanWrite.IsChecked == true;
             s.FanSafetyTemp = I(tbSafety, 88, 60, 105);
             s.CpuFanCurve = Curve(tbCpuCurve, s.CpuFanCurve); s.GpuFanCurve = Curve(tbGpuCurve, s.GpuFanCurve);
+            s.MidFanEnabled = chkMid.IsChecked == true;
+            s.MidFanSource = cbMidSource.SelectedIndex == 1 ? "gpu" : cbMidSource.SelectedIndex == 2 ? "max" : "cpu";
+            s.MidFanCurve = Curve(tbMidCurve, s.MidFanCurve);
         }
 
         void SaveKb(AppSettings s)
@@ -310,6 +362,8 @@ namespace RogControl
             int r, g, b;
             if (TryHex(tbKbColor.Text, out r, out g, out b)) { s.KeyboardR = r; s.KeyboardG = g; s.KeyboardB = b; }
             s.KeyboardLightingMode = rbKbBreathing.IsChecked == true ? "breathing" : rbKbCycle.IsChecked == true ? "cycle" : rbKbRainbow.IsChecked == true ? "rainbow" : rbKbStrobe.IsChecked == true ? "strobe" : "static";
+            s.KeyboardSetBrightness = chkKbBright.IsChecked == true;
+            s.KeyboardBrightness = (int)slKbBright.Value;
         }
 
         void SaveGeneral(AppSettings s)
@@ -336,7 +390,7 @@ namespace RogControl
         void BtnSave_Click(object sender, RoutedEventArgs ev)
         {
             var s = Engine.Settings;
-            SavePower(s); SaveBattery(s); SaveFans(s); SaveKb(s); SaveGeneral(s);
+            SavePower(s); SaveDisplay(s); SaveBattery(s); SaveFans(s); SaveKb(s); SaveGeneral(s);
             Engine.ReapplyPower();
             FinishSave("All", null, LoadToUi);
         }
@@ -346,6 +400,12 @@ namespace RogControl
             SavePower(Engine.Settings);
             Engine.ReapplyPower();
             FinishSave("Power and games", txPowerSaved, LoadPower);
+        }
+
+        void BtnApplyDisplay_Click(object sender, RoutedEventArgs e)
+        {
+            SaveDisplay(Engine.Settings);
+            FinishSave("Display", txDisplaySaved, LoadDisplay);
         }
 
         void BtnApplyBatt_Click(object sender, RoutedEventArgs e)
@@ -400,7 +460,7 @@ namespace RogControl
 
         void BtnReset_Click(object sender, RoutedEventArgs e)
         {
-            var answer = System.Windows.MessageBox.Show("Reset ALL settings to defaults?\n\nThis restores power, charge limit, fan curves, keyboard lighting and startup options. Self-test results are kept. Dry run is turned back on.", "Reset to defaults", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            var answer = System.Windows.MessageBox.Show("Reset ALL settings to defaults?\n\nThis restores power, display, charge limit, fan curves, keyboard lighting and startup options. Self-test results are kept. Dry run is turned back on.", "Reset to defaults", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (answer != MessageBoxResult.Yes) return;
             var s = Engine.Settings;
             bool hadStart = s.StartWithWindows;
@@ -420,6 +480,7 @@ namespace RogControl
             Engine.Settings.DryRun = chkDry.IsChecked == true;
             ConfigService.Save(Engine.Settings);
             Engine.Charge.Reset();
+            Engine.Display.Reset();
             Log.Info("Dry run " + (Engine.Settings.DryRun ? "ON" : "OFF"));
         }
 
