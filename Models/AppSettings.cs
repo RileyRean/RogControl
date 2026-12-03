@@ -30,13 +30,24 @@ namespace RogControl.Models
         public bool UseGpuThreshold { get; set; } = true;
         public bool GameDetectionEnabled { get; set; } = true;
         public int GpuThresholdPercent { get; set; } = 38;
+        public bool UseCpuThreshold { get; set; } = true;
+        public int CpuThresholdPercent { get; set; } = 35;
+        public string AutoIdleProfile { get; set; } = "silent";
         public double EnterSaverAfterMinutes { get; set; } = 2;
         public double EnterPerformanceAfterMinutes { get; set; } = 0.2;
+
+        public bool SaverBoostWrite { get; set; } = false;
         public int SaverBoostMode { get; set; } = 0;
+        public bool BalancedBoostWrite { get; set; } = true;
+        public int BalancedBoostMode { get; set; } = 1;
+        public bool PerformanceBoostWrite { get; set; } = true;
         public int PerformanceBoostMode { get; set; } = 2;
         public bool UseOverlay { get; set; } = true;
+        public bool WriteBoostToOverlay { get; set; } = true;
+        public bool FirmwareModeEnabled { get; set; } = false;
         public string SaverOverlay { get; set; } = "OVERLAY_SCHEME_MIN";
-        public string PerformanceOverlay { get; set; } = "OVERLAY_SCHEME_HIGH";
+        public string BalancedOverlay { get; set; } = "OVERLAY_SCHEME_NONE";
+        public string PerformanceOverlay { get; set; } = "OVERLAY_SCHEME_MAX";
         public bool UseEnergySaver { get; set; } = true;
 
         public bool SaverCpuCap { get; set; } = false;
@@ -53,10 +64,12 @@ namespace RogControl.Models
         public int HzLowCharger { get; set; } = 60;
         public bool VrrEnsure { get; set; } = false;
 
+        // Undervolt: only zero or negative offsets are ever stored or sent. The upper limit is fixed at 0.
+        int _uvOffset;
         public bool UvAck { get; set; } = false;
-        public int UvOffset { get; set; } = 0;
+        public int UvOffset { get { return _uvOffset; } set { _uvOffset = Math.Min(0, value); } }
         public int UvMin { get; set; } = -40;
-        public int UvMax { get; set; } = 0;
+        public int UvMax { get { return 0; } set { } }
         public string UvExePath { get; set; } = "";
         public string UvArgs { get; set; } = "";
         public bool UvApplyOnStart { get; set; } = false;

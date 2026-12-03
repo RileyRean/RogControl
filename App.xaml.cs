@@ -22,6 +22,7 @@ namespace RogControl
             MainWindow = _win;
             AddSelfTestTab(_win);
             UiExtras.Install(_win);
+            UiPatches.Install(_win);
             _tray = new TrayService(_win);
             if (!_win.Engine.Settings.StartMinimized) _win.Show();
         }

@@ -7,8 +7,10 @@ namespace RogControl.Services
 {
     // Runs a Curve Optimizer / undervolt tool that YOU choose (for example ryzenadj.exe).
     // RogControl has no built-in SMU writer and cannot confirm which flag or value format your tool version expects.
+    // Safety: only offsets of 0 or below are ever sent. Positive offsets (more voltage) are refused in several places.
     public class UndervoltService
     {
+        public const int MaxOffset = 0;
         public string Status = "not applied";
         public DateTime AppliedAt = DateTime.MinValue;
 
@@ -28,10 +30,12 @@ namespace RogControl.Services
             if (exe.Length == 0 || !File.Exists(exe)) return Set("Not applied: the tool path is empty or the file does not exist.");
             string template = (s.UvArgs ?? "").Trim();
             if (template.Length == 0) return Set("Not applied: enter the arguments for your tool.");
+            if (template.IndexOf("{offset}", StringComparison.Ordinal) < 0 && template.IndexOf("{hex}", StringComparison.Ordinal) < 0)
+                return Set("Not applied: the arguments must contain {offset} or {hex}. A fixed number would bypass the offset checks, so it is refused.");
             int lo = Math.Min(s.UvMin, 0);
-            int hi = Math.Max(s.UvMax, 0);
-            int v = Math.Max(lo, Math.Min(hi, offset));
-            string note = v != offset ? " (clamped from " + offset + " to the limits " + lo + ".." + hi + ")" : "";
+            int v = Math.Max(lo, Math.Min(MaxOffset, offset));
+            if (v > MaxOffset) return Set("Refused: positive offsets are never sent.");
+            string note = v != offset ? " (clamped from " + offset + " to the allowed range " + lo + ".." + MaxOffset + ")" : "";
             string args = template.Replace("{offset}", v.ToString(CultureInfo.InvariantCulture)).Replace("{hex}", Hex(v));
             if (dry)
             {

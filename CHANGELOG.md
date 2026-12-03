@@ -4,26 +4,32 @@ Versions before 10 were not numbered in git, so earlier history is grouped by th
 
 ## Version 10 (in progress)
 
+### Power rework - boost fix, profiles, new Power tab, undervolt protections
+- Boost fix: CPU boost and the optional CPU limits are now also written into the active Windows power-mode overlay (OVERLAY_SCHEME_*), not only into the active plan. Windows power modes are overlays on the Balanced plan and carry their own processor settings, so a plan-only write could be overridden. Readback of both is logged and warns when a value did not stick.
+- Silent no longer writes a boost value unless you choose one (default: don't change), so it cannot switch boost off by itself. Settings are upgraded once (version 11).
+- Profiles in the G-Helper style: Silent, Balanced and Turbo, each with its own boost value (don't change, 0-4), Windows power mode (Best power efficiency, Balanced, Higher performance, Best performance) and an optional ASUS firmware performance mode (endpoint 0x00120075, off by default, experimental).
+- Turbo now uses the Best performance power mode (OVERLAY_SCHEME_MAX) instead of OVERLAY_SCHEME_HIGH. Existing settings are migrated.
+- CPU load trigger: sustained CPU load above a threshold (default 35%, smoothed, with hysteresis) counts as performance needed, so CPU-heavy games that barely use the GPU switch to Turbo. The game guard now uses the full Turbo settings while a game runs in Silent.
+- New Power tab, built in code: mode buttons Auto / Silent / Balanced / Turbo with the running profile outlined, live status, 'Re-apply power now' and 'Check boost in Windows' buttons, and sections Profiles, Automatic switching, Windows CPU limits and Eco, and Games, each with Apply and Reset, plus Apply all and Revert in a fixed bar. The old Power tab controls are kept in sync so Save all cannot restore old values.
+- Undervolt protections: only zero or negative offsets are ever stored or sent. The saved offset is clamped to 0 or below, the upper limit is fixed at 0 and its input row is removed, the arguments must contain {offset} or {hex} (fixed numbers are refused), and the offset is checked again right before the tool runs.
+
 ### Phase 1b / 2 / 3 - UI extras, dark controls, VRR, undervolt option
 - Dashboard: new CPU card with load, average clock, a per-core table (load, MHz, temperature when the CPU reports it), CPU and CCD temperatures, Windows energy saver state and VRR state. Ryzen CPUs usually do not report per-core temperatures.
 - New Advanced tab: never limit the CPU in saver while a game is running, GPU sensor interval, verbose log, keep Windows variable refresh rate on, and the undervolt block.
 - New Diagnostics tab: run the diagnostics report, copy report or full log, open the log folder, and a live list of warnings and errors.
 - VRR option: reads and sets the VRROptimizeEnable flag inside the DirectXUserGlobalSettings registry value and keeps the other flags. Off by default. Only the Windows toggle is managed.
-- Undervolt option: runs a tool you choose with {offset} and {hex} placeholders. Needs a risk checkbox, limits default to -40..0 and can be edited, off by default, dry run only logs. There is no built-in SMU writer and the flag and value format of your tool are not verified.
-- Dark controls in App.xaml: dark ComboBox and dropdown items, filled checkbox with a white tick (long labels wrap), thin rounded scrollbars, buttons with a 6 px radius and a disabled look. Accent colour is the app blue (#3A5FCD), set once in the DkAccent brush.
-- MainWindow.xaml and MainWindow.xaml.cs were not changed; the new pieces are added at startup by UiExtras.
+- Undervolt option: runs a tool you choose with {offset} and {hex} placeholders. Off by default, dry run only logs. There is no built-in SMU writer and the flag and value format of your tool are not verified.
+- Dark controls in App.xaml: dark ComboBox and dropdown items, filled checkbox with a white tick (long labels wrap), thin rounded scrollbars, buttons with a 6 px radius and a disabled look.
 
 ### Phase 1a - stability and diagnostics
 - Saver CPU limit (max processor state and efficiency preference) is now OFF by default. Existing installs are switched off once by a settings upgrade.
-- New option, on by default: never limit the CPU in saver while a game is running (boost mode and CPU limits follow the performance values). Applied when a game starts or stops while in saver.
-- nvidia-smi is polled on its own interval (default 6 s) instead of on every poll.
-- Power settings are applied off the UI thread.
-- After each apply, the app reads boost mode, max CPU state, energy preference and the energy saver threshold back from Windows and warns when they differ from what was requested.
-- Log: debug level (Verbose log setting), repeated identical lines collapsed, file rotation at 5 MB, unhandled and unobserved exceptions logged, nvidia-smi and CPU sensor failures logged once.
-- Diagnostics report (tray menu or Diagnostics tab): active power plan, CPU limits for plugged in and battery, Windows energy saver state, ASUS / Armoury Crate / G-Helper / Nahimic programs and services, and a list of findings.
+- nvidia-smi is polled on its own interval (default 6 s) instead of on every poll. Power settings are applied off the UI thread.
+- After each apply, the app reads values back from Windows and warns when they differ from what was requested.
+- Log: debug level, repeated identical lines collapsed, file rotation at 5 MB, unhandled and unobserved exceptions logged.
+- Diagnostics report (tray menu or Diagnostics tab).
 
 ### Not done yet
-- Pause/Resume automation, extending the fan self-test to the mid fan, untracking bin/ and obj/, built-in Curve Optimizer writes, per-core undervolt offsets.
+- Keyboard colour helper (wheel, presets, heatmap), README and AI_README updates for the power rework, Pause/Resume automation, extending the fan self-test to the mid fan, untracking bin/ and obj/, built-in Curve Optimizer writes.
 
 ## Version 9 and earlier
 - 743a0e0 (Dec 2): restored the UI and tray files broken by 83b3a6d, minimize and close go to the tray, README and AI_README added.

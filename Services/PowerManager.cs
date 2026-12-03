@@ -1,42 +1,99 @@
 using System;
+using System.Collections.Generic;
+using System.Text;
+using System.Text.RegularExpressions;
 using RogControl.Models;
 
 namespace RogControl.Services
 {
-    public enum UserMode { Auto, ForcePerformance, ForceSaver }
-    public enum PState { Unknown, Saver, Performance }
+    public enum UserMode { Auto, ForcePerformance, ForceSaver, ForceBalanced }
+    public enum PState { Unknown, Saver, Balanced, Performance }
 
     public class PowerManager
     {
+        class Prof
+        {
+            public bool WriteBoost;
+            public int Boost;
+            public string Overlay;
+            public int Fw;
+            public int Max;
+            public int Epp;
+            public int Es;
+        }
+
+        static readonly Regex HexValue = new Regex("0x[0-9a-fA-F]{8}");
+
         public PState Current = PState.Unknown;
         public DateTime AppliedAt = DateTime.MinValue;
         public bool DgpuOff;
         public bool GameRunning;
+        public double CpuLoad = double.NaN;
+        double _cpuAvg = double.NaN;
         bool _pending;
         PState _pendingState;
         DateTime _since;
         public string Reason = "";
 
+        public double CpuAverage { get { return _cpuAvg; } }
+
+        public static string Label(PState st)
+        {
+            return st == PState.Saver ? "Silent (saver)" : st == PState.Balanced ? "Balanced" : st == PState.Performance ? "Turbo (performance)" : "starting...";
+        }
+
+        static string FwName(int fw) { return fw == 2 ? "Silent" : fw == 1 ? "Turbo" : "Balanced"; }
+
+        static Prof Get(PState st, AppSettings s)
+        {
+            var p = new Prof();
+            if (st == PState.Saver)
+            {
+                p.WriteBoost = s.SaverBoostWrite; p.Boost = s.SaverBoostMode; p.Overlay = s.SaverOverlay; p.Fw = 2;
+                p.Max = s.SaverMaxCpuPercent; p.Epp = s.SaverEpp; p.Es = 100;
+            }
+            else if (st == PState.Balanced)
+            {
+                p.WriteBoost = s.BalancedBoostWrite; p.Boost = s.BalancedBoostMode; p.Overlay = s.BalancedOverlay; p.Fw = 0;
+                p.Max = s.PerformanceMaxCpuPercent; p.Epp = s.PerformanceEpp; p.Es = 0;
+            }
+            else
+            {
+                p.WriteBoost = s.PerformanceBoostWrite; p.Boost = s.PerformanceBoostMode; p.Overlay = s.PerformanceOverlay; p.Fw = 1;
+                p.Max = s.PerformanceMaxCpuPercent; p.Epp = s.PerformanceEpp; p.Es = 0;
+            }
+            p.Boost = Math.Max(0, Math.Min(6, p.Boost));
+            p.Max = Math.Max(5, Math.Min(100, p.Max));
+            p.Epp = Math.Max(0, Math.Min(100, p.Epp));
+            return p;
+        }
+
         public bool Decide(AppSettings s, UserMode mode, bool onAc, bool battPresent, int gpuUtil, string game, string lowCharger, out PState target)
         {
+            if (!double.IsNaN(CpuLoad)) _cpuAvg = double.IsNaN(_cpuAvg) ? CpuLoad : _cpuAvg * 0.7 + CpuLoad * 0.3;
             PState want;
             string why;
             double delayMin = 0;
-            if (mode == UserMode.ForcePerformance) { want = PState.Performance; why = "manual: performance"; }
-            else if (mode == UserMode.ForceSaver) { want = PState.Saver; why = "manual: saver"; }
+            if (mode == UserMode.ForcePerformance) { want = PState.Performance; why = "manual: Turbo"; }
+            else if (mode == UserMode.ForceBalanced) { want = PState.Balanced; why = "manual: Balanced"; }
+            else if (mode == UserMode.ForceSaver) { want = PState.Saver; why = "manual: Silent"; }
             else if (s.SaverOnBattery && battPresent && !onAc) { want = PState.Saver; why = "running on battery"; }
             else if (lowCharger != null) { want = PState.Saver; why = "low-wattage charger: " + lowCharger; }
             else
             {
                 int thr = s.GpuThresholdPercent;
-                if (Current == PState.Performance) thr = Math.Max(1, thr - 10);
+                double cthr = s.CpuThresholdPercent;
+                if (Current == PState.Performance) { thr = Math.Max(1, thr - 10); cthr = Math.Max(1, cthr - 10); }
                 bool gpuBusy = s.UseGpuThreshold && gpuUtil > thr;
-                bool busy = game != null || gpuBusy;
-                want = busy ? PState.Performance : PState.Saver;
+                bool cpuBusy = s.UseCpuThreshold && !double.IsNaN(_cpuAvg) && _cpuAvg > cthr;
+                bool busy = game != null || gpuBusy || cpuBusy;
+                PState idle = string.Equals(s.AutoIdleProfile, "balanced", StringComparison.OrdinalIgnoreCase) ? PState.Balanced : PState.Saver;
+                want = busy ? PState.Performance : idle;
                 if (game != null) why = "game running: " + game;
                 else if (gpuBusy) why = "GPU " + gpuUtil + "% > " + thr + "%";
-                else why = "GPU " + gpuUtil + "% and no game";
-                delayMin = want == PState.Saver ? s.EnterSaverAfterMinutes : s.EnterPerformanceAfterMinutes;
+                else if (cpuBusy) why = "CPU " + _cpuAvg.ToString("0") + "% > " + cthr.ToString("0") + "%";
+                else why = "GPU " + gpuUtil + "% and CPU " + (double.IsNaN(_cpuAvg) ? "n/a" : _cpuAvg.ToString("0") + "%") + " below the thresholds, no game";
+                delayMin = want == PState.Performance ? s.EnterPerformanceAfterMinutes : s.EnterSaverAfterMinutes;
             }
             target = want;
             Reason = why;
@@ -45,7 +102,7 @@ namespace RogControl.Services
             if (!_pending || _pendingState != want) { _pending = true; _pendingState = want; _since = DateTime.UtcNow; }
             double elapsed = (DateTime.UtcNow - _since).TotalMinutes;
             if (elapsed >= delayMin) return true;
-            Reason = why + " - switching to " + want + " in " + (delayMin - elapsed).ToString("0.0") + " min";
+            Reason = why + " - switching to " + Label(want) + " in " + (delayMin - elapsed).ToString("0.0") + " min";
             return false;
         }
 
@@ -78,85 +135,142 @@ namespace RogControl.Services
             else Log.Warn("BIOS did not accept GPU " + (want ? "Eco" : "Standard") + " mode (result " + r + "). Close apps that use the NVIDIA GPU; will retry at the next re-check.");
         }
 
+        // ASUS firmware performance mode, same endpoint G-Helper uses (0 Balanced, 1 Turbo, 2 Silent). Off by default.
+        void ApplyFirmware(int fw, AppSettings s, AsusAcpi acpi)
+        {
+            if (!s.FirmwareModeEnabled) return;
+            if (acpi == null || !acpi.TryOpen()) { Log.Warn("Firmware performance mode not set: ATKACPI is not available"); return; }
+            int cur = acpi.DeviceGet(AsusAcpi.DEV_PERF_MODE);
+            if (cur == fw) { Log.Debug("Firmware performance mode already " + FwName(fw)); return; }
+            int r = acpi.DeviceSet(AsusAcpi.DEV_PERF_MODE, fw);
+            int now = acpi.DeviceGet(AsusAcpi.DEV_PERF_MODE);
+            Log.Info("ASUS firmware performance mode set to " + FwName(fw) + " (was " + cur + ", write result " + r + ", readback " + now + ")");
+            if (now != fw) Log.Warn("Firmware performance mode readback " + now + " differs from the requested " + fw + ".");
+        }
+
         public void Apply(PState st, AppSettings s, bool dry, AsusAcpi acpi, bool recheck = false)
         {
-            int boost = st == PState.Saver ? s.SaverBoostMode : s.PerformanceBoostMode;
-            string overlay = st == PState.Saver ? s.SaverOverlay : s.PerformanceOverlay;
-            int es = st == PState.Saver ? 100 : 0;
-            int maxCpu = st == PState.Saver ? s.SaverMaxCpuPercent : s.PerformanceMaxCpuPercent;
-            int epp = st == PState.Saver ? s.SaverEpp : s.PerformanceEpp;
-            maxCpu = Math.Max(5, Math.Min(100, maxCpu));
-            epp = Math.Max(0, Math.Min(100, epp));
             bool guard = st == PState.Saver && s.NoCapInGame && GameRunning;
-            if (guard)
-            {
-                boost = s.PerformanceBoostMode;
-                maxCpu = Math.Max(5, Math.Min(100, s.PerformanceMaxCpuPercent));
-                epp = Math.Max(0, Math.Min(100, s.PerformanceEpp));
-            }
+            var p = Get(guard ? PState.Performance : st, s);
+            int fw = guard ? 0 : p.Fw;
             AppliedAt = DateTime.Now;
-            string capText = (s.SaverCpuCap ? ", max CPU state " + maxCpu + "%, efficiency preference " + epp : "") + (guard ? " [game guard: CPU limits not applied]" : "");
+            string overlay = (p.Overlay ?? "").Trim();
+            bool useOverlay = s.UseOverlay && overlay.Length > 0;
+            string text = "boost " + (p.WriteBoost ? p.Boost.ToString() : "unchanged")
+                + (s.SaverCpuCap ? ", max CPU " + p.Max + "%, energy preference " + p.Epp : "")
+                + (useOverlay ? ", power mode " + overlay : "")
+                + (s.UseEnergySaver ? ", energy saver " + (p.Es == 100 ? "on" : "off") : "")
+                + (s.FirmwareModeEnabled ? ", firmware " + FwName(fw) : "")
+                + (guard ? " [game guard: performance settings used]" : "");
             if (dry)
             {
-                if (!recheck) Log.Info("[DRYRUN] Would switch to " + st + " (boost mode " + boost + capText + (s.UseOverlay ? ", overlay " + overlay : "") + (s.UseEnergySaver ? ", energy saver " + (es == 100 ? "on" : "off") : "") + ") - " + Reason);
+                if (!recheck) Log.Info("[DRYRUN] Would switch to " + Label(st) + " (" + text + ") - " + Reason);
                 ApplyGpu(st, s, dry, acpi, recheck);
                 return;
             }
-            string o;
-            if (s.UseOverlay)
-            {
-                int c = Proc.Run("powercfg", "/overlaysetactive " + overlay, out o);
-                if (c != 0) Log.Warn("powercfg overlay failed (" + c + "): " + o);
-            }
-            Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE " + boost);
-            Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE " + boost);
-            if (s.SaverCpuCap) SetCpuCap(maxCpu, epp);
+
+            ApplyFirmware(fw, s, acpi);
             if (s.UseEnergySaver)
             {
-                Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + es);
-                Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + es);
+                Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + p.Es);
+                Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + p.Es);
+            }
+            var schemes = new List<string> { "SCHEME_CURRENT" };
+            string ovScheme = null;
+            if (useOverlay && s.WriteBoostToOverlay && overlay.StartsWith("OVERLAY_SCHEME_", StringComparison.OrdinalIgnoreCase))
+            {
+                ovScheme = overlay;
+                schemes.Add(overlay);
+            }
+            foreach (var sch in schemes)
+            {
+                if (p.WriteBoost)
+                {
+                    Run("powercfg", "/setacvalueindex " + sch + " SUB_PROCESSOR PERFBOOSTMODE " + p.Boost);
+                    Run("powercfg", "/setdcvalueindex " + sch + " SUB_PROCESSOR PERFBOOSTMODE " + p.Boost);
+                }
+                if (s.SaverCpuCap) SetCpuCap(sch, p.Max, p.Epp);
             }
             Run("powercfg", "/setactive SCHEME_CURRENT");
-            Log.Info((recheck ? "Re-checked and re-applied " : "Switched to ") + st + " (boost mode " + boost + capText + (s.UseEnergySaver ? ", energy saver " + (es == 100 ? "on" : "off") : "") + ") - " + Reason);
-            Verify(s, boost, maxCpu, es, recheck);
+            if (useOverlay)
+            {
+                string o;
+                int c = Proc.Run("powercfg", "/overlaysetactive " + overlay, out o);
+                if (c != 0) Log.Warn("powercfg /overlaysetactive " + overlay + " failed (" + c + "): " + o);
+            }
+            Log.Info((recheck ? "Re-checked and re-applied " : "Switched to ") + Label(st) + " (" + text + ") - " + Reason);
+            Verify(s, p, ovScheme, recheck);
             ApplyGpu(st, s, dry, acpi, recheck);
         }
 
+        static string Fmt(int[] v) { return DiagnosticsService.Fmt(v); }
+
+        static int[] ReadIdx(string scheme, string sub, string setting)
+        {
+            string o;
+            int c = Proc.Run("powercfg", "/query " + scheme + " " + sub + " " + setting, out o, 6000);
+            if (c != 0) { Log.Debug("powercfg /query " + scheme + " " + sub + " " + setting + " failed (" + c + "): " + o); return null; }
+            var m = HexValue.Matches(o);
+            if (m.Count < 2) return null;
+            return new[]
+            {
+                unchecked((int)Convert.ToUInt32(m[m.Count - 2].Value.Substring(2), 16)),
+                unchecked((int)Convert.ToUInt32(m[m.Count - 1].Value.Substring(2), 16))
+            };
+        }
+
+        // Text for the 'Check boost in Windows' button: boost values (plugged in/battery) in the plan and in every power-mode overlay.
+        public string BoostReadback()
+        {
+            var sb = new StringBuilder();
+            sb.Append("Boost mode (plugged in/battery) - active plan: " + Fmt(ReadIdx("SCHEME_CURRENT", "SUB_PROCESSOR", "PERFBOOSTMODE")));
+            foreach (var ov in new[] { "OVERLAY_SCHEME_MIN", "OVERLAY_SCHEME_NONE", "OVERLAY_SCHEME_HIGH", "OVERLAY_SCHEME_MAX" })
+                sb.Append(";  " + ov.Substring(15) + ": " + Fmt(ReadIdx(ov, "SUB_PROCESSOR", "PERFBOOSTMODE")));
+            sb.Append(".  0 disabled, 1 enabled, 2 aggressive, 3 efficient enabled, 4 efficient aggressive. n/a = Windows would not answer.");
+            return sb.ToString();
+        }
+
         // Reads the values back from Windows so a setting that did not stick (or was changed by another program) shows up in the log.
-        void Verify(AppSettings s, int boost, int maxCpu, int es, bool recheck)
+        void Verify(AppSettings s, Prof p, string overlayScheme, bool recheck)
         {
             try
             {
-                var b = DiagnosticsService.ReadIndexes("SUB_PROCESSOR", "PERFBOOSTMODE");
-                var m = DiagnosticsService.ReadIndexes("SUB_PROCESSOR", "PROCTHROTTLEMAX");
-                var p = DiagnosticsService.ReadIndexes("SUB_PROCESSOR", "PERFEPP");
-                var e = DiagnosticsService.ReadIndexes("SUB_ENERGYSAVER", "ESBATTTHRESHOLD");
-                string text = "Readback (plugged in/battery): boost " + DiagnosticsService.Fmt(b) + ", max CPU state " + DiagnosticsService.Fmt(m) + ", energy preference " + DiagnosticsService.Fmt(p) + ", energy saver threshold " + DiagnosticsService.Fmt(e);
+                var schemes = new List<string> { "SCHEME_CURRENT" };
+                if (overlayScheme != null) schemes.Add(overlayScheme);
+                var parts = new List<string>();
+                foreach (var sch in schemes)
+                {
+                    string name = sch == "SCHEME_CURRENT" ? "plan" : sch;
+                    var b = ReadIdx(sch, "SUB_PROCESSOR", "PERFBOOSTMODE");
+                    var m = ReadIdx(sch, "SUB_PROCESSOR", "PROCTHROTTLEMAX");
+                    parts.Add(name + ": boost " + Fmt(b) + ", max CPU " + Fmt(m));
+                    if (p.WriteBoost && b != null && (b[0] != p.Boost || b[1] != p.Boost))
+                        Log.Warn("Boost mode readback in " + name + " is " + Fmt(b) + " but " + p.Boost + " was requested - another program or a power-mode overlay may be changing it.");
+                    if (s.SaverCpuCap && m != null && (m[0] != p.Max || m[1] != p.Max))
+                        Log.Warn("Max CPU state readback in " + name + " is " + Fmt(m) + " but " + p.Max + " was requested.");
+                }
+                var e = ReadIdx("SCHEME_CURRENT", "SUB_ENERGYSAVER", "ESBATTTHRESHOLD");
+                parts.Add("energy saver threshold " + Fmt(e));
+                string text = "Readback (plugged in/battery) - " + string.Join("; ", parts);
                 if (recheck) Log.Debug(text); else Log.Info(text);
-                if (b != null && (b[0] != boost || b[1] != boost))
-                    Log.Warn("Boost mode readback " + DiagnosticsService.Fmt(b) + " differs from the requested " + boost + " - another program may be changing the power plan.");
-                if (s.SaverCpuCap && m != null && (m[0] != maxCpu || m[1] != maxCpu))
-                    Log.Warn("Max CPU state readback " + DiagnosticsService.Fmt(m) + " differs from the requested " + maxCpu + " - another program may be changing the power plan.");
-                if (s.UseEnergySaver && e != null && (e[0] != es || e[1] != es))
-                    Log.Warn("Energy saver threshold readback " + DiagnosticsService.Fmt(e) + " differs from the requested " + es + " - Windows or another program did not accept it.");
-                if (s.UseEnergySaver && e == null)
-                    Log.Debug("Energy saver threshold could not be read back (setting not exposed by this Windows build?).");
+                if (s.UseEnergySaver && e != null && (e[0] != p.Es || e[1] != p.Es))
+                    Log.Warn("Energy saver threshold readback " + Fmt(e) + " differs from the requested " + p.Es + " - Windows or another program did not accept it.");
             }
             catch (Exception ex) { Log.Warn("Readback failed: " + ex.Message); }
         }
 
-        static void SetCpuCap(int maxCpu, int epp)
+        static void SetCpuCap(string scheme, int maxCpu, int epp)
         {
-            Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX " + maxCpu);
-            Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX " + maxCpu);
-            Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFEPP " + epp);
-            Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PERFEPP " + epp);
+            Run("powercfg", "/setacvalueindex " + scheme + " SUB_PROCESSOR PROCTHROTTLEMAX " + maxCpu);
+            Run("powercfg", "/setdcvalueindex " + scheme + " SUB_PROCESSOR PROCTHROTTLEMAX " + maxCpu);
+            Run("powercfg", "/setacvalueindex " + scheme + " SUB_PROCESSOR PERFEPP " + epp);
+            Run("powercfg", "/setdcvalueindex " + scheme + " SUB_PROCESSOR PERFEPP " + epp);
         }
 
         public void RestoreCpu(AppSettings s, bool dry)
         {
             if (dry || !s.SaverCpuCap || Current == PState.Unknown) return;
-            SetCpuCap(Math.Max(5, Math.Min(100, s.PerformanceMaxCpuPercent)), Math.Max(0, Math.Min(100, s.PerformanceEpp)));
+            SetCpuCap("SCHEME_CURRENT", Math.Max(5, Math.Min(100, s.PerformanceMaxCpuPercent)), Math.Max(0, Math.Min(100, s.PerformanceEpp)));
             Run("powercfg", "/setactive SCHEME_CURRENT");
             Log.Info("CPU maximum state and efficiency preference restored to the performance values");
         }

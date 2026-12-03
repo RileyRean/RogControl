@@ -44,12 +44,14 @@ namespace RogControl.Services
             Settings = ConfigService.Load();
             Log.Verbose = Settings.VerboseLog;
             HookUnhandled();
-            if (Settings.SettingsVersion < 10)
+            if (Settings.SettingsVersion < 11)
             {
-                Settings.SaverCpuCap = false;
-                Settings.SettingsVersion = 10;
+                if (Settings.SettingsVersion < 10) Settings.SaverCpuCap = false;
+                if (string.Equals(Settings.PerformanceOverlay, "OVERLAY_SCHEME_HIGH", StringComparison.OrdinalIgnoreCase)) Settings.PerformanceOverlay = "OVERLAY_SCHEME_MAX";
+                Settings.SaverBoostWrite = false;
+                Settings.SettingsVersion = 11;
                 ConfigService.Save(Settings);
-                Log.Info("Settings upgraded to version 10: saver CPU limits switched off (re-enable on the Power and games tab if wanted).");
+                Log.Info("Settings upgraded to version 11: Silent no longer forces boost off, Turbo uses the Best performance power mode, boost is also written to the active power mode.");
             }
             Games.Configure(Settings);
             Acpi.TryOpen();
@@ -122,6 +124,7 @@ namespace RogControl.Services
             var gpu = Power.DgpuOff ? new GpuReading() : await Task.Run(() => Sensors.ReadGpuCached(gpuPoll));
             Cpu = await Task.Run(() => Sensors.ReadCpu());
             CpuTemp = Cpu.MaxTemp;
+            Power.CpuLoad = Cpu.TotalLoad;
             if (double.IsNaN(CpuTemp) && !_cpuWarned)
             {
                 _cpuWarned = true;
@@ -146,7 +149,7 @@ namespace RogControl.Services
                 Power.GameRunning = gaming;
                 if (s.PowerManagerEnabled && s.NoCapInGame && Power.Current == PState.Saver)
                 {
-                    Log.Info(gaming ? "Game started while in saver: CPU limits lifted" : "Game ended while in saver: saver CPU limits restored");
+                    Log.Info(gaming ? "Game started while in Silent: performance settings used" : "Game ended while in Silent: Silent settings restored");
                     await Task.Run(() => Power.Apply(Power.Current, s, dry, Acpi, true));
                 }
             }
