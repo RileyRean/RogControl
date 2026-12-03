@@ -37,6 +37,9 @@ namespace RogControl.Services
         bool _midChecked;
         bool _cpuWarned;
         bool _uvStartDone;
+        bool _dryKnown, _lastDry;
+        DateTime _gameAt = DateTime.MinValue;
+        string _gameCached;
         static bool _hooked;
 
         public Engine()
@@ -55,6 +58,7 @@ namespace RogControl.Services
             }
             Games.Configure(Settings);
             Acpi.TryOpen();
+            BoostGuard.SnapshotIfNeeded();
             SystemEvents.PowerModeChanged += OnPowerMode;
             Log.Info("RogControl started. Dry run: " + Settings.DryRun);
         }
@@ -96,6 +100,7 @@ namespace RogControl.Services
             Log.Verbose = Settings.VerboseLog;
             ConfigService.Save(Settings);
             Games.Configure(Settings);
+            _gameAt = DateTime.MinValue;
             Charge.Reset();
             Display.Reset();
             Power.AppliedAt = DateTime.MinValue;
@@ -116,10 +121,34 @@ namespace RogControl.Services
             MidFanRpm = MidSupported ? Acpi.GetFanRpm(AsusAcpi.DEV_MID_FAN_SPEED) : -1;
         }
 
+        // The process scan is the most expensive part of a tick, so it runs at most every 6 seconds.
+        string ScanGames()
+        {
+            if (_gameAt != DateTime.MinValue && (DateTime.UtcNow - _gameAt).TotalSeconds < 6) return _gameCached;
+            _gameCached = Games.FindRunning();
+            _gameAt = DateTime.UtcNow;
+            return _gameCached;
+        }
+
         public async Task TickAsync()
+        {
+            try { await TickCore(); }
+            catch (Exception ex) { Log.Error("Tick failed: " + ex); throw; }
+        }
+
+        async Task TickCore()
         {
             var s = Settings;
             bool dry = s.DryRun;
+            if (!_dryKnown) { _dryKnown = true; _lastDry = dry; }
+            else if (dry != _lastDry)
+            {
+                _lastDry = dry;
+                Log.Info("Dry run turned " + (dry ? "ON" : "OFF") + ": power, display and VRR are re-applied now");
+                ReapplyAll();
+                await Task.Run(() => Vrr.CheckNow(s, dry));
+            }
+
             int gpuPoll = s.GpuPollSeconds;
             var gpu = Power.DgpuOff ? new GpuReading() : await Task.Run(() => Sensors.ReadGpuCached(gpuPoll));
             Cpu = await Task.Run(() => Sensors.ReadCpu());
@@ -131,7 +160,7 @@ namespace RogControl.Services
                 Log.Warn("No CPU temperature reported - PawnIO driver missing or not running as administrator? Linked fans stay off.");
             }
             Battery = await Task.Run(() => Batt.Read());
-            Game = s.GameDetectionEnabled ? await Task.Run(() => Games.FindRunning()) : null;
+            Game = s.GameDetectionEnabled ? await Task.Run(() => ScanGames()) : null;
             bool gaming = Game != null;
             ChargerNow = await Task.Run(() => Charger.Read(s, gaming, Acpi));
             await Task.Run(() => ReadFans());
@@ -204,6 +233,7 @@ namespace RogControl.Services
             try { Power.RestoreCpu(Settings, Settings.DryRun); } catch { }
             try { Power.RestoreGpu(Settings.DryRun, Acpi); } catch { }
             try { if (Settings.DisplayEnabled) Display.RestoreMax(Settings.DryRun); } catch { }
+            try { BoostGuard.RestoreOnExit(Settings.DryRun, Power.Current != PState.Unknown); } catch { }
             Sensors.Dispose();
             Acpi.Dispose();
         }

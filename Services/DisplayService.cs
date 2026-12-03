@@ -37,6 +37,8 @@ namespace RogControl.Services
         public string Status = "not checked";
         DateTime _lastTry = DateTime.MinValue;
         int _dryLogged = -1;
+        DateTime _modesAt = DateTime.MinValue;
+        uint _w, _h, _bpp;
 
         static DEVMODE New()
         {
@@ -45,11 +47,15 @@ namespace RogControl.Services
             return d;
         }
 
+        // Reads the current rate on every call. The list of supported rates (about 2000 API calls) is only
+        // rebuilt when the resolution changes or after two minutes.
         public bool ReadModes()
         {
             var cur = New();
             if (!EnumDisplaySettingsW(null, ENUM_CURRENT, ref cur)) { CurrentHz = -1; return false; }
             CurrentHz = (int)cur.dmDisplayFrequency;
+            bool same = Rates.Count > 0 && cur.dmPelsWidth == _w && cur.dmPelsHeight == _h && cur.dmBitsPerPel == _bpp && (DateTime.Now - _modesAt).TotalSeconds < 120;
+            if (same) return true;
             var set = new SortedSet<int>();
             for (int i = 0; i < 2000; i++)
             {
@@ -60,6 +66,8 @@ namespace RogControl.Services
             }
             Rates = set.ToList();
             if (Rates.Count == 0 && CurrentHz > 1) Rates.Add(CurrentHz);
+            _w = cur.dmPelsWidth; _h = cur.dmPelsHeight; _bpp = cur.dmBitsPerPel;
+            _modesAt = DateTime.Now;
             return true;
         }
 
@@ -81,7 +89,7 @@ namespace RogControl.Services
             return ChangeDisplaySettingsExW(null, ref cur, IntPtr.Zero, CDS_UPDATEREGISTRY, IntPtr.Zero) == 0;
         }
 
-        public void Reset() { _lastTry = DateTime.MinValue; _dryLogged = -1; }
+        public void Reset() { _lastTry = DateTime.MinValue; _dryLogged = -1; _modesAt = DateTime.MinValue; }
 
         public void Tick(AppSettings s, bool onBattery, bool lowCharger, bool gaming, bool dry)
         {

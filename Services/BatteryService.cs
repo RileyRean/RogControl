@@ -20,6 +20,15 @@ namespace RogControl.Services
 
     public class BatteryService
     {
+        // The WMI battery values (capacity, cycles, voltage) change slowly, so they are read at most every 5 minutes.
+        // Plug state and percentage come from the cheap Windows power status on every call.
+        readonly object _gate = new object();
+        DateTime _wmiAt = DateTime.MinValue;
+        double _design, _full, _remaining, _voltage;
+        int _cycles = -1;
+
+        public void Refresh() { lock (_gate) { _wmiAt = DateTime.MinValue; } }
+
         public BatteryInfo Read()
         {
             var b = new BatteryInfo();
@@ -32,12 +41,26 @@ namespace RogControl.Services
                 b.Present = ps.BatteryChargeStatus != System.Windows.Forms.BatteryChargeStatus.NoSystemBattery;
             }
             catch { }
-            b.DesignMwh = First("BatteryStaticData", "DesignedCapacity");
-            b.FullMwh = First("BatteryFullChargedCapacity", "FullChargedCapacity");
-            b.RemainingMwh = First("BatteryStatus", "RemainingCapacity");
-            b.VoltageMv = First("BatteryStatus", "Voltage");
-            double cyc = First("BatteryCycleCount", "CycleCount");
-            if (cyc > 0) b.CycleCount = (int)cyc;
+            lock (_gate)
+            {
+                double age = (DateTime.Now - _wmiAt).TotalSeconds;
+                bool missing = _design <= 0 && age >= 60;
+                if (_wmiAt == DateTime.MinValue || age >= 300 || missing)
+                {
+                    _design = First("BatteryStaticData", "DesignedCapacity");
+                    _full = First("BatteryFullChargedCapacity", "FullChargedCapacity");
+                    _remaining = First("BatteryStatus", "RemainingCapacity");
+                    _voltage = First("BatteryStatus", "Voltage");
+                    double cyc = First("BatteryCycleCount", "CycleCount");
+                    _cycles = cyc > 0 ? (int)cyc : -1;
+                    _wmiAt = DateTime.Now;
+                }
+                b.DesignMwh = _design;
+                b.FullMwh = _full;
+                b.RemainingMwh = _remaining;
+                b.VoltageMv = _voltage;
+                b.CycleCount = _cycles;
+            }
             return b;
         }
 
@@ -45,7 +68,7 @@ namespace RogControl.Services
         {
             try
             {
-                using (var s = new ManagementObjectSearcher(@"root\WMI", "SELECT * FROM " + cls))
+                using (var s = new ManagementObjectSearcher(@"root\WMI", "SELECT " + prop + " FROM " + cls))
                 {
                     foreach (ManagementBaseObject mo in s.Get())
                     {

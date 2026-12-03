@@ -23,6 +23,9 @@ namespace RogControl
             AddSelfTestTab(_win);
             UiExtras.Install(_win);
             UiPatches.Install(_win);
+            KeyboardColorHelper.Install(_win);
+            // Without this, hiding the window to the tray on close would block Windows logoff and shutdown.
+            SessionEnding += (s, a) => { if (_win != null) _win.Exiting = true; };
             _tray = new TrayService(_win);
             if (!_win.Engine.Settings.StartMinimized) _win.Show();
         }
