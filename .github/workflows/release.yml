@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Existing release tag to build and attach files to (for example v12.0.0). Leave empty for a build check only.'
+        description: 'Release tag to build, for example v13.0.0. The release is created if it does not exist. Leave empty for a build check only.'
         required: false
         default: ''
 
@@ -37,6 +37,18 @@ jobs:
             dotnet publish RogControl.csproj -c Release -r win-x64 --self-contained false -o publish
           }
           if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Create the release if needed
+        if: env.TAG != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "$env:TAG" *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create "$env:TAG" --title "RogControl $env:TAG" --notes "Automated build of main." --target main --latest
+            if ($LASTEXITCODE -ne 0) { exit 1 }
+          }
 
       - name: Zip and attach to the release
         if: env.TAG != ''
