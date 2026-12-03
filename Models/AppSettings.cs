@@ -74,6 +74,15 @@ namespace RogControl.Models
         public string UvArgs { get; set; } = "";
         public bool UvApplyOnStart { get; set; } = false;
 
+        // Updates from GitHub Releases. UpdateMode is "off" or "timer"; UpdateUnit is hours, days, weeks or months.
+        public string UpdateMode { get; set; } = "off";
+        public int UpdateEvery { get; set; } = 1;
+        public string UpdateUnit { get; set; } = "days";
+        public bool UpdateAutoInstall { get; set; } = false;
+        public string UpdateRepo { get; set; } = "RileyRean/RogControl";
+        public string UpdateToken { get; set; } = "";
+        public DateTime UpdateLastCheck { get; set; } = DateTime.MinValue;
+
         public string SteamPath { get; set; } = @"C:\Program Files (x86)\Steam";
         public List<string> ExtraGameFolders { get; set; } = new List<string> { @"C:\Program Files\Epic Games", @"C:\GOG Games", @"C:\XboxGames" };
         public List<string> ManualProcesses { get; set; } = new List<string>();

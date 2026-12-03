@@ -2,7 +2,7 @@
 
 A tray app for the ASUS ROG Strix G16 (G614PW), written in C# / WPF on .NET 8. Power profiles, battery charging, fans, refresh rate and keyboard lighting in one dark-themed window.
 
-> Personal project. Charge-limit, fan-write, HID keyboard and undervolt code uses firmware or tool calls that are unverified on every model except the author's, and the latest changes have not been compiled or run by the assistant that wrote them. Dry run is ON by default.
+> Personal project. Charge-limit, fan-write, HID keyboard, undervolt and updater code uses firmware, tool or network calls that are unverified on every model except the author's, and the latest changes have not been compiled or run by the assistant that wrote them. Dry run is ON by default.
 
 See CHANGELOG.md for what changed in each version.
 
@@ -41,6 +41,15 @@ See CHANGELOG.md for what changed in each version.
 
 ### Undervolt (experimental)
 - Runs a tool you choose with {offset} / {hex}. Only zero or negative offsets are ever sent. Off by default, needs a risk checkbox, dry run only logs. No built-in SMU writer.
+
+### General tab: hand control back to Windows
+- 'Restore Windows values and stop automation' switches RogControl's automation off and puts Windows values back (boost, Energy saver, max CPU state, power mode Balanced, refresh rate maximum, charge limit 100%, NVIDIA GPU on, fans to firmware). 'Reset Windows power plans to factory defaults' runs powercfg /restoredefaultschemes (custom plans are lost). Dry run only lists the steps.
+
+### General tab: updates
+- Updates come from the latest GitHub Release of the configured repository (a tag like v10.0.1 with a RogControl .zip asset, ideally with RogControl.zip.sha256). Choose Off or an automatic check every N hours, days, weeks or months; optional automatic install; Check now and Install update buttons.
+- The repository is private, so a read-only fine-grained access token is needed (stored in settings.json as plain text).
+- Install: download, verify checksum, extract, then a cmd script waits for RogControl to exit, keeps the old version in <folder>.previous, copies the new files and restarts. Nothing is downloaded or installed in dry run.
+- Publishing a release: build in Release mode, zip the output folder as RogControl.zip (RogControl.exe at the top level), create a GitHub Release with a tag newer than the installed version and attach the zip.
 
 ### App
 - Hide to tray on minimize and close; tray menu with modes, Re-apply, Reset CPU boost, Run diagnostics, Exit. Logoff and shutdown are not blocked.

@@ -4,36 +4,34 @@ Versions before 10 were not numbered in git, so earlier history is grouped by th
 
 ## Version 10 (in progress)
 
+### Reset to Windows values and updater
+- General tab, new card 'Hand control back to Windows': one button switches RogControl's automation off (power manager, refresh rate, fan control and writes, charge limit, Eco, CPU limits, VRR, firmware mode, undervolt on start) and puts Windows values back: CPU boost (the values saved at start, otherwise Enabled), Energy saver 0 / 20, maximum processor state 100%, power mode Balanced, refresh rate maximum, charge limit 100%, NVIDIA GPU on, fans to firmware control. A second button runs powercfg /restoredefaultschemes (custom power plans are lost). In dry run both only list what they would do. Not touched: ASUS firmware performance mode, keyboard lighting, an applied undervolt.
+- General tab, new card 'Updates': off, or automatic check every N hours, days, weeks or months; Check now; Install update; optional automatic install; repository (owner/name) and an access token field. The updater reads the latest GitHub Release, downloads the RogControl .zip asset, verifies a .sha256 asset when there is one, extracts it, then a cmd script waits for RogControl to exit, copies the current folder to <folder>.previous, copies the new files over it and starts RogControl again. Nothing is downloaded or installed in dry run.
+- The project now carries version 10.0.0 (csproj), which the updater compares with the release tag.
+- Note: the repository is private and has no published release yet, so there is nothing to update to until a release exists, and downloads need a read-only access token.
+
 ### Code review fixes
-- Root cause of 'boost and buttons do nothing' found in review: turning DRY RUN off did not re-apply power. The power state stayed on what the dry run had 'applied', so nothing real was written until the 10-minute re-check (old TODO F2 from 2026-11-29, never fixed). The engine now re-applies power, display and VRR whenever dry run changes.
-- New BoostGuard: saves the Windows CPU boost values found at start (active plan and every power mode) in boost-original.json and puts them back at exit, so boost cannot stay disabled after the app closes (old TODO S5). If Windows already had boost disabled at start, a warning is logged and Enabled (1) is stored instead. Tray item 'Reset CPU boost to Enabled' fixes it immediately.
-- Performance: the battery WMI values (5 queries) are now read every 5 minutes instead of every tick; the display mode list (about 2000 API calls) is rebuilt only when the resolution changes or after 2 minutes; the game process scan runs at most every 6 seconds. These were periodic CPU spikes every few seconds and likely contributed to the stutter.
-- Windows logoff and shutdown are no longer blocked by the hide-to-tray close (SessionEnding sets the exit flag, old TODO F3).
-- Tick failures now log the full exception text.
-- Tray menu: modes renamed Silent / Balanced / Turbo, Balanced added.
-- New keyboard colour picker in the Keyboard lighting tab: hue/saturation wheel, brightness slider, 16 presets, recent colours, hex box kept in sync, live sending while dragging (not in dry run, only when lighting controls are ticked).
+- Root cause of 'boost and buttons do nothing' found in review: turning DRY RUN off did not re-apply power. The engine now re-applies power, display and VRR whenever dry run changes.
+- BoostGuard saves the Windows CPU boost values found at start and restores them at exit; tray item 'Reset CPU boost to Enabled'.
+- Performance: battery WMI values read every 5 minutes, display mode list cached, game scan every 6 seconds.
+- Logoff and shutdown are no longer blocked by the hide-to-tray close. Tick failures log the full exception. Tray modes renamed Silent / Balanced / Turbo.
+- Keyboard colour picker: wheel, brightness slider, 16 presets, recent colours, live sending while dragging (not in dry run).
 
 ### Power rework - boost fix, profiles, new Power tab, undervolt protections
-- CPU boost and the optional CPU limits are also written into the active Windows power-mode overlay (OVERLAY_SCHEME_*), not only into the active plan. Readback of both is logged and warns when a value did not stick. 'Check boost in Windows' button shows plan and overlay values.
-- Silent no longer writes a boost value unless you choose one (default: don't change). Settings upgraded once (version 11).
-- Profiles in the G-Helper style: Silent, Balanced and Turbo, each with boost value, Windows power mode and an optional ASUS firmware performance mode (endpoint 0x00120075, off by default, experimental).
-- Turbo uses the Best performance power mode (OVERLAY_SCHEME_MAX). CPU load trigger (default 35%, smoothed) so CPU-heavy games switch to Turbo.
-- New Power tab built in code: Auto / Silent / Balanced / Turbo buttons, live status, sections with Apply and Reset, Apply all and Revert.
-- Undervolt protections: only zero or negative offsets are ever stored or sent; the arguments must contain {offset} or {hex}; the offset is checked again right before the tool runs.
+- CPU boost and the optional CPU limits are also written into the active Windows power-mode overlay. Silent no longer writes a boost value unless you choose one. Profiles Silent / Balanced / Turbo with boost, Windows power mode and an optional ASUS firmware mode. CPU load trigger. New Power tab. Undervolt: only zero or negative offsets are ever stored or sent.
 
 ### Phase 1b / 2 / 3 - UI extras, dark controls, VRR, undervolt option
-- Dashboard CPU card (load, clocks, per-core table, temperatures, energy saver and VRR state), Advanced tab, Diagnostics tab, VRR option, undervolt option that runs a tool you choose, dark controls in App.xaml.
+- Dashboard CPU card, Advanced tab, Diagnostics tab, VRR option, undervolt option that runs a tool you choose, dark controls in App.xaml.
 
 ### Phase 1a - stability and diagnostics
-- Saver CPU limit off by default, game guard, nvidia-smi on its own interval, readbacks after each apply, richer log (debug level, repeat collapsing, rotation, unhandled exceptions), diagnostics report.
+- Saver CPU limit off by default, game guard, nvidia-smi on its own interval, readbacks after each apply, richer log, diagnostics report.
 
 ### Known leftovers (not changed yet)
+- No GitHub release or release workflow exists yet; the updater needs a published release with a RogControl .zip asset.
 - The old Power tab is still defined in MainWindow.xaml and its load/save code in MainWindow.xaml.cs, but it is replaced at startup and not shown.
 - bin/ and obj/ are still tracked in git although .gitignore lists them (run git rm -r --cached bin obj once).
 - AI_ReadMe.md (old, 2026-11-29) clashes with AI_README.md on Windows because the names differ only by case.
-- ChargerService keeps its 'battery drains while plugged in' latch while a game runs, so it can flag a weak charger right after the game ends.
-- DiagnosticsService and PowerManager each contain their own powercfg query parser.
-- SensorService.ReadCpuTemp() is no longer used.
+- ChargerService keeps its drain latch while a game runs. DiagnosticsService and PowerManager each contain their own powercfg query parser. SensorService.ReadCpuTemp() is unused.
 - Pause/Resume automation, extending the fan self-test to the mid fan, per-core undervolt offsets.
 
 ## Version 9 and earlier

@@ -86,6 +86,21 @@ namespace RogControl.Services
             catch (Exception ex) { Log.Warn("Boost restore at exit failed: " + ex.Message); }
         }
 
+        // Used by 'Hand control back to Windows': restores the saved values when they exist, otherwise sets Enabled (1).
+        public static string RestoreNow()
+        {
+            try
+            {
+                if (File.Exists(FilePath))
+                {
+                    RestoreOnExit(false, true);
+                    return "CPU boost: original Windows values restored";
+                }
+                return "CPU boost: no saved values, " + ResetToEnabled(false);
+            }
+            catch (Exception ex) { return "CPU boost: failed (" + ex.Message + ")"; }
+        }
+
         // Sets boost to Enabled (1) in the active plan and in every power mode. Used by the tray item.
         public static string ResetToEnabled(bool dry)
         {

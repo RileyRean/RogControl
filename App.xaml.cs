@@ -9,6 +9,7 @@ namespace RogControl
         Mutex _mutex;
         MainWindow _win;
         TrayService _tray;
+        internal static UpdateService Updater;
 
         protected override void OnStartup(StartupEventArgs e)
         {
@@ -20,10 +21,13 @@ namespace RogControl
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             _win = new MainWindow();
             MainWindow = _win;
+            Updater = new UpdateService(_win.Engine, () => _win.ExitApp());
             AddSelfTestTab(_win);
             UiExtras.Install(_win);
             UiPatches.Install(_win);
             KeyboardColorHelper.Install(_win);
+            GeneralExtras.Install(_win);
+            Updater.Start();
             // Without this, hiding the window to the tray on close would block Windows logoff and shutdown.
             SessionEnding += (s, a) => { if (_win != null) _win.Exiting = true; };
             _tray = new TrayService(_win);
@@ -32,6 +36,7 @@ namespace RogControl
 
         protected override void OnExit(ExitEventArgs e)
         {
+            if (Updater != null) Updater.Dispose();
             if (_tray != null) _tray.Dispose();
             if (_win != null) _win.Engine.Shutdown();
             base.OnExit(e);
