@@ -1,0 +1,50 @@
+name: Build and release
+
+on:
+  push:
+    branches: [ main ]
+  release:
+    types: [ published ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to build and attach files to (for example v12.0.0). Leave empty for a build check only.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Publish
+        shell: pwsh
+        run: |
+          $v = "$env:TAG".TrimStart('v', 'V')
+          if ($v) {
+            dotnet publish RogControl.csproj -c Release -r win-x64 --self-contained false "-p:Version=$v" "-p:AssemblyVersion=$v" "-p:FileVersion=$v" -o publish
+          } else {
+            dotnet publish RogControl.csproj -c Release -r win-x64 --self-contained false -o publish
+          }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - name: Zip and attach to the release
+        if: env.TAG != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Compress-Archive -Path publish\* -DestinationPath RogControl.zip -Force
+          $h = (Get-FileHash RogControl.zip -Algorithm SHA256).Hash.ToLower()
+          "$h  RogControl.zip" | Out-File -Encoding ascii RogControl.zip.sha256
+          gh release upload "$env:TAG" RogControl.zip RogControl.zip.sha256 --clobber
