@@ -73,6 +73,9 @@ namespace RogControl.Models
         public string UvExePath { get; set; } = "";
         public string UvArgs { get; set; } = "";
         public bool UvApplyOnStart { get; set; } = false;
+        // Safety: minutes after Windows has started before the undervolt (and the power limits) are applied at start.
+        // If a setting ever crashes the PC, it then crashes later than the boot, which leaves time to turn it off. 0 = at once.
+        public int UvStartDelayMinutes { get; set; } = 5;
 
         // Updates from GitHub Releases. UpdateMode is "off" or "timer"; UpdateUnit is hours, days, weeks or months.
         public string UpdateMode { get; set; } = "off";
@@ -119,7 +122,7 @@ namespace RogControl.Models
         public int KeyboardSpeed { get; set; } = 1;
         public bool KeyboardSetBrightness { get; set; } = false;
         public int KeyboardBrightness { get; set; } = 3;
-        // Colours the user saved in the colour picker (hex RRGGBB, at most 10).
+        // Favourite colours saved in the colour picker (hex RRGGBB, at most 10).
         public List<string> SavedColors { get; set; } = new List<string>();
 
         public bool StartWithWindows { get; set; } = false;

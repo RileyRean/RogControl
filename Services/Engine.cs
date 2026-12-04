@@ -32,11 +32,13 @@ namespace RogControl.Services
         public BatteryInfo Battery = new BatteryInfo();
         public ChargerInfo ChargerNow = new ChargerInfo();
         public string ChargeStatus = "", FanStatus = "", PowerReason = "";
+        // Says whether the undervolt at start is waiting for the start delay (shown in the General tab).
+        public string UvStartStatus = "";
         public int CpuFanRpm = -1, GpuFanRpm = -1, MidFanRpm = -1;
         public bool MidSupported;
         bool _midChecked;
         bool _cpuWarned;
-        bool _uvStartDone;
+        bool _uvStartDone, _uvWaitLogged;
         bool _dryKnown, _lastDry;
         DateTime _gameAt = DateTime.MinValue;
         string _gameCached;
@@ -169,8 +171,31 @@ namespace RogControl.Services
 
             if (!_uvStartDone)
             {
-                _uvStartDone = true;
-                if (s.UvApplyOnStart && s.UvAck) await Task.Run(() => Undervolt.Apply(s, dry, s.UvOffset));
+                if (!(s.UvApplyOnStart && s.UvAck))
+                {
+                    _uvStartDone = true;
+                    UvStartStatus = "";
+                }
+                else
+                {
+                    double upMinutes = Environment.TickCount64 / 60000.0;
+                    if (upMinutes >= s.UvStartDelayMinutes)
+                    {
+                        _uvStartDone = true;
+                        _uvWaitLogged = false;
+                        UvStartStatus = "Undervolt was applied " + DateTime.Now.ToString("HH:mm") + " (start delay " + s.UvStartDelayMinutes + " min).";
+                        await Task.Run(() => Undervolt.Apply(s, dry, s.UvOffset));
+                    }
+                    else
+                    {
+                        UvStartStatus = "Undervolt waits " + (s.UvStartDelayMinutes - upMinutes).ToString("0.0") + " more minutes (start delay " + s.UvStartDelayMinutes + " min).";
+                        if (!_uvWaitLogged)
+                        {
+                            _uvWaitLogged = true;
+                            Log.Info("Undervolt on start is waiting for the start delay of " + s.UvStartDelayMinutes + " minutes after Windows started");
+                        }
+                    }
+                }
             }
 
             if (gaming != Power.GameRunning)

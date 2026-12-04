@@ -31,6 +31,7 @@ namespace RogControl
             FanExtras.Install(_win);
             DisplayExtras.Install(_win);
             DisplayColorExtras.Install(_win);
+            LimitsExtras.Install(_win);
             Updater.Start();
             // Without this, hiding the window to the tray on close would block Windows logoff and shutdown.
             SessionEnding += (s, a) => { if (_win != null) _win.Exiting = true; };

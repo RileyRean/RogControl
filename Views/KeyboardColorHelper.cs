@@ -15,12 +15,13 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Colour picker for the Keyboard lighting tab: hue/saturation wheel, brightness slider, presets, recent colours.
+    // Colour picker for the Keyboard lighting tab: hue/saturation wheel, brightness slider, presets, recent colours and favourites.
     // It writes into the existing hex box, so Apply lighting and Save all keep working, and it sends the colour live
     // while you drag (not in dry run, and only when lighting controls are ticked).
     public class KeyboardColorHelper : Border
     {
         const int Size = 170;
+        const int MaxFavourites = 10;
         static readonly string[] Presets = { "FF0000", "FF6A00", "FFD800", "7FFF00", "00FF00", "00FFA0", "00FFFF", "0080FF", "0000FF", "7F00FF", "FF00FF", "FF0090", "FFFFFF", "FFB46B", "808080", "000000" };
 
         readonly MainWindow _w;
@@ -32,6 +33,7 @@ namespace RogControl
         readonly Border _preview = new Border { Width = 54, Height = 54, CornerRadius = new CornerRadius(6), BorderBrush = UiExtras.Br("#555555"), BorderThickness = new Thickness(1) };
         readonly TextBlock _hexText = new TextBlock { FontFamily = new FontFamily("Consolas"), FontSize = 18, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         readonly WrapPanel _recent = new WrapPanel { MaxWidth = 260 };
+        readonly WrapPanel _favs = new WrapPanel { MaxWidth = 260 };
         readonly TextBlock _note = new TextBlock { Foreground = UiExtras.Br("#A8A8A8"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), MaxWidth = 260 };
         readonly DispatcherTimer _debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         readonly List<string> _recentHex = new List<string>();
@@ -90,12 +92,21 @@ namespace RogControl
             var presets = new WrapPanel { MaxWidth = 260 };
             foreach (var p in Presets) presets.Children.Add(Swatch(p));
 
+            var favHead = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 6) };
+            favHead.Children.Add(new TextBlock { Text = "Favourites", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            var save = new Button { Content = "Save this colour", Margin = new Thickness(12, 0, 0, 0), Padding = new Thickness(10, 3, 10, 3) };
+            save.Click += (s, a) => SaveFavourite();
+            favHead.Children.Add(save);
+
             var right = new StackPanel();
             right.Children.Add(top);
             right.Children.Add(new TextBlock { Text = "Presets", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 6) });
             right.Children.Add(presets);
             right.Children.Add(new TextBlock { Text = "Recent", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 6) });
             right.Children.Add(_recent);
+            right.Children.Add(favHead);
+            right.Children.Add(_favs);
+            right.Children.Add(new TextBlock { Text = "Click a favourite to use it, right-click to remove it. Up to " + MaxFavourites + " are kept.", Foreground = UiExtras.Br("#A8A8A8"), FontSize = 11, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 });
             right.Children.Add(_note);
 
             var row = new StackPanel { Orientation = Orientation.Horizontal };
@@ -119,6 +130,7 @@ namespace RogControl
             _w.tbKbColor.TextChanged += (s, a) => { if (!_sync) FromBox(); };
             _debounce.Tick += (s, a) => { _debounce.Stop(); ApplyLive(); };
             FromBox();
+            RefreshFavs();
         }
 
         // ---------- colour maths ----------
@@ -265,6 +277,63 @@ namespace RogControl
             if (_recentHex.Count > 8) _recentHex.RemoveAt(8);
             _recent.Children.Clear();
             foreach (var h in _recentHex) _recent.Children.Add(Swatch(h));
+        }
+
+        // ---------- favourites ----------
+        static bool IsHex(string s)
+        {
+            int v;
+            return s != null && s.Length == 6 && int.TryParse(s, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out v);
+        }
+
+        List<string> FavList()
+        {
+            var s = _w.Engine.Settings;
+            if (s.SavedColors == null) s.SavedColors = new List<string>();
+            return s.SavedColors;
+        }
+
+        void RefreshFavs()
+        {
+            _favs.Children.Clear();
+            foreach (string hex in FavList())
+            {
+                if (!IsHex(hex)) continue;
+                string h = hex;
+                var b = Swatch(h);
+                b.ToolTip = "#" + h + " (right-click to remove)";
+                b.MouseRightButtonUp += (s, a) => { RemoveFavourite(h); a.Handled = true; };
+                _favs.Children.Add(b);
+            }
+        }
+
+        void SaveFavourite()
+        {
+            var list = FavList();
+            string hex = CurrentHex();
+            if (list.Any(x => string.Equals(x, hex, StringComparison.OrdinalIgnoreCase)))
+            {
+                _note.Text = "#" + hex + " is already in your favourites.";
+                return;
+            }
+            if (list.Count >= MaxFavourites)
+            {
+                _note.Text = "You already have " + MaxFavourites + " favourites. Right-click one to remove it first.";
+                return;
+            }
+            list.Add(hex);
+            ConfigService.Save(_w.Engine.Settings);
+            RefreshFavs();
+            _note.Text = "Saved #" + hex + " as favourite " + list.Count + ".";
+        }
+
+        void RemoveFavourite(string hex)
+        {
+            var list = FavList();
+            list.RemoveAll(x => string.Equals(x, hex, StringComparison.OrdinalIgnoreCase));
+            ConfigService.Save(_w.Engine.Settings);
+            RefreshFavs();
+            _note.Text = "Removed #" + hex + " from your favourites.";
         }
 
         AppSettings BuildSettings()
