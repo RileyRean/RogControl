@@ -207,7 +207,12 @@ namespace RogControl.Services
                 if (!File.Exists(vdf)) return W("libraryfolders.vdf not found", "Check the Steam folder path");
                 return P(_e.Games.RootCount + " folders watched, " + _e.Games.Installed.Count + " Steam games installed");
             }));
-            l.Add(Check(GAM, "Process scan", () => P(Process.GetProcesses().Length + " processes visible")));
+            l.Add(Check(GAM, "Process scan", () =>
+            {
+                var ps = Process.GetProcesses();
+                foreach (var p in ps) p.Dispose();
+                return P(ps.Length + " processes visible");
+            }));
 
             l.Add(Check(BAT, "Battery data", () =>
             {

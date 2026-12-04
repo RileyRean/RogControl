@@ -12,6 +12,9 @@ namespace RogControl.Services
         public bool Ok;
         public int Util;
         public double Temp = double.NaN;
+        // Board power draw and the power limit the driver enforces right now, in watts (NaN when not reported).
+        public double PowerW = double.NaN;
+        public double LimitW = double.NaN;
     }
 
     public class CoreReading
@@ -31,6 +34,8 @@ namespace RogControl.Services
         public bool Ok;
         public double TotalLoad = double.NaN;
         public double MaxTemp = double.NaN;
+        // CPU package power in watts (NaN when not reported).
+        public double PackageW = double.NaN;
         public List<CoreReading> Cores = new List<CoreReading>();
         public List<KeyValuePair<string, double>> Temps = new List<KeyValuePair<string, double>>();
     }
@@ -53,6 +58,10 @@ namespace RogControl.Services
         public static extern int GetUtil(IntPtr device, out Util util);
         [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetTemperature")]
         public static extern int GetTemp(IntPtr device, int sensor, out uint temp);
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPowerUsage")]
+        public static extern int GetPower(IntPtr device, out uint milliwatts);
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetEnforcedPowerLimit")]
+        public static extern int GetPowerLimit(IntPtr device, out uint milliwatts);
     }
 
     public class SensorService : IDisposable
@@ -136,6 +145,10 @@ namespace RogControl.Services
                                 else c.Load = v;
                             }
                         }
+                        else if (s.SensorType == SensorType.Power)
+                        {
+                            if (name.IndexOf("Package", StringComparison.OrdinalIgnoreCase) >= 0 && v >= 0 && v < 1000) r.PackageW = v;
+                        }
                         else if (s.SensorType == SensorType.Clock)
                         {
                             if (!TryCore(name, out idx, out thr)) continue;
@@ -183,6 +196,14 @@ namespace RogControl.Services
                 if (Nvml.GetUtil(_nvmlDev, out u) != 0 || Nvml.GetTemp(_nvmlDev, 0, out t) != 0) { _nvmlInit = false; return false; }
                 r.Util = (int)u.Gpu;
                 r.Temp = t;
+                uint mw;
+                // Power is optional: some drivers do not report it while the GPU sleeps.
+                try
+                {
+                    if (Nvml.GetPower(_nvmlDev, out mw) == 0) r.PowerW = mw / 1000.0;
+                    if (Nvml.GetPowerLimit(_nvmlDev, out mw) == 0 && mw > 0) r.LimitW = mw / 1000.0;
+                }
+                catch (EntryPointNotFoundException) { }
                 r.Ok = true;
                 _gpuWarned = false;
                 return true;
@@ -200,7 +221,7 @@ namespace RogControl.Services
             var r = new GpuReading();
             if (TryNvml(r)) return r;
             string o;
-            int code = Proc.Run("nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu --format=csv,noheader,nounits", out o, 4000);
+            int code = Proc.Run("nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,power.draw,enforced.power.limit --format=csv,noheader,nounits", out o, 4000);
             if (code != 0 || string.IsNullOrWhiteSpace(o))
             {
                 if (!_gpuWarned) { _gpuWarned = true; Log.Warn("nvidia-smi gave no reading (exit code " + code + "): " + o); }
@@ -212,6 +233,9 @@ namespace RogControl.Services
                 var parts = first.Split(',');
                 r.Util = int.Parse(parts[0].Trim(), CultureInfo.InvariantCulture);
                 r.Temp = double.Parse(parts[1].Trim(), CultureInfo.InvariantCulture);
+                double w;
+                if (parts.Length > 2 && double.TryParse(parts[2].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out w)) r.PowerW = w;
+                if (parts.Length > 3 && double.TryParse(parts[3].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out w)) r.LimitW = w;
                 r.Ok = true;
                 _gpuWarned = false;
             }

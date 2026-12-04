@@ -26,6 +26,7 @@ namespace RogControl.Services
         public int GpuUtil;
         public bool GpuOk;
         public double GpuTemp = double.NaN, CpuTemp = double.NaN;
+        public double GpuPowerW = double.NaN, GpuLimitW = double.NaN;
         public CpuReading Cpu = new CpuReading();
         public bool? EnergySaverOn;
         public string Game;
@@ -59,6 +60,8 @@ namespace RogControl.Services
                 Log.Info("Settings upgraded to version 11: Silent no longer forces boost off, Turbo uses the Best performance power mode, boost is also written to the active power mode.");
             }
             Games.Configure(Settings);
+            // Read the crash-guard marker before anything can apply (and so overwrite) it.
+            if (TuningGuard.SuspectedCrash) Log.Info("Undervolt and power limits stay off until the crash guard is cleared in the General tab");
             Acpi.TryOpen();
             BoostGuard.SnapshotIfNeeded();
             SystemEvents.PowerModeChanged += OnPowerMode;
@@ -168,6 +171,7 @@ namespace RogControl.Services
             await Task.Run(() => ReadFans());
             EnergySaverOn = DiagnosticsService.EnergySaverOn();
             GpuOk = gpu.Ok; GpuUtil = gpu.Ok ? gpu.Util : 0; GpuTemp = gpu.Ok ? gpu.Temp : double.NaN;
+            GpuPowerW = gpu.Ok ? gpu.PowerW : double.NaN; GpuLimitW = gpu.Ok ? gpu.LimitW : double.NaN;
 
             if (!_uvStartDone)
             {
@@ -176,24 +180,24 @@ namespace RogControl.Services
                     _uvStartDone = true;
                     UvStartStatus = "";
                 }
+                else if (s.UvCrashGuard && TuningGuard.SuspectedCrash)
+                {
+                    UvStartStatus = "Undervolt NOT applied: the PC went down while it was active (" + TuningGuard.SuspectedAt.ToString("dd.MM. HH:mm") + "). Confirm in the General tab to resume.";
+                }
+                else if (TuningGuard.DelayPassed(s.UvStartDelayMinutes))
+                {
+                    _uvStartDone = true;
+                    _uvWaitLogged = false;
+                    string r = await Task.Run(() => Undervolt.Apply(s, dry));
+                    UvStartStatus = "Undervolt applied " + DateTime.Now.ToString("HH:mm") + " (start delay " + s.UvStartDelayMinutes + " min): " + r;
+                }
                 else
                 {
-                    double upMinutes = Environment.TickCount64 / 60000.0;
-                    if (upMinutes >= s.UvStartDelayMinutes)
+                    UvStartStatus = "Undervolt waits " + (s.UvStartDelayMinutes - TuningGuard.MinutesSinceStart).ToString("0.0") + " more minutes (start delay " + s.UvStartDelayMinutes + " min).";
+                    if (!_uvWaitLogged)
                     {
-                        _uvStartDone = true;
-                        _uvWaitLogged = false;
-                        UvStartStatus = "Undervolt was applied " + DateTime.Now.ToString("HH:mm") + " (start delay " + s.UvStartDelayMinutes + " min).";
-                        await Task.Run(() => Undervolt.Apply(s, dry, s.UvOffset));
-                    }
-                    else
-                    {
-                        UvStartStatus = "Undervolt waits " + (s.UvStartDelayMinutes - upMinutes).ToString("0.0") + " more minutes (start delay " + s.UvStartDelayMinutes + " min).";
-                        if (!_uvWaitLogged)
-                        {
-                            _uvWaitLogged = true;
-                            Log.Info("Undervolt on start is waiting for the start delay of " + s.UvStartDelayMinutes + " minutes after Windows started");
-                        }
+                        _uvWaitLogged = true;
+                        Log.Info("Undervolt on start is waiting for the start delay of " + s.UvStartDelayMinutes + " minutes");
                     }
                 }
             }
@@ -252,6 +256,8 @@ namespace RogControl.Services
 
         public void Shutdown()
         {
+            // First, so a slow restore below cannot leave the crash-guard marker behind at a normal Windows shut down.
+            TuningGuard.Disarm();
             try { SystemEvents.PowerModeChanged -= OnPowerMode; } catch { }
             try { Fans.Restore(Acpi, Settings.DryRun); } catch { }
             try { Power.RestoreEnergySaver(Settings, Settings.DryRun); } catch { }
@@ -260,6 +266,7 @@ namespace RogControl.Services
             try { if (Settings.DisplayEnabled) Display.RestoreMax(Settings.DryRun); } catch { }
             try { BoostGuard.RestoreOnExit(Settings.DryRun, Power.Current != PState.Unknown); } catch { }
             Sensors.Dispose();
+            RyzenSmu.Close();
             Acpi.Dispose();
         }
     }

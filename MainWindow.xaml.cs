@@ -139,6 +139,7 @@ namespace RogControl
                 var cur = Engine.Settings;
                 if (!cur.KeyboardLightingEnabled) return;
                 if (cur.DryRun) { Log.Info("[DRYRUN] Would re-apply keyboard lighting " + why); return; }
+                KeyboardLightingService.Forget();
                 string r = _kb.Apply(cur);
                 txKbStatus.Text = r;
                 Log.Info("Keyboard lighting re-applied " + why + ": " + r);

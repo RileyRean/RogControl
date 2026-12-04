@@ -10,7 +10,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Adds the local dimming card and the variable refresh rate card to the Display tab.
+    // Adds the local dimming / overdrive card, the variable refresh rate card and the GPU mode (G-Sync) card to the Display tab.
     public static class DisplayExtras
     {
         public static void Install(MainWindow w)
@@ -21,50 +21,51 @@ namespace RogControl
                 if (panel == null) { Log.Warn("Display tab layout not recognised: local dimming and VRR cards not added"); return; }
                 panel.Children.Add(new BacklightCard(w));
                 panel.Children.Add(new VrrCard(w));
+                panel.Children.Add(new GpuModeCard(w));
             }
             catch (Exception ex) { Log.Error("Installing the display cards failed: " + ex); }
         }
     }
 
-    // Checks whether this laptop has an ASUS Mini-LED (local dimming) control and offers to switch it.
-    // G-Helper uses the same endpoint 0x0005001E; a laptop without Mini-LED does not answer it.
-    // While Windows HDR is on, the panel ignores the switch (reported by G-Helper users).
+    // Checks whether this laptop has an ASUS Mini-LED (local dimming) control and offers to switch it, plus panel overdrive.
+    // Endpoints as in G-Helper (Display/ScreenControl.cs): Mini-LED 0x0005001E (two states) or 0x0005002E (three states, newer models),
+    // overdrive 0x00050019 when 0x00050020 reports support. A laptop without Mini-LED answers neither Mini-LED endpoint.
+    // While Windows HDR is on, the panel ignores the dimming switch (reported by G-Helper users).
     public class BacklightCard : Border
     {
-        const uint Miniled = 0x0005001E;
+        const uint Miniled1 = 0x0005001E;
+        const uint Miniled2 = 0x0005002E;
+        const uint Overdrive = 0x00050019;
+        const uint OverdriveSupport = 0x00050020;
         static readonly Brush Grey = UiExtras.Br("#A8A8A8");
 
         readonly MainWindow _w;
         readonly TextBlock _state = new TextBlock { FontSize = 15, TextWrapping = TextWrapping.Wrap };
         readonly TextBlock _panel = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
         readonly TextBlock _note = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-        readonly StackPanel _buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        readonly WrapPanel _buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        readonly TextBlock _odState = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
+        readonly WrapPanel _odButtons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+        uint _endpoint;
 
         public BacklightCard(MainWindow w)
         {
             _w = w;
             UiExtras.CardStyle(this, new Thickness(0, 14, 0, 6));
             var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = "Backlight and local dimming", FontSize = 15, FontWeight = FontWeights.SemiBold });
+            stack.Children.Add(new TextBlock { Text = "Backlight, local dimming and overdrive", FontSize = 15, FontWeight = FontWeights.SemiBold });
             stack.Children.Add(_state);
             stack.Children.Add(_panel);
-
-            var on = new Button { Content = "Local dimming on (multi-zone)" };
-            var off = new Button { Content = "Local dimming off (single zone)" };
-            var check = new Button { Content = "Check again" };
-            on.Click += (s, a) => Set(1);
-            off.Click += (s, a) => Set(0);
-            check.Click += (s, a) => { Probe(); _note.Text = ""; };
-            _buttons.Children.Add(on);
-            _buttons.Children.Add(off);
-            _buttons.Children.Add(check);
             stack.Children.Add(_buttons);
-
-            _note.Text = "";
+            stack.Children.Add(_odState);
+            stack.Children.Add(_odButtons);
+            var check = new Button { Content = "Check again", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
+            check.Click += (s, a) => { Probe(); _note.Text = ""; };
+            stack.Children.Add(check);
             stack.Children.Add(_note);
             stack.Children.Add(new TextBlock
             {
-                Text = "This reads the same ASUS firmware control as G-Helper. A laptop without a Mini-LED panel does not answer it. While Windows HDR is on, the panel decides the dimming itself and ignores this switch. The extra 'strong' mode of some models is not supported here.",
+                Text = "This reads the same ASUS firmware controls as G-Helper. A laptop without a Mini-LED panel does not answer them, so 'no local dimming' here means the panel has no dimming zones. While Windows HDR is on, the panel decides the dimming itself and ignores this switch. Overdrive makes pixels switch faster (less blur, sometimes a little overshoot).",
                 Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0)
             });
             Child = stack;
@@ -77,37 +78,85 @@ namespace RogControl
             });
         }
 
+        Button Btn(string text, Action click)
+        {
+            var b = new Button { Content = text };
+            b.Click += (s, a) => click();
+            return b;
+        }
+
         void Probe()
         {
+            _buttons.Children.Clear();
+            _odButtons.Children.Clear();
+            _odState.Text = "";
             var acpi = _w.Engine.Acpi;
             if (!acpi.TryOpen())
             {
                 _state.Text = "The ASUS firmware could not be opened, so local dimming cannot be checked.";
-                _buttons.Visibility = Visibility.Collapsed;
                 return;
             }
-            int v = acpi.DeviceGet(Miniled);
-            if (v == int.MinValue || v < 0)
+            int m1 = acpi.DeviceGet(Miniled1);
+            int m2 = acpi.DeviceGet(Miniled2);
+            if (m1 >= 0 && m1 != int.MinValue)
             {
-                _state.Text = "No local dimming control found on this laptop (the firmware answered " + (v == int.MinValue ? "nothing" : v.ToString()) + "). The panel probably has no dimming zones.";
-                _buttons.Visibility = Visibility.Collapsed;
-                return;
+                _endpoint = Miniled1;
+                _state.Text = "Local dimming (Mini-LED) found: " + (m1 == 1 ? "ON (multi-zone)" : m1 == 0 ? "OFF (one zone)" : "the firmware reports " + m1);
+                _buttons.Children.Add(Btn("Multi-zone (local dimming on)", () => Set(1, "multi-zone")));
+                _buttons.Children.Add(Btn("One zone (local dimming off)", () => Set(0, "one zone")));
             }
-            _state.Text = "Local dimming: " + (v == 1 ? "ON (multi-zone)" : v == 0 ? "OFF (single zone)" : "the firmware reports the value " + v);
-            _buttons.Visibility = Visibility.Visible;
+            else if (m2 >= 0 && m2 != int.MinValue)
+            {
+                _endpoint = Miniled2;
+                _state.Text = "Local dimming (Mini-LED) found: " + (m2 == 0 ? "ON (multi-zone)" : m2 == 1 ? "ON (multi-zone strong)" : m2 == 2 ? "OFF (one zone)" : "the firmware reports " + m2);
+                _buttons.Children.Add(Btn("Multi-zone", () => Set(0, "multi-zone")));
+                _buttons.Children.Add(Btn("Multi-zone strong", () => Set(1, "multi-zone strong")));
+                _buttons.Children.Add(Btn("One zone (local dimming off)", () => Set(2, "one zone")));
+            }
+            else
+            {
+                _endpoint = 0;
+                _state.Text = "No local dimming on this laptop: the firmware answered neither Mini-LED control (" + Raw(m1) + ", " + Raw(m2) + "). The panel has no dimming zones.";
+            }
+
+            if (acpi.DeviceGet(OverdriveSupport) == 1)
+            {
+                int od = acpi.DeviceGet(Overdrive);
+                _odState.Text = "Panel overdrive: " + (od == 1 ? "ON" : od == 0 ? "OFF" : "the firmware reports " + Raw(od));
+                _odButtons.Children.Add(Btn("Overdrive on", () => SetOverdrive(1)));
+                _odButtons.Children.Add(Btn("Overdrive off", () => SetOverdrive(0)));
+            }
+            else _odState.Text = "Panel overdrive: not offered by this laptop's firmware.";
         }
 
-        void Set(int value)
+        static string Raw(int v) { return v == int.MinValue ? "no answer" : v.ToString(); }
+
+        void Set(int value, string what)
         {
-            string what = value == 1 ? "on (multi-zone)" : "off (single zone)";
+            if (_endpoint == 0) return;
             if (_w.Engine.Settings.DryRun)
             {
-                Log.Info("[DRYRUN] Would switch local dimming " + what);
-                _note.Text = "Dry run is ON: nothing was sent. Would switch local dimming " + what + ".";
+                Log.Info("[DRYRUN] Would switch local dimming to " + what);
+                _note.Text = "Dry run is ON: nothing was sent. Would switch local dimming to " + what + ".";
                 return;
             }
-            int r = _w.Engine.Acpi.DeviceSet(Miniled, value);
+            int r = _w.Engine.Acpi.DeviceSet(_endpoint, value);
             Log.Info("Local dimming " + what + ": firmware answered " + r);
+            Probe();
+            _note.Text = r == 1 ? "Sent." : "The firmware answered " + r + " (1 means accepted).";
+        }
+
+        void SetOverdrive(int value)
+        {
+            string what = value == 1 ? "on" : "off";
+            if (_w.Engine.Settings.DryRun)
+            {
+                Log.Info("[DRYRUN] Would switch panel overdrive " + what);
+                _note.Text = "Dry run is ON: nothing was sent. Would switch overdrive " + what + ".";
+                return;
+            }
+            int r = _w.Engine.Acpi.DeviceSet(Overdrive, value);
+            Log.Info("Panel overdrive " + what + ": firmware answered " + r);
             Probe();
             _note.Text = r == 1 ? "Sent." : "The firmware answered " + r + " (1 means accepted).";
         }
@@ -132,16 +181,114 @@ namespace RogControl
                 {
                     foreach (ManagementObject m in s.Get())
                     {
-                        string name = Decode(m["UserFriendlyName"] as ushort[]);
-                        string maker = Decode(m["ManufacturerName"] as ushort[]);
-                        string code = Decode(m["ProductCodeID"] as ushort[]);
-                        string r = (maker + " " + name + " " + code).Trim();
-                        if (r.Length > 0) return r;
+                        using (m)
+                        {
+                            string name = Decode(m["UserFriendlyName"] as ushort[]);
+                            string maker = Decode(m["ManufacturerName"] as ushort[]);
+                            string code = Decode(m["ProductCodeID"] as ushort[]);
+                            string r = (maker + " " + name + " " + code).Trim();
+                            if (r.Length > 0) return r;
+                        }
                     }
                 }
             }
             catch (Exception ex) { Log.Debug("Monitor name query failed: " + ex.Message); }
             return "";
+        }
+    }
+
+    // GPU mode (MUX switch) as G-Helper does it (Gpu/GPUModeControl.cs): 0x00090016 = 0 is Ultimate (the NVIDIA GPU drives the
+    // laptop screen, needed for G-Sync on it), 1 is Standard (Optimus: the AMD graphics drive the screen). 0x00090020 = 1 is Eco (NVIDIA off).
+    // A MUX change needs a Windows restart.
+    public class GpuModeCard : Border
+    {
+        static readonly Brush Grey = UiExtras.Br("#A8A8A8");
+        readonly MainWindow _w;
+        readonly TextBlock _state = new TextBlock { FontSize = 15, TextWrapping = TextWrapping.Wrap };
+        readonly WrapPanel _buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+        readonly TextBlock _note = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+
+        public GpuModeCard(MainWindow w)
+        {
+            _w = w;
+            UiExtras.CardStyle(this, new Thickness(0, 14, 0, 6));
+            var stack = new StackPanel();
+            stack.Children.Add(new TextBlock { Text = "GPU mode and G-Sync (MUX switch)", FontSize = 15, FontWeight = FontWeights.SemiBold });
+            stack.Children.Add(_state);
+            stack.Children.Add(_buttons);
+            stack.Children.Add(_note);
+            stack.Children.Add(new TextBlock
+            {
+                Text = "G-Sync on the laptop screen needs Ultimate mode, because only then is the panel connected to the NVIDIA GPU; turn it on afterwards in the NVIDIA Control Panel (Display > Set up G-SYNC). In Standard mode the AMD graphics drive the screen; Adaptive-Sync / FreeSync is then set in AMD Software. Ultimate uses more power on battery, and Eco mode (NVIDIA off, Power tab) is not possible in Ultimate. External monitors on ports wired to the NVIDIA GPU keep G-Sync in both modes.",
+                Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0)
+            });
+            Child = stack;
+            Probe();
+            IsVisibleChanged += (s, a) => { if (IsVisible) Probe(); };
+        }
+
+        void Probe()
+        {
+            _buttons.Children.Clear();
+            var acpi = _w.Engine.Acpi;
+            if (!acpi.TryOpen()) { _state.Text = "The ASUS firmware could not be opened."; return; }
+            int mux = acpi.DeviceGet(AsusAcpi.DEV_GPU_MUX);
+            int eco = acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO);
+            if (mux < 0 || mux == int.MinValue)
+            {
+                _state.Text = "No MUX switch reported by this laptop's firmware, so the GPU mode cannot be changed here." + (eco == 1 ? " The NVIDIA GPU is off (Eco)." : "");
+                return;
+            }
+            if (mux == 0)
+            {
+                _state.Text = "Ultimate: the NVIDIA GPU drives the laptop screen. G-Sync on the laptop screen is possible.";
+                var b = new Button { Content = "Switch to Standard (Optimus) - restart needed" };
+                b.Click += (s, a) => Switch(1);
+                _buttons.Children.Add(b);
+            }
+            else
+            {
+                _state.Text = (eco == 1 ? "Eco: the NVIDIA GPU is off" : "Standard (Optimus)") + ": the AMD graphics drive the laptop screen. G-Sync on the laptop screen is not available in this mode.";
+                var b = new Button { Content = "Switch to Ultimate (G-Sync) - restart needed" };
+                b.Click += (s, a) => Switch(0);
+                _buttons.Children.Add(b);
+            }
+        }
+
+        void Switch(int mux)
+        {
+            string what = mux == 0 ? "Ultimate (NVIDIA GPU drives the screen)" : "Standard (Optimus)";
+            var e = _w.Engine;
+            if (e.Settings.DryRun)
+            {
+                Log.Info("[DRYRUN] Would switch the GPU mode to " + what);
+                _note.Text = "Dry run is ON: nothing was sent. Would switch to " + what + ".";
+                return;
+            }
+            var ok = MessageBox.Show("Switch the GPU mode to " + what + "?\n\nThe change takes effect after a Windows restart. Save your work first.", "GPU mode", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (ok != MessageBoxResult.Yes) return;
+            var acpi = e.Acpi;
+            if (mux == 0 && acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1)
+            {
+                int er = acpi.DeviceSet(AsusAcpi.DEV_GPU_ECO, 0);
+                System.Threading.Thread.Sleep(500);
+                if (acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1)
+                {
+                    _note.Text = "The NVIDIA GPU could not be switched on (answer " + er + "), so Ultimate was not set. Close apps that use the GPU mode and try again.";
+                    return;
+                }
+                e.Power.DgpuOff = false;
+            }
+            int r = acpi.DeviceSet(AsusAcpi.DEV_GPU_MUX, mux);
+            Log.Info("GPU mode (MUX) set to " + what + ": firmware answered " + r);
+            if (r != 1) { _note.Text = "The firmware answered " + r + " (1 means accepted). Nothing else was changed."; return; }
+            _note.Text = "Accepted. Restart Windows to finish the switch.";
+            var restart = MessageBox.Show("The GPU mode changes at the next restart.\n\nRestart Windows now?", "GPU mode", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            if (restart == MessageBoxResult.Yes)
+            {
+                try { Process.Start(new ProcessStartInfo("shutdown", "/r /t 5") { UseShellExecute = false, CreateNoWindow = true }); }
+                catch (Exception ex) { _note.Text = "Restart failed: " + ex.Message + ". Restart Windows yourself."; }
+            }
         }
     }
 
@@ -183,7 +330,7 @@ namespace RogControl
 
             stack.Children.Add(new TextBlock
             {
-                Text = "RogControl manages only the Windows switch. G-Sync (NVIDIA) and FreeSync / Adaptive-Sync (AMD) are turned on in the NVIDIA Control Panel or AMD Software; RogControl cannot read or change them yet because that needs vendor interfaces that are not verified here. On most gaming laptops G-Sync also needs the GPU mode in which the NVIDIA GPU drives the screen directly. Games already running may need a restart after a change.",
+                Text = "This switch lets windowed and borderless games use variable refresh. The driver setting itself is G-Sync in the NVIDIA Control Panel or FreeSync / Adaptive-Sync in AMD Software; RogControl cannot change those because that needs vendor interfaces that are not verified here. On the laptop screen G-Sync needs Ultimate GPU mode (card below). Games already running may need a restart after a change.",
                 Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0)
             });
             Child = stack;

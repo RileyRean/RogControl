@@ -124,6 +124,11 @@ namespace RogControl.Services
                 return;
             }
             if (acpi == null || !acpi.TryOpen()) return;
+            if (want && acpi.DeviceGet(AsusAcpi.DEV_GPU_MUX) == 0)
+            {
+                if (!recheck) Log.Info("Eco mode skipped: the GPU is in Ultimate mode (MUX), where the NVIDIA GPU drives the screen and cannot be switched off");
+                return;
+            }
             bool curOn = acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1;
             if (curOn == want) { DgpuOff = want; return; }
             int r = acpi.DeviceSet(AsusAcpi.DEV_GPU_ECO, want ? 1 : 0);

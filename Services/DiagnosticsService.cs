@@ -90,6 +90,13 @@ namespace RogControl.Services
             sb.AppendLine("Windows reports energy saver: " + (esOn == null ? "unknown" : esOn.Value ? "on" : "off"));
 
             var clocks = e.Cpu.Cores.Where(x => !double.IsNaN(x.Mhz)).Select(x => x.Mhz).ToList();
+            var topo = CpuTopology.Cores;
+            sb.AppendLine("CPU topology: " + topo.Count + " cores, " + topo.Sum(x => x.Threads.Count) + " threads, " + CpuTopology.Ccds.Count + " L3 group(s)" + (CpuTopology.FromWindows ? "" : " (estimated)"));
+            sb.AppendLine("CPU package power: " + (double.IsNaN(e.Cpu.PackageW) ? "n/a" : e.Cpu.PackageW.ToString("0") + " W") + ", GPU power: " + (double.IsNaN(e.GpuPowerW) ? "n/a" : e.GpuPowerW.ToString("0") + " W") + (double.IsNaN(e.GpuLimitW) ? "" : " (limit " + e.GpuLimitW.ToString("0") + " W)"));
+            var smu = RyzenSmu.Shared;
+            sb.AppendLine("AMD SMU: " + (smu.Ready ? smu.Describe() : smu.Error));
+            sb.AppendLine("Curve Optimizer: " + (s.UvAck ? (s.UvPerCore ? "per core " + string.Join(" ", UndervoltService.Planned(s)) : "all cores " + s.UvOffset) + ", apply at start " + s.UvApplyOnStart : "not set up") + "; last result: " + e.Undervolt.Status);
+            sb.AppendLine("Safety: start delay " + s.UvStartDelayMinutes + " min (counted " + TuningGuard.MinutesSinceStart.ToString("0") + " min so far), crash guard " + (s.UvCrashGuard ? "on" : "off") + (TuningGuard.SuspectedCrash ? ", CRASH SUSPECTED at " + TuningGuard.SuspectedAt.ToString("yyyy-MM-dd HH:mm") : ""));
             sb.AppendLine("CPU load: " + (double.IsNaN(e.Cpu.TotalLoad) ? "n/a" : e.Cpu.TotalLoad.ToString("0") + "%") + ", average core clock: " + (clocks.Count == 0 ? "n/a" : (clocks.Average() / 1000.0).ToString("0.00") + " GHz") + ", hottest sensor: " + (double.IsNaN(e.Cpu.MaxTemp) ? "n/a" : e.Cpu.MaxTemp.ToString("0") + " C"));
             sb.AppendLine();
 
@@ -147,6 +154,8 @@ namespace RogControl.Services
                 findings.Add("The charger counts as low-wattage, so saver is forced. If that is wrong, check the Charger value on the Dashboard or turn off the USB-C rule.");
             if (e.Power.DgpuOff)
                 findings.Add("The NVIDIA GPU is switched off (Eco mode).");
+            if (TuningGuard.SuspectedCrash)
+                findings.Add("The PC went down while undervolt or power limits were active. If it happens again, make the Curve Optimizer values less negative.");
             if (findings.Count == 0)
                 findings.Add("No obvious conflicts found. If slowdowns continue, note the time and check the Log for what RogControl did then.");
             sb.AppendLine("Findings:");

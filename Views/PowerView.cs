@@ -28,26 +28,9 @@ namespace RogControl
                     if (ti == null) continue;
                     string h = ti.Header as string;
                     if (h == "Power and games") { ti.Header = "Power"; ti.Content = new PowerView(w); }
-                    else if (h == "Advanced") RemoveUvMaxRow(ti);
                 }
             }
             catch (Exception ex) { Log.Error("Installing the power view failed: " + ex); }
-        }
-
-        // The undervolt upper limit is fixed at 0, so its input row is removed.
-        static void RemoveUvMaxRow(TabItem ti)
-        {
-            var av = ti.Content as UserControl;
-            var sv = av != null ? av.Content as ScrollViewer : null;
-            var panel = sv != null ? sv.Content as StackPanel : null;
-            if (panel == null) return;
-            for (int i = panel.Children.Count - 1; i >= 0; i--)
-            {
-                var row = panel.Children[i] as StackPanel;
-                if (row == null || row.Children.Count == 0) continue;
-                var tb = row.Children[0] as TextBlock;
-                if (tb != null && tb.Text.StartsWith("Highest allowed offset", StringComparison.Ordinal)) panel.Children.RemoveAt(i);
-            }
         }
     }
 

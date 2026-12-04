@@ -143,7 +143,8 @@ namespace RogControl.Services
                 r.UsbC = r.ChargerMode == 2;
 
                 bool useFallback = s.LowChargerFallback && !(gaming && s.FallbackNotInGame);
-                if (!s.LowChargerFallback) _latched = false;
+                // A paused fallback (off, or a game is running) also drops the latch, so it is not 'weak' the moment the game ends.
+                if (!useFallback) _latched = false;
                 if (useFallback && discharging)
                 {
                     if (!_dischargingSince.HasValue) _dischargingSince = DateTime.Now;

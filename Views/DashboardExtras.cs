@@ -34,35 +34,28 @@ namespace RogControl
                         return c == null || double.IsNaN(c.TotalLoad) ? "n/a" : c.TotalLoad.ToString("0", CultureInfo.InvariantCulture) + "%";
                     }));
                 }
-
-                var old = panel.Children.OfType<CpuCard>().FirstOrDefault();
-                if (old != null)
-                {
-                    int at = panel.Children.IndexOf(old);
-                    panel.Children.RemoveAt(at);
-                    panel.Children.Insert(at, new CoresView(w.Engine));
-                    var head = at > 0 ? panel.Children[at - 1] as TextBlock : null;
-                    if (head != null) head.Text = "CPU cores and threads";
-                }
             }
             catch (Exception ex) { Log.Error("Installing the dashboard extras failed: " + ex); }
         }
     }
 
-    // A small card with a label and one big value that refreshes every two seconds while it is visible.
+    // A small card with a label, one big value and an optional small line under it; refreshes every two seconds while it is visible.
     public class LiveCard : Border
     {
-        readonly Func<string> _text;
+        readonly Func<string> _text, _subText;
         readonly TextBlock _value = new TextBlock { FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = UiExtras.Br("#F0F0F0") };
+        readonly TextBlock _sub = new TextBlock { FontSize = 11, Foreground = UiExtras.Br("#A8A8A8"), TextWrapping = TextWrapping.Wrap };
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
 
-        public LiveCard(string label, Func<string> text)
+        public LiveCard(string label, Func<string> text, Func<string> sub = null)
         {
             _text = text;
+            _subText = sub;
             UiExtras.CardStyle(this, new Thickness(0, 0, 8, 8));
             var stack = new StackPanel();
             stack.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = UiExtras.Br("#A8A8A8") });
             stack.Children.Add(_value);
+            if (sub != null) stack.Children.Add(_sub);
             Child = stack;
             _timer.Tick += (s, a) => Refresh(false);
             _timer.Start();
@@ -72,7 +65,11 @@ namespace RogControl
         void Refresh(bool force)
         {
             if (!force && !IsVisible) return;
-            try { _value.Text = _text(); }
+            try
+            {
+                _value.Text = _text();
+                if (_subText != null) _sub.Text = _subText();
+            }
             catch (Exception ex) { Log.Debug("Live card update failed: " + ex.Message); }
         }
     }
@@ -179,8 +176,25 @@ namespace RogControl
             };
         }
 
+        // Windows logical processors of the n-th core in the sensor list. Taken from the Windows topology when it matches the sensors,
+        // otherwise numbered the usual way (core 0 = CPU 0 + 1, core 1 = CPU 2 + 3, ...).
+        static List<int> ThreadsOf(int i, int count, int perCore)
+        {
+            var topo = CpuTopology.Cores;
+            if (CpuTopology.FromWindows && topo.Count == count && i < topo.Count) return topo[i].Threads;
+            return Enumerable.Range(i * perCore, perCore).ToList();
+        }
+
+        static string CcdOf(int i, int count)
+        {
+            var topo = CpuTopology.Cores;
+            if (CpuTopology.Ccds.Count < 2 || topo.Count != count || i >= topo.Count) return "";
+            int big = CpuTopology.BigCacheCcd;
+            return "CCD " + (topo[i].Ccd + 1) + (topo[i].Ccd == big ? " (V-Cache)" : "") + " \u00B7 ";
+        }
+
         // Tile of one physical core.
-        CoreTile MakeCoreTile(CoreReading core, int firstCpu, int perCore, out Border box)
+        CoreTile MakeCoreTile(CoreReading core, List<int> threads, string ccd, out Border box)
         {
             var t = new CoreTile { Bar = new Bar() };
             var stack = new StackPanel();
@@ -205,8 +219,8 @@ namespace RogControl
             row.Children.Add(t.Bar.Pct);
             stack.Children.Add(row);
 
-            string cpus = string.Join(" + ", Enumerable.Range(firstCpu, perCore).Select(n => "CPU " + n));
-            stack.Children.Add(new TextBlock { Text = cpus, Foreground = Grey, FontSize = 11, Margin = new Thickness(0, 4, 0, 0) });
+            string cpus = ccd + string.Join(" + ", threads.Select(n => "CPU " + n));
+            stack.Children.Add(new TextBlock { Text = cpus, Foreground = Grey, FontSize = 11, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
             t.Temp = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 2, 0, 0) };
             stack.Children.Add(t.Temp);
             box = Box(stack, 8);
@@ -241,27 +255,36 @@ namespace RogControl
             _coreTiles.Clear();
             _threadBars.Clear();
             int perCore = Math.Max(1, tc);
-            _coreGrid.Columns = c.Cores.Count <= 4 ? Math.Max(1, c.Cores.Count) : 4;
-            for (int i = 0; i < c.Cores.Count; i++)
+            int n = c.Cores.Count;
+            _coreGrid.Columns = n <= 4 ? Math.Max(1, n) : 4;
+            for (int i = 0; i < n; i++)
             {
                 Border box;
-                var t = MakeCoreTile(c.Cores[i], i * perCore, tc > 0 ? perCore : 1, out box);
+                var threads = ThreadsOf(i, n, tc > 0 ? perCore : 1);
+                var t = MakeCoreTile(c.Cores[i], threads, CcdOf(i, n), out box);
                 _coreGrid.Children.Add(box);
                 _coreTiles.Add(t);
             }
             if (tc > 0)
             {
-                int total = c.Cores.Count * perCore;
+                int total = n * perCore;
                 _threadGrid.Columns = total <= 8 ? Math.Max(1, total) : 8;
-                for (int i = 0; i < c.Cores.Count; i++)
+                // Ordered by Windows CPU number, so the grid reads CPU 0, 1, 2, ... like Task Manager.
+                var tiles = new List<KeyValuePair<int, Border>>();
+                var bars = new Bar[total];
+                for (int i = 0; i < n; i++)
                 {
+                    var threads = ThreadsOf(i, n, perCore);
                     for (int k = 0; k < perCore; k++)
                     {
                         Bar bar;
-                        _threadGrid.Children.Add(MakeThreadTile(i * perCore + k, c.Cores[i].Index, k + 1, out bar));
-                        _threadBars.Add(bar);
+                        int cpu = k < threads.Count ? threads[k] : i * perCore + k;
+                        tiles.Add(new KeyValuePair<int, Border>(cpu, MakeThreadTile(cpu, c.Cores[i].Index, k + 1, out bar)));
+                        bars[i * perCore + k] = bar;
                     }
                 }
+                foreach (var t in tiles.OrderBy(x => x.Key)) _threadGrid.Children.Add(t.Value);
+                _threadBars.AddRange(bars);
             }
         }
 
@@ -300,7 +323,7 @@ namespace RogControl
                 _threadHead.Visibility = threads ? Visibility.Visible : Visibility.Collapsed;
                 _threadHint.Visibility = threads ? Visibility.Visible : Visibility.Collapsed;
                 _coreHint.Text = tc > 1 ? "Each tile is one physical core with the average of its " + tc + " threads. The CPU numbers under the bar are its threads." : "Each tile is one core.";
-                _threadHint.Text = "Each tile is one thread (logical processor), numbered like Windows does. The small text says which core it belongs to.";
+                _threadHint.Text = "Each tile is one thread (logical processor), numbered like Windows and Task Manager do. The small text says which physical core it belongs to and whether it is the core's first or second thread (T1 / T2).";
 
                 for (int i = 0; i < c.Cores.Count && i < _coreTiles.Count; i++)
                 {

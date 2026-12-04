@@ -51,7 +51,14 @@ namespace RogControl.Services
             try { e.Fans.Restore(e.Acpi, false); lines.Add("Fans returned to firmware control: done"); }
             catch (Exception ex) { lines.Add("Fans: FAILED (" + ex.Message + ")"); }
 
-            lines.Add("Not touched: ASUS firmware performance mode, keyboard lighting, VRR flag, undervolt (apply offset 0 yourself if you used it).");
+            if (s.UvAck)
+            {
+                try { lines.Add("Curve Optimizer back to 0: " + e.Undervolt.Reset(s, false)); }
+                catch (Exception ex) { lines.Add("Curve Optimizer: FAILED (" + ex.Message + ")"); }
+            }
+            TuningGuard.Disarm();
+
+            lines.Add("Not touched: ASUS firmware performance mode, keyboard lighting, VRR flag, power limits already sent (they reset at the next restart).");
             string text = string.Join(Environment.NewLine, lines);
             Log.Info("Hand control back to Windows:" + Environment.NewLine + text);
             return text;

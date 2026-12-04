@@ -75,11 +75,7 @@ namespace RogControl
 
         public static void Save()
         {
-            try
-            {
-                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(FilePath));
-                File.WriteAllText(FilePath, JsonSerializer.Serialize(Values, new JsonSerializerOptions { WriteIndented = true }));
-            }
+            try { ConfigService.WriteAtomic(FilePath, JsonSerializer.Serialize(Values, new JsonSerializerOptions { WriteIndented = true })); }
             catch (Exception ex) { Log.Warn("Display colour settings could not be saved: " + ex.Message); }
         }
 

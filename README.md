@@ -2,14 +2,13 @@
 
 RogControl is a small Windows tray app for the **ASUS ROG Strix G16 (G614PW)**. It puts power profiles, battery charging, fans, refresh rate and keyboard lighting into one dark window, and hands control back to Windows whenever you ask. It is written in C# with WPF on .NET 8.
 
-> This is a personal project. Features that talk to firmware, the keyboard, fans, an undervolt tool or the network are verified only on the author's laptop, and recent changes have not all been compiled or tested yet. **Dry run is on by default**: nothing is written until you switch it off.
+> This is a personal project. Features that talk to firmware, the CPU's SMU, the keyboard, fans or the network are verified only on the author's laptop, and recent changes have not all been compiled or tested yet. **Dry run is on by default**: nothing is written until you switch it off.
 
 ## Requirements
 - Windows 10 or 11 and the .NET 8 Desktop Runtime (the SDK if you build it yourself). The app asks for administrator rights.
-- **PawnIO driver** from https://pawnio.eu. Without it there is no CPU temperature, so linked fans stay off.
+- **PawnIO driver** from https://pawnio.eu. Without it there is no CPU temperature (so linked fans stay off), no Curve Optimizer and no SMU power limits.
 - An NVIDIA driver for GPU load and temperature.
 - MyASUS / ASUS System Control Interface for charge limit and fan features. Armoury Crate can fight RogControl over power mode, fans and charge limit, so close it or turn off its charge control while you test.
-- Optional: a Curve Optimizer tool such as `ryzenadj.exe` for the undervolt option.
 
 ## Install and update
 1. Download `RogControl.zip` from the Releases page, unzip it to a folder you keep, and start `RogControl.exe`.
@@ -21,7 +20,7 @@ The token is stored as plain text in `settings.json`, so use a token that can on
 ## What it does
 
 ### Dashboard
-Sections for temperatures and load, fans, power/battery/screen, and CPU cores. Each physical core is a row; its logical cores (threads) have their own columns next to load, clock and temperature. A fan card shows the effective temperature and what the fan control is doing.
+Sections for temperatures and load, fans, power/battery/screen, and CPU cores. CPU package power and GPU power (with the GPU's power limit) are shown live. Each physical core has a tile with load, clock and temperature; the threads are shown separately, each labelled with the core (and CCD, with the V-Cache CCD marked) it belongs to. A fan card shows the effective temperature and what the fan control is doing.
 
 ### Power tab
 Four buttons: **Auto, Silent, Balanced, Turbo**. Auto switches by itself: battery or a weak charger means Silent, a detected game or sustained load means Turbo, otherwise your idle profile. A profile sets CPU boost, the Windows power mode and optionally the ASUS firmware mode (experimental, off by default). While a game runs, Silent uses the Turbo settings. RogControl remembers your original boost values and restores them when it exits.
@@ -32,15 +31,21 @@ Health, capacity and cycle count, plus a charge limit written the same way G-Hel
 ### Fans (experimental)
 CPU, GPU and optional mid fan follow max(CPU, GPU temperature) with curves you edit. Writing to firmware is off by default and gated behind a self-test. The **Fan response** card sets how many seconds the temperature is averaged (default 6, like G-Helper), how fast fans spin up and down, and the jump when temperature rises quickly. The safety temperature always forces 100%.
 
+### Power limits tab
+- **ASUS limits** (written through the ASUS ACPI interface, like G-Helper): CPU sustained, short-boost and fast-boost power in W, CPU temperature target, GPU Dynamic Boost and GPU TGP offset, GPU temperature target, and the CPU/GPU power sharing values.
+- **CPU SMU limits** (like Universal x86 Tuning Utility): STAPM, fast and slow power, Tctl temperature, TDC and EDC current. Only shown for the CPU families that have a known source.
+- Limits can be re-applied automatically; that waits for the start-up delay and stops after a suspected crash.
+
 ### Display and keyboard
-Refresh rate per situation (normal, gaming, battery, weak charger). The Advanced tab can keep the Windows variable-refresh-rate switch on. Keyboard lighting has a colour wheel, brightness, presets and recent colours.
+Refresh rate per situation (normal, gaming, battery, weak charger). Colour values can be typed in. **Local dimming** (Mini-LED) appears when the panel reports it, with panel overdrive. **Variable refresh rate** keeps the Windows switch on, and **G-Sync / GPU mode** switches the MUX between Ultimate (G-Sync on the built-in screen) and Standard; it needs a restart. Keyboard lighting has a colour wheel, typed values, brightness, presets, recent colours and saved favourites.
 
 ### Advanced
-Performance guard, verbose log, VRR, and a Curve Optimizer undervolt that runs a tool you pick. Only zero or negative offsets are accepted: digits get a minus sign automatically and positive values are blocked.
+Performance guard, GPU polling and verbose log, plus the **Curve Optimizer** undervolt (PBO), sent directly to the CPU's SMU through PawnIO; no external tool is needed. Use one value for all cores or a value per core (cores are labelled with their CCD and threads). Only zero or negative offsets down to -50 are accepted: digits get a minus sign automatically and positive values are blocked. The CPU forgets the values at every restart. **Set all cores to 0 now** undoes it immediately.
 
 ### General
-- **Restore Windows values and stop automation** gives control back to Windows. **Reset Windows power plans** runs `powercfg /restoredefaultschemes`, which deletes custom plans.
+- **Restore Windows values and stop automation** gives control back to Windows and turns off automatic power limits; a Curve Optimizer undervolt is set back to 0. **Reset Windows power plans** runs `powercfg /restoredefaultschemes`, which deletes custom plans.
 - Start with Windows, hide to tray, polling interval, re-check interval.
+- **Start-up safety**: how many minutes after the PC starts the undervolt and power limits are applied (default 5). If the PC went down while they were active, the **crash guard** stops applying them automatically until you clear the warning, so a bad value cannot cause a crash loop.
 
 ### Diagnostics
 The Diagnostics tab and tray menu produce a report: power plan, CPU limits, ASUS programs and services, and findings. There is also a live list of warnings and errors, and the log at `%APPDATA%\RogControl\log.txt`.
@@ -49,9 +54,11 @@ The Diagnostics tab and tray menu produce a report: power plan, CPU limits, ASUS
 1. Install PawnIO, keep DRY RUN on, and watch the Log tab for `[DRYRUN]` lines.
 2. Turn DRY RUN off, press **Check boost in Windows** on the Power tab, and read the values.
 3. Test the charge limit. Test fan writes last, with a stress test running and temperatures in view.
+4. Undervolt: start with -5 to -10 all cores, run a stress test and normal use for a day, then go lower in small steps. Only turn on **Apply at start** once a value has been stable.
 
 ## Troubleshooting
 - **No CPU temperature:** PawnIO is missing or the app is not running as administrator.
+- **Crash after an undervolt:** after the restart the crash guard shows a warning in the General tab and nothing is applied. Make the offsets less negative, then clear the warning.
 - **Firmware mode reads back a different number than requested:** Armoury Crate or another ASUS service is changing it. Close those programs and look at the log.
 - **Some powercfg values show n/a in Diagnostics:** turn on Verbose log, re-apply, and send the log lines that mention powercfg.
 - **Update failed, folder in use:** close RogControl completely, start it again from its folder, then press Install update. Versions after 14.0.0 no longer lock the update folder.
@@ -70,6 +77,7 @@ The tag becomes the app version, and the updater only installs a tag newer than 
 - Settings: `%APPDATA%\RogControl\settings.json`
 - Log: `%APPDATA%\RogControl\log.txt` (rotates at 5 MB)
 - Saved boost values: `boost-original.json` next to the settings
+- Crash guard marker: `tuning-active.txt` next to the settings (present only while tuning is active)
 - Previous version after an update: `<program folder>.previous`
 
 Build output (`bin/`, `obj/`) must not be committed.

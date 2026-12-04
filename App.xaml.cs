@@ -34,7 +34,8 @@ namespace RogControl
             LimitsExtras.Install(_win);
             Updater.Start();
             // Without this, hiding the window to the tray on close would block Windows logoff and shutdown.
-            SessionEnding += (s, a) => { if (_win != null) _win.Exiting = true; };
+            // The crash-guard marker is removed at once, because Windows may end the process before OnExit has finished.
+            SessionEnding += (s, a) => { TuningGuard.Disarm(); if (_win != null) _win.Exiting = true; };
             _tray = new TrayService(_win);
             if (!_win.Engine.Settings.StartMinimized) _win.Show();
         }
