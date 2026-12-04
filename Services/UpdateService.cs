@@ -357,7 +357,7 @@ namespace RogControl.Services
                 Process.Start(new ProcessStartInfo("cmd.exe", "/c \"\"" + cmd + "\"\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = work });
                 Log.Info("Installing " + info.Tag + ": RogControl exits now; the old version is kept in " + dst + ".previous");
                 Set("Installing " + info.Tag + " - RogControl restarts now.");
-                System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(_exit));
+                var _ = System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(_exit));
                 return Status;
             }
             catch (Exception ex)
