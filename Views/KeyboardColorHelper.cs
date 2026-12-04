@@ -355,7 +355,7 @@ namespace RogControl
         async void ApplyLive()
         {
             if (_w.chkKb.IsChecked != true) { _note.Text = "Tick 'Enable keyboard lighting controls' to send colours live."; return; }
-            if (_w.Engine.Settings.DryRun) { _note.Text = "DRY RUN is on - live sending is paused. Press Apply lighting to send the colour."; return; }
+            if (_w.Engine.Settings.DryRun) { _note.Text = "DRY RUN is on - nothing is sent to the keyboard. The colour is saved with Apply lighting and sent when dry run is turned off."; return; }
             if (_applying) { _again = true; return; }
             _applying = true;
             try

@@ -8,11 +8,11 @@ WPF / .NET 10 tray app (RogControl.App.exe) with a .NET Framework 4.8 starter (R
 ## Rules
 1. Never push placeholder text. Every push must contain the complete real file, and the user must have seen exactly that content first.
 2. Do not claim a build or test passed unless the user reported it or the Actions run is verified.
-3. Dry run stays ON by default. Anything that writes to firmware, registry, HID, powercfg, display, downloads or installs an update, or runs an external tool, only logs while dry run is on. Changing dry run re-applies state (Engine does this).
+3. Dry run stays ON by default. Anything that writes to firmware, registry, HID (keyboard lighting included, also the 'Apply lighting' button), powercfg, display, downloads or installs an update, or runs an external tool, only logs while dry run is on. Changing dry run re-applies state (Engine does this).
 4. Do not commit bin/ or obj/ (they are in .gitignore).
 5. Do not change firmware device IDs or packet formats without a source. G-Helper is the reference.
 6. Never cap or throttle the CPU while a game runs (NoCapInGame). Silent never writes a boost value unless the user chose one.
-7. Undervolt and SMU limits: only zero or negative Curve Optimizer offsets, never below -50 (AppSettings, UndervoltService and the UI all clamp). SMU writes go through Services/RyzenSmu.cs only; its mailbox addresses and command ids come from G-Helper (app/Pawn/RyzenSmu.cs) and Universal x86 Tuning Utility (RyzenAdj/SMU command tables). Do not add a command or CPU family without such a source. Every SMU write respects dry run, holds the Global\Access_PCI mutex and arms TuningGuard.
+7. Undervolt and SMU limits: only zero or negative Curve Optimizer offsets, never below -50, or -100 with the owner's opt-in UvExtendedRange (confirmation dialog; never taken from a profile). AppSettings clamps to -100, UndervoltService and the UI to AppSettings.UvFloor. SMU writes go through Services/RyzenSmu.cs only; its mailbox addresses and command ids come from G-Helper (app/Pawn/RyzenSmu.cs) and Universal x86 Tuning Utility (RyzenAdj/SMU command tables). Do not add a command or CPU family without such a source. Every SMU write respects dry run, holds the Global\Access_PCI mutex and arms TuningGuard.
 8. Docs are README.md (humans) and this file only. There is no CHANGELOG; release notes go on the GitHub release. Update both files whenever behaviour changes.
 9. Avoid editing MainWindow.xaml / .xaml.cs (large). Add views in Views/ and install them from App.xaml.cs.
 10. Re-read your own code for compile errors before showing it. Each write needs its own confirmation, and parallel commits to main collide (not a fast-forward), so write one at a time.

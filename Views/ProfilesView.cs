@@ -28,7 +28,7 @@ namespace RogControl
 
         static readonly HashSet<string> Kept = new HashSet<string>(StringComparer.Ordinal)
         {
-            "SettingsVersion", "DryRun", "UvAck", "ChargeBypassTest", "StartWithWindows",
+            "SettingsVersion", "DryRun", "UvAck", "UvExtendedRange", "ChargeBypassTest", "StartWithWindows",
             "UpdateMode", "UpdateEvery", "UpdateUnit", "UpdateAutoInstall", "UpdateRepo", "UpdateToken", "UpdateLastCheck",
             "LastCalibration", "ActiveProfile", "PrereqAutoUpdate"
         };
