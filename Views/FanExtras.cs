@@ -95,6 +95,7 @@ namespace RogControl
 
             stack.Children.Add(_status);
             Child = stack;
+            SettingsEvents.Replaced += Refresh;
             Refresh();
         }
 

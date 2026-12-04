@@ -17,6 +17,7 @@ namespace RogControl
             {
                 var panel = FindPanel(w.chkStartWin);
                 if (panel == null) { Log.Warn("General tab layout not recognised: reset and update cards not added"); return; }
+                panel.Children.Insert(0, new ProfileCard(w));
                 panel.Children.Add(new ResetCard(w));
                 panel.Children.Add(new UpdateCard(w));
             }
@@ -69,7 +70,7 @@ namespace RogControl
             row.Children.Add(factory);
             var stack = new StackPanel();
             stack.Children.Add(new TextBlock { Text = "Hand control back to Windows", FontSize = 15, FontWeight = FontWeights.SemiBold });
-            stack.Children.Add(GeneralExtras.Note("First button: switches RogControl's automation off (power manager, refresh rate, fan control, charge limit, Eco, VRR) and puts Windows values back: CPU boost (the values saved at start, otherwise Enabled), Energy saver (battery 20%, plugged in never), maximum processor state 100%, power mode Balanced, refresh rate maximum, charge limit 100%, NVIDIA GPU on, fans back to firmware. Your RogControl settings are switched off, not deleted; tick them again on the Power tab (restart RogControl so the tab shows the new state). The ASUS firmware performance mode, keyboard lighting and an applied undervolt are not touched. Second button: Windows' own reset of all power plans; custom power plans are lost."));
+            stack.Children.Add(GeneralExtras.Note("First button: switches RogControl's automation off (power manager, refresh rate, fan control, charge limit, Eco, VRR) and puts Windows values back: CPU boost (the values saved at start, otherwise Enabled), Energy saver (battery 20%, plugged in never), maximum processor state 100%, power mode Balanced, refresh rate maximum, charge limit 100%, NVIDIA GPU on, fans back to firmware. Your RogControl settings are switched off, not deleted; tick them again on the Power tab (restart RogControl so the tab shows the new state). Automatic power limits are switched off (values already sent stay until a restart) and a Curve Optimizer undervolt is set back to 0 if you used it. The ASUS firmware performance mode and keyboard lighting are not touched. Second button: Windows' own reset of all power plans; custom power plans are lost."));
             stack.Children.Add(row);
             stack.Children.Add(_status);
             Child = stack;
@@ -81,13 +82,15 @@ namespace RogControl
             var s = e.Settings;
             string warn = s.DryRun
                 ? "DRY RUN is on, so nothing will be changed. The steps are only listed in the log."
-                : "RogControl stops managing power, refresh rate, fans, charge limit, Eco and VRR, and puts the Windows values back.";
+                : "RogControl stops managing power, refresh rate, fans, charge limit, Eco, VRR, power limits and undervolt, and puts the Windows values back.";
             if (MessageBox.Show(warn + Environment.NewLine + Environment.NewLine + "Continue?", "Hand control back to Windows", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             if (!s.DryRun)
             {
                 s.PowerManagerEnabled = false; s.DisplayEnabled = false; s.FanLinkEnabled = false; s.FanWritesEnabled = false;
                 s.EcoInSaver = false; s.SaverCpuCap = false; s.VrrEnsure = false; s.UvApplyOnStart = false;
                 s.ChargeLimitEnabled = false; s.FirmwareModeEnabled = false;
+                PowerLimitStore.Data.Enabled = false;
+                PowerLimitStore.Save();
                 e.SettingsChanged();
                 _w.SyncOldPowerControls();
             }
@@ -169,6 +172,7 @@ namespace RogControl
             _page.Click += OpenPage;
             _save.Click += (s, a) => { Save(); _status.Text = "Update settings saved " + DateTime.Now.ToString("HH:mm:ss"); };
             if (_u != null) _u.Changed += () => Dispatcher.BeginInvoke(new Action(Refresh));
+            SettingsEvents.Replaced += Load;
             Load();
             Refresh();
         }

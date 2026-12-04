@@ -18,6 +18,10 @@ namespace RogControl.Services
             menu.Items.Add("Mode: Silent", null, (s, e) => UI(() => _win.SetMode(UserMode.ForceSaver)));
             menu.Items.Add("Mode: Balanced", null, (s, e) => UI(() => _win.SetMode(UserMode.ForceBalanced)));
             menu.Items.Add("Mode: Turbo", null, (s, e) => UI(() => _win.SetMode(UserMode.ForcePerformance)));
+            var profiles = new WinForms.ToolStripMenuItem("Profile");
+            profiles.DropDownItems.Add("(none)");
+            profiles.DropDownOpening += (s, e) => FillProfiles(profiles);
+            menu.Items.Add(profiles);
             menu.Items.Add("Re-apply settings", null, (s, e) => UI(() => _win.ReapplyNow()));
             menu.Items.Add("Reset CPU boost to Enabled", null, (s, e) => System.Threading.Tasks.Task.Run(() => BoostGuard.ResetToEnabled(_win.Engine.Settings.DryRun)));
             menu.Items.Add("Run diagnostics (report goes to the Log tab)", null, (s, e) => System.Threading.Tasks.Task.Run(() => Log.Info(DiagnosticsService.BuildReport(_win.Engine))));
@@ -27,6 +31,22 @@ namespace RogControl.Services
         }
 
         static void UI(Action a) { System.Windows.Application.Current.Dispatcher.Invoke(a); }
+
+        // Lists the saved profiles each time the menu opens; the active one is ticked.
+        void FillProfiles(WinForms.ToolStripMenuItem parent)
+        {
+            parent.DropDownItems.Clear();
+            var names = RogControl.ProfileStore.Names();
+            if (names.Count == 0) { parent.DropDownItems.Add(new WinForms.ToolStripMenuItem("No profiles saved (General tab)") { Enabled = false }); return; }
+            string active = _win.Engine.Settings.ActiveProfile ?? "";
+            foreach (var n in names)
+            {
+                string name = n;
+                var item = new WinForms.ToolStripMenuItem(name) { Checked = string.Equals(name, active, StringComparison.CurrentCultureIgnoreCase) };
+                item.Click += (s, e) => UI(() => Log.Info(RogControl.ProfileStore.Load(name, _win)));
+                parent.DropDownItems.Add(item);
+            }
+        }
 
         public void Dispose() { _icon.Visible = false; _icon.Dispose(); }
     }

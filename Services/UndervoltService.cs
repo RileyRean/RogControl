@@ -1,57 +1,100 @@
 using System;
-using System.Globalization;
-using System.IO;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
 using RogControl.Models;
 
 namespace RogControl.Services
 {
-    // Runs a Curve Optimizer / undervolt tool that YOU choose (for example ryzenadj.exe).
-    // RogControl has no built-in SMU writer and cannot confirm which flag or value format your tool version expects.
-    // Safety: only offsets of 0 or below are ever sent. Positive offsets (more voltage) are refused in several places.
+    // Curve Optimizer undervolt, sent straight to the AMD SMU (see RyzenSmu). No external tool is needed.
+    // Safety: only offsets of 0 or below are ever sent, never below UvMin (at most -50). The SMU forgets the values at a restart.
     public class UndervoltService
     {
         public const int MaxOffset = 0;
+        public const int Floor = -50;
         public string Status = "not applied";
         public DateTime AppliedAt = DateTime.MinValue;
 
-        // Some tools expect negative offsets as 0x100000 minus the amount. Treat this as unverified for your tool.
-        public static string Hex(int offset)
-        {
-            long v = offset >= 0 ? offset : 0x100000L + offset;
-            return "0x" + v.ToString("X");
-        }
-
         string Set(string m) { Status = m; return m; }
 
-        public string Apply(AppSettings s, bool dry, int offset)
+        static int Clamp(int v, AppSettings s) { return Math.Max(Math.Max(Floor, Math.Min(0, s.UvMin)), Math.Min(MaxOffset, v)); }
+
+        // The offset per physical core that the current settings ask for.
+        public static List<int> Planned(AppSettings s)
         {
-            if (!s.UvAck) return Set("Not applied: tick the risk box first.");
-            string exe = (s.UvExePath ?? "").Trim().Trim('"');
-            if (exe.Length == 0 || !File.Exists(exe)) return Set("Not applied: the tool path is empty or the file does not exist.");
-            string template = (s.UvArgs ?? "").Trim();
-            if (template.Length == 0) return Set("Not applied: enter the arguments for your tool.");
-            if (template.IndexOf("{offset}", StringComparison.Ordinal) < 0 && template.IndexOf("{hex}", StringComparison.Ordinal) < 0)
-                return Set("Not applied: the arguments must contain {offset} or {hex}. A fixed number would bypass the offset checks, so it is refused.");
-            int lo = Math.Min(s.UvMin, 0);
-            int v = Math.Max(lo, Math.Min(MaxOffset, offset));
-            if (v > MaxOffset) return Set("Refused: positive offsets are never sent.");
-            string note = v != offset ? " (clamped from " + offset + " to the allowed range " + lo + ".." + MaxOffset + ")" : "";
-            string args = template.Replace("{offset}", v.ToString(CultureInfo.InvariantCulture)).Replace("{hex}", Hex(v));
+            int n = CpuTopology.Cores.Count;
+            var list = new List<int>();
+            for (int i = 0; i < n; i++)
+            {
+                int v = s.UvPerCore ? (i < s.UvCoreOffsets.Count ? s.UvCoreOffsets[i] : s.UvOffset) : s.UvOffset;
+                list.Add(Clamp(v, s));
+            }
+            return list;
+        }
+
+        public string Apply(AppSettings s, bool dry) { return Send(s, dry, false); }
+
+        // Sets every core back to 0 (stock voltage curve).
+        public string Reset(AppSettings s, bool dry) { return Send(s, dry, true); }
+
+        string Send(AppSettings s, bool dry, bool zero)
+        {
+            if (!s.UvAck && !zero) return Set("Not applied: tick the risk box first.");
+            var cores = CpuTopology.Cores;
+            var plan = zero ? cores.Select(c => 0).ToList() : Planned(s);
+            bool perCore = s.UvPerCore && !zero;
+            string what = zero ? "all cores 0" : perCore ? "per core " + string.Join(" ", plan) : "all cores " + plan.FirstOrDefault();
+            if (plan.Any(v => v > MaxOffset)) return Set("Refused: positive offsets are never sent.");
             if (dry)
             {
-                Log.Info("[DRYRUN] Would run: " + exe + " " + args + note);
-                return Set("Dry run: would run " + exe + " " + args + note);
+                Log.Info("[DRYRUN] Would set Curve Optimizer: " + what);
+                return Set("Dry run: would set " + what + ". Nothing was sent.");
             }
-            string o;
-            int c = Proc.Run(exe, args, out o, 20000);
-            AppliedAt = DateTime.Now;
-            if (c == 0)
+            var smu = RyzenSmu.Shared;
+            if (!smu.CanCurve) return Set("Not applied: " + (smu.Error.Length > 0 ? smu.Error : "the SMU is not available."));
+
+            var sb = new StringBuilder();
+            bool ok = true;
+            if (!perCore)
             {
-                Log.Info("Undervolt tool finished (exit 0): " + exe + " " + args + note + (string.IsNullOrEmpty(o) ? "" : " - " + o));
-                return Set("Tool finished with exit code 0 at " + DateTime.Now.ToString("HH:mm:ss") + " for offset " + v + note + ". Exit code 0 does not prove the CPU accepted the value.");
+                var r = smu.SetCurveAll(plan.FirstOrDefault());
+                ok = r == SmuResult.Ok;
+                sb.Append("All cores " + plan.FirstOrDefault() + ": " + RyzenSmu.Text(r) + ".");
             }
-            Log.Warn("Undervolt tool failed (exit " + c + "): " + exe + " " + args + " - " + o);
-            return Set("Failed (exit code " + c + "): " + o);
+            else
+            {
+                var bad = new List<string>();
+                for (int i = 0; i < cores.Count; i++)
+                {
+                    var c = cores[i];
+                    var r = smu.SetCurveCore(smu.Family == SmuFamily.Raphael ? c.Ccd : 0, smu.Family == SmuFamily.Raphael ? c.CoreInCcd : c.Index, plan[i]);
+                    if (r != SmuResult.Ok) { ok = false; bad.Add("core " + (i + 1) + " " + RyzenSmu.Text(r)); }
+                }
+                sb.Append("Per core " + string.Join(" ", plan) + ": " + (bad.Count == 0 ? "all accepted." : string.Join("; ", bad) + "."));
+            }
+            AppliedAt = DateTime.Now;
+            if (ok && !zero && plan.Any(v => v != 0)) TuningGuard.Arm();
+            string msg = sb + " " + DateTime.Now.ToString("HH:mm:ss") + ". The SMU forgets the values at a restart.";
+            if (ok) Log.Info("Curve Optimizer set: " + sb);
+            else Log.Warn("Curve Optimizer not fully accepted: " + sb);
+            return Set(msg);
+        }
+
+        // Reads back the value of every core (only where the SMU offers it).
+        public string ReadBack()
+        {
+            var smu = RyzenSmu.Shared;
+            if (!smu.CanReadCurve) return smu.Ready ? "Reading back is only possible on Ryzen 7000/9000 desktop and HX processors." : smu.Error;
+            var parts = new List<string>();
+            foreach (var c in CpuTopology.Cores)
+            {
+                int v;
+                var r = smu.GetCurveCore(c.Ccd, c.CoreInCcd, out v);
+                parts.Add("core " + (c.Index + 1) + " " + (r == SmuResult.Ok ? v.ToString() : RyzenSmu.Text(r)));
+            }
+            string text = "SMU reports: " + string.Join(", ", parts) + " (format not verified on this laptop).";
+            Log.Info(text);
+            return text;
         }
     }
 }

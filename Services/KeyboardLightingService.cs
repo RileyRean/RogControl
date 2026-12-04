@@ -31,10 +31,26 @@ namespace RogControl.Services
             catch { return false; }
         }
 
+        static readonly object Gate = new object();
+        static readonly Dictionary<int, KeyValuePair<DateTime, List<HidDevice>>> Found = new Dictionary<int, KeyValuePair<DateTime, List<HidDevice>>>();
+
+        // Enumerating HID devices and reading their report descriptors is slow, and one Apply sends up to five packets
+        // (several per second while a colour is dragged), so the list is kept for 30 seconds.
         static List<HidDevice> With(ReportType t, byte id)
         {
-            return DeviceList.Local.GetHidDevices(AsusVid).Where(d => Has(d, t, id)).ToList();
+            int key = ((int)t << 8) | id;
+            lock (Gate)
+            {
+                KeyValuePair<DateTime, List<HidDevice>> hit;
+                if (Found.TryGetValue(key, out hit) && (DateTime.UtcNow - hit.Key).TotalSeconds < 30) return hit.Value;
+                var list = DeviceList.Local.GetHidDevices(AsusVid).Where(d => Has(d, t, id)).ToList();
+                Found[key] = new KeyValuePair<DateTime, List<HidDevice>>(DateTime.UtcNow, list);
+                return list;
+            }
         }
+
+        // Forgets the cached devices, for example after sleep, when Windows may have re-created them.
+        public static void Forget() { lock (Gate) Found.Clear(); }
 
         static int SendFeature(byte id, byte[] data)
         {
@@ -55,6 +71,7 @@ namespace RogControl.Services
                 }
                 catch { }
             }
+            if (ok == 0) Forget();
             return ok;
         }
 
@@ -76,6 +93,7 @@ namespace RogControl.Services
         {
             try
             {
+                Forget();
                 int all = DeviceList.Local.GetHidDevices(AsusVid).Count();
                 int aura = With(ReportType.Feature, AuraId).Count;
                 int input = With(ReportType.Feature, InputId).Count;

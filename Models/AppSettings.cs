@@ -64,18 +64,24 @@ namespace RogControl.Models
         public int HzLowCharger { get; set; } = 60;
         public bool VrrEnsure { get; set; } = false;
 
-        // Undervolt: only zero or negative offsets are ever stored or sent. The upper limit is fixed at 0.
+        // Curve Optimizer undervolt through the AMD SMU (built in, see Services/RyzenSmu.cs).
+        // Only zero or negative offsets are ever stored or sent; the upper limit is fixed at 0 and the lowest at -50.
         int _uvOffset;
+        int _uvMin = -40;
+        List<int> _uvCores = new List<int>();
         public bool UvAck { get; set; } = false;
-        public int UvOffset { get { return _uvOffset; } set { _uvOffset = Math.Min(0, value); } }
-        public int UvMin { get; set; } = -40;
+        public int UvOffset { get { return _uvOffset; } set { _uvOffset = Math.Max(-50, Math.Min(0, value)); } }
+        public int UvMin { get { return _uvMin; } set { _uvMin = Math.Max(-50, Math.Min(0, value)); } }
         public int UvMax { get { return 0; } set { } }
-        public string UvExePath { get; set; } = "";
-        public string UvArgs { get; set; } = "";
+        // false: one offset for all cores (UvOffset). true: one offset per physical core (UvCoreOffsets, core 0 first).
+        public bool UvPerCore { get; set; } = false;
+        public List<int> UvCoreOffsets { get { return _uvCores; } set { _uvCores = value ?? new List<int>(); for (int i = 0; i < _uvCores.Count; i++) _uvCores[i] = Math.Max(-50, Math.Min(0, _uvCores[i])); } }
         public bool UvApplyOnStart { get; set; } = false;
-        // Safety: minutes after Windows has started before the undervolt (and the power limits) are applied at start.
-        // If a setting ever crashes the PC, it then crashes later than the boot, which leaves time to turn it off. 0 = at once.
+        // Safety: minutes after Windows (or RogControl, whichever is later) has started before the undervolt and the power limits are applied
+        // automatically. If a setting ever crashes the PC, it then crashes later than the boot, which leaves time to turn it off. 0 = at once.
         public int UvStartDelayMinutes { get; set; } = 5;
+        // Safety: after the PC went down while undervolt or limits were active, apply nothing automatically until the user confirms.
+        public bool UvCrashGuard { get; set; } = true;
 
         // Updates from GitHub Releases. UpdateMode is "off" or "timer"; UpdateUnit is hours, days, weeks or months.
         public string UpdateMode { get; set; } = "off";
@@ -126,6 +132,10 @@ namespace RogControl.Models
         public List<string> SavedColors { get; set; } = new List<string>();
 
         public bool StartWithWindows { get; set; } = false;
+        // Name of the profile loaded or saved last (shown in the profile selectors). Never copied from a profile.
+        public string ActiveProfile { get; set; } = "";
+        // Dashboard: threads grouped under their core (true) or listed by Windows CPU number (false).
+        public bool DashThreadsByCore { get; set; } = true;
         public bool StartMinimized { get; set; } = false;
 
         public static List<FanPoint> DefaultCurve()

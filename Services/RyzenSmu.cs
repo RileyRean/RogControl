@@ -1,0 +1,455 @@
+using System;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics.X86;
+using System.Text;
+using System.Threading;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
+
+namespace RogControl.Services
+{
+    // Result of one SMU mailbox command. The first five values are the SMU's own answers.
+    public enum SmuResult : uint
+    {
+        Ok = 0x01,
+        Failed = 0xFF,
+        UnknownCommand = 0xFE,
+        RejectedPrereq = 0xFD,
+        Busy = 0xFC,
+        NotReady = 0x1000,
+        NotSupported = 0x1001,
+        Timeout = 0x1002
+    }
+
+    // Groups of AMD processors that share SMU mailbox addresses and command numbers.
+    public enum SmuFamily { Unknown, Renoir, Mobile, StrixPoint, StrixHalo, Raphael }
+
+    // Limits the SMU can set (values: watts, degrees C or amperes).
+    public enum SmuLimit { Stapm, Fast, Slow, Tctl, Tdc, Edc }
+
+    // Talks to the AMD System Management Unit (SMU) through the PawnIO driver, the same driver LibreHardwareMonitor uses for sensors.
+    // The signed PawnIO module 'RyzenSMU' is taken from the LibreHardwareMonitorLib assembly RogControl already ships, so no extra binary is needed.
+    // Mailbox addresses and command numbers follow G-Helper (app/Pawn/RyzenSmu.cs) and Universal x86 Tuning Utility (Scripts/AMD Backend/RyzenSmu.cs),
+    // which take them from RyzenAdj and ZenStates-Core. Fire Range (Ryzen 9000HX, for example the 9955HX in the G614PW) is reported by the module as
+    // Granite Ridge and uses the AM5 (Raphael) mailboxes, like Dragon Range.
+    public sealed class RyzenSmu : IDisposable
+    {
+        const string ModuleResource = "LibreHardwareMonitor.Resources.PawnIo.RyzenSMU.bin";
+        const uint IoctlLoad = 0xA1B22084;
+        const uint IoctlExecute = 0xA1B22104;
+        const int NameLength = 32;
+        const int MailboxTimeoutMs = 200;
+
+        static readonly object Gate = new object();
+        static RyzenSmu _instance;
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sec, uint disp, uint flags, IntPtr tmpl);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool DeviceIoControl(SafeFileHandle h, uint code, byte[] inBuf, uint inSize, byte[] outBuf, uint outSize, out uint returned, IntPtr ov);
+
+        readonly object _lock = new object();
+        SafeFileHandle _h;
+        Mutex _pci;
+        bool _disposed;
+
+        public bool Ready { get; private set; }
+        public string Error { get; private set; } = "";
+        public string CpuName { get; private set; } = "";
+        public uint CodeName { get; private set; } = 0xFFFFFFFF;
+        public uint SmuVersion { get; private set; }
+        public SmuFamily Family { get; private set; } = SmuFamily.Unknown;
+
+        public bool CanCurve { get { return Ready && Family != SmuFamily.Unknown; } }
+        public bool CanReadCurve { get { return Ready && Family == SmuFamily.Raphael; } }
+        public bool CanLimits { get { return Ready && Family != SmuFamily.Unknown && Family != SmuFamily.Renoir; } }
+
+        // One shared instance, opened on first use. Callers use it off the UI thread, so a slow or missing driver cannot freeze the window.
+        public static RyzenSmu Shared
+        {
+            get
+            {
+                lock (Gate)
+                {
+                    if (_instance == null)
+                    {
+                        _instance = new RyzenSmu();
+                        _instance.Open();
+                    }
+                    return _instance;
+                }
+            }
+        }
+
+        public static void Close()
+        {
+            lock (Gate)
+            {
+                if (_instance != null) _instance.Dispose();
+                _instance = null;
+            }
+        }
+
+        public static bool IsAmd()
+        {
+            try
+            {
+                if (!X86Base.IsSupported) return false;
+                var r = X86Base.CpuId(0, 0);
+                var b = new byte[12];
+                BitConverter.GetBytes(r.Ebx).CopyTo(b, 0);
+                BitConverter.GetBytes(r.Edx).CopyTo(b, 4);
+                BitConverter.GetBytes(r.Ecx).CopyTo(b, 8);
+                return Encoding.ASCII.GetString(b) == "AuthenticAMD";
+            }
+            catch { return false; }
+        }
+
+        static string ReadCpuName()
+        {
+            try
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0"))
+                {
+                    var v = k != null ? k.GetValue("ProcessorNameString") as string : null;
+                    return (v ?? "").Trim();
+                }
+            }
+            catch { return ""; }
+        }
+
+        // Code names as numbered by the PawnIO RyzenSMU module (same list as G-Helper's CpuCodeName).
+        public static string CodeNameText(uint c)
+        {
+            switch (c)
+            {
+                case 1: return "Renoir";
+                case 2: return "Picasso";
+                case 3: return "Matisse";
+                case 6: return "Raven Ridge";
+                case 10: return "Rembrandt";
+                case 11: return "Vermeer";
+                case 12: return "Van Gogh";
+                case 13: return "Cezanne";
+                case 16: return "Raphael";
+                case 17: return "Granite Ridge / Fire Range";
+                case 19: return "Fire Flight";
+                case 22: return "Lucienne";
+                case 23: return "Phoenix";
+                case 24: return "Phoenix 2";
+                case 25: return "Mendocino";
+                case 28: return "Dragon Range";
+                case 30: return "Hawk Point";
+                case 31: return "Strix Point";
+                case 32: return "Strix Halo";
+                case 33: return "Krackan Point";
+                case 34: return "Krackan Point 2";
+                case 0xFFFFFFFF: return "unknown";
+                default: return "code " + c;
+            }
+        }
+
+        static SmuFamily FamilyOf(uint c)
+        {
+            switch (c)
+            {
+                case 1: case 13: case 22: return SmuFamily.Renoir;
+                case 10: case 12: case 19: case 23: case 24: case 25: case 30: return SmuFamily.Mobile;
+                case 31: case 33: case 34: return SmuFamily.StrixPoint;
+                case 32: return SmuFamily.StrixHalo;
+                case 16: case 17: case 28: return SmuFamily.Raphael;
+                default: return SmuFamily.Unknown;
+            }
+        }
+
+        void Open()
+        {
+            CpuName = ReadCpuName();
+            try
+            {
+                if (!IsAmd()) { Error = "This is not an AMD processor; Curve Optimizer and SMU limits are AMD only."; return; }
+                byte[] module = LoadModuleBytes();
+                if (module == null) { Error = "The PawnIO RyzenSMU module was not found in LibreHardwareMonitorLib."; return; }
+                _h = CreateFileW(@"\\?\GLOBALROOT\Device\PawnIO", 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+                if (_h.IsInvalid)
+                {
+                    int err = Marshal.GetLastWin32Error();
+                    Error = err == 2 || err == 3 ? "The PawnIO driver is not installed (pawnio.eu)." : err == 5 ? "Access to PawnIO was denied; run RogControl as administrator." : "PawnIO could not be opened (error " + err + ").";
+                    return;
+                }
+                uint ret;
+                if (!DeviceIoControl(_h, IoctlLoad, module, (uint)module.Length, null, 0, out ret, IntPtr.Zero))
+                {
+                    Error = "PawnIO refused the RyzenSMU module (error " + Marshal.GetLastWin32Error() + "). Update PawnIO.";
+                    return;
+                }
+                ulong[] o = new ulong[1];
+                CodeName = Execute("ioctl_get_code_name", null, o) ? (uint)o[0] : 0xFFFFFFFF;
+                SmuVersion = Execute("ioctl_get_smu_version", null, o) ? (uint)o[0] : 0;
+                Family = FamilyOf(CodeName);
+                try { _pci = new Mutex(false, @"Global\Access_PCI"); } catch (Exception ex) { Log.Debug("PCI mutex not available: " + ex.Message); }
+                Ready = true;
+                if (Family == SmuFamily.Unknown) Error = "The SMU of this processor (" + CodeNameText(CodeName) + ") is not supported by RogControl.";
+                Log.Info("AMD SMU opened: " + CpuName + ", " + CodeNameText(CodeName) + " (" + Family + " mailboxes), SMU version " + VersionText);
+            }
+            catch (Exception ex)
+            {
+                Error = "SMU access failed: " + ex.Message;
+                Log.Warn(Error);
+            }
+        }
+
+        public string VersionText
+        {
+            get { uint v = SmuVersion; return v == 0 ? "n/a" : ((v >> 16) & 0xFF) + "." + ((v >> 8) & 0xFF) + "." + (v & 0xFF); }
+        }
+
+        public string Describe()
+        {
+            if (!Ready) return Error;
+            return (CpuName.Length > 0 ? CpuName + ", " : "") + CodeNameText(CodeName) + ", SMU " + VersionText + (Family == SmuFamily.Unknown ? " - not supported" : "");
+        }
+
+        static byte[] LoadModuleBytes()
+        {
+            var asm = typeof(LibreHardwareMonitor.Hardware.Computer).Assembly;
+            using (var s = asm.GetManifestResourceStream(ModuleResource))
+            {
+                if (s == null) return null;
+                using (var ms = new MemoryStream())
+                {
+                    s.CopyTo(ms);
+                    return ms.ToArray();
+                }
+            }
+        }
+
+        bool Execute(string fn, ulong[] input, ulong[] output)
+        {
+            if (_h == null || _h.IsInvalid || _disposed) return false;
+            int inCount = input == null ? 0 : input.Length;
+            var buf = new byte[NameLength + inCount * 8];
+            byte[] name = Encoding.ASCII.GetBytes(fn);
+            Array.Copy(name, buf, Math.Min(name.Length, NameLength - 1));
+            for (int i = 0; i < inCount; i++) BitConverter.GetBytes(input[i]).CopyTo(buf, NameLength + i * 8);
+            int outCount = output == null ? 0 : output.Length;
+            var ob = outCount > 0 ? new byte[outCount * 8] : null;
+            uint ret;
+            bool ok = DeviceIoControl(_h, IoctlExecute, buf, (uint)buf.Length, ob, (uint)(ob == null ? 0 : ob.Length), out ret, IntPtr.Zero);
+            if (ok && ob != null) for (int i = 0; i < outCount && (i + 1) * 8 <= ret; i++) output[i] = BitConverter.ToUInt64(ob, i * 8);
+            return ok;
+        }
+
+        bool Read(uint addr, out uint value)
+        {
+            value = 0;
+            var o = new ulong[1];
+            if (!Execute("ioctl_read_smu_register", new ulong[] { addr }, o)) return false;
+            value = (uint)o[0];
+            return true;
+        }
+
+        bool Write(uint addr, uint value) { return Execute("ioctl_write_smu_register", new ulong[] { addr, value }, null); }
+
+        bool Mp1(out uint cmd, out uint rsp, out uint arg)
+        {
+            switch (Family)
+            {
+                case SmuFamily.Renoir: cmd = 0x03B10528; rsp = 0x03B10564; arg = 0x03B10998; return true;
+                case SmuFamily.Mobile: cmd = 0x03B10528; rsp = 0x03B10578; arg = 0x03B10998; return true;
+                case SmuFamily.StrixPoint:
+                case SmuFamily.StrixHalo: cmd = 0x03B10928; rsp = 0x03B10978; arg = 0x03B10998; return true;
+                case SmuFamily.Raphael: cmd = 0x03B10530; rsp = 0x03B1057C; arg = 0x03B109C4; return true;
+                default: cmd = rsp = arg = 0; return false;
+            }
+        }
+
+        // The second mailbox: PSMU in RyzenAdj, RSMU in ZenStates-Core.
+        bool Psmu(out uint cmd, out uint rsp, out uint arg)
+        {
+            switch (Family)
+            {
+                case SmuFamily.Raphael: cmd = 0x03B10524; rsp = 0x03B10570; arg = 0x03B10A40; return true;
+                case SmuFamily.Renoir:
+                case SmuFamily.Mobile:
+                case SmuFamily.StrixPoint:
+                case SmuFamily.StrixHalo: cmd = 0x03B10A20; rsp = 0x03B10A80; arg = 0x03B10A88; return true;
+                default: cmd = rsp = arg = 0; return false;
+            }
+        }
+
+        static bool WaitNonZero(Func<uint?> read, out uint value)
+        {
+            value = 0;
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            int spins = 0;
+            while (sw.ElapsedMilliseconds < MailboxTimeoutMs)
+            {
+                uint? v = read();
+                if (v == null) return false;
+                if (v.Value != 0) { value = v.Value; return true; }
+                spins++;
+                if (spins > 256) Thread.Sleep(1);
+                else if (spins > 32) Thread.Yield();
+            }
+            return false;
+        }
+
+        SmuResult Mailbox(bool mp1, uint msg, uint argument, out uint reply)
+        {
+            reply = 0;
+            if (!Ready || _disposed) return SmuResult.NotReady;
+            uint cmd, rsp, arg;
+            if (!(mp1 ? Mp1(out cmd, out rsp, out arg) : Psmu(out cmd, out rsp, out arg))) return SmuResult.NotSupported;
+            lock (_lock)
+            {
+                bool owned = false;
+                try
+                {
+                    if (_pci != null)
+                    {
+                        try { owned = _pci.WaitOne(1000); }
+                        catch (AbandonedMutexException) { owned = true; }
+                    }
+                    Func<uint?> readRsp = () => { uint v; return Read(rsp, out v) ? v : (uint?)null; };
+                    uint status;
+                    if (!WaitNonZero(readRsp, out status)) return SmuResult.Busy;
+                    if (!Write(rsp, 0)) return SmuResult.Failed;
+                    if (!Write(arg, argument)) return SmuResult.Failed;
+                    for (uint i = 1; i < 6; i++) if (!Write(arg + i * 4, 0)) return SmuResult.Failed;
+                    if (!Write(cmd, msg)) return SmuResult.Failed;
+                    if (!WaitNonZero(readRsp, out status)) return SmuResult.Timeout;
+                    if (status != (uint)SmuResult.Ok) return (SmuResult)status;
+                    Read(arg, out reply);
+                    return SmuResult.Ok;
+                }
+                finally
+                {
+                    if (owned) try { _pci.ReleaseMutex(); } catch { }
+                }
+            }
+        }
+
+        // Negative Curve Optimizer counts as the SMU expects them in the 'all cores' command (RyzenAdj: 0x100000 minus the amount).
+        static uint EncodeAll(int counts) { return counts >= 0 ? (uint)counts : (uint)(0x100000 + counts); }
+
+        // ZenStates-Core / UXTU core mask: CCD in bits 28-31, core inside the CCD in bits 20-23.
+        uint CoreMask(int ccd, int core)
+        {
+            if (Family == SmuFamily.Raphael) return ((uint)ccd << 28) | ((uint)(core & 0xF) << 20);
+            return (uint)(ccd * 8 + core) << 20;
+        }
+
+        public SmuResult SetCurveAll(int counts)
+        {
+            uint v = EncodeAll(counts);
+            uint r;
+            switch (Family)
+            {
+                case SmuFamily.Renoir: return Mailbox(true, 0x55, v, out r);
+                case SmuFamily.Mobile:
+                case SmuFamily.StrixPoint: return Mailbox(true, 0x4C, v, out r);
+                case SmuFamily.StrixHalo:
+                    var s = Mailbox(true, 0x4C, v, out r);
+                    return s == SmuResult.Ok ? s : Mailbox(false, 0x5D, v, out r);
+                case SmuFamily.Raphael: return Mailbox(false, 0x07, v, out r);
+                default: return SmuResult.NotSupported;
+            }
+        }
+
+        public SmuResult SetCurveCore(int ccd, int core, int counts)
+        {
+            uint v = CoreMask(ccd, core) | ((uint)counts & 0xFFFF);
+            uint r;
+            switch (Family)
+            {
+                case SmuFamily.Renoir: return Mailbox(true, 0x54, v, out r);
+                case SmuFamily.Mobile:
+                case SmuFamily.StrixPoint:
+                case SmuFamily.StrixHalo: return Mailbox(true, 0x4B, v, out r);
+                case SmuFamily.Raphael: return Mailbox(false, 0x06, v, out r);
+                default: return SmuResult.NotSupported;
+            }
+        }
+
+        // Reads the Curve Optimizer value of one core (AM5 / Dragon Range / Fire Range only: RSMU 0xD5, 'get-coper-options' in UXTU).
+        // The reply format is not verified on this laptop; 16-bit and 20-bit two's complement answers are both decoded.
+        public SmuResult GetCurveCore(int ccd, int core, out int counts)
+        {
+            counts = 0;
+            if (Family != SmuFamily.Raphael) return SmuResult.NotSupported;
+            uint r;
+            var s = Mailbox(false, 0xD5, CoreMask(ccd, core), out r);
+            if (s != SmuResult.Ok) return s;
+            if (r <= 0xFFFF) counts = (short)(ushort)r;
+            else if (r <= 0xFFFFF) counts = r >= 0x80000 ? (int)r - 0x100000 : (int)r;
+            else counts = unchecked((int)r);
+            return SmuResult.Ok;
+        }
+
+        public bool Supports(SmuLimit l)
+        {
+            if (!CanLimits) return false;
+            if (l == SmuLimit.Tdc || l == SmuLimit.Edc) return Family == SmuFamily.Raphael;
+            return true;
+        }
+
+        // value: watts for Stapm/Fast/Slow, degrees C for Tctl, amperes for Tdc/Edc.
+        public SmuResult SetLimit(SmuLimit l, int value)
+        {
+            if (!Supports(l)) return SmuResult.NotSupported;
+            uint milli = (uint)Math.Max(0, value) * 1000;
+            uint r;
+            bool raphael = Family == SmuFamily.Raphael;
+            switch (l)
+            {
+                case SmuLimit.Stapm: return Mailbox(true, raphael ? 0x4Fu : 0x14u, milli, out r);
+                case SmuLimit.Fast: return Mailbox(true, raphael ? 0x3Eu : 0x15u, milli, out r);
+                case SmuLimit.Slow: return Mailbox(true, raphael ? 0x5Fu : 0x16u, milli, out r);
+                case SmuLimit.Tctl: return Mailbox(true, raphael ? 0x3Fu : 0x19u, (uint)Math.Max(0, value), out r);
+                case SmuLimit.Tdc:
+                {
+                    var a = Mailbox(true, 0x3C, milli, out r);
+                    var b = Mailbox(false, 0x57, milli, out r);
+                    return a == SmuResult.Ok ? a : b;
+                }
+                case SmuLimit.Edc:
+                {
+                    var a = Mailbox(true, 0x3D, milli, out r);
+                    var b = Mailbox(false, 0x58, milli, out r);
+                    return a == SmuResult.Ok ? a : b;
+                }
+            }
+            return SmuResult.NotSupported;
+        }
+
+        public static string Text(SmuResult r)
+        {
+            switch (r)
+            {
+                case SmuResult.Ok: return "accepted";
+                case SmuResult.Failed: return "failed";
+                case SmuResult.UnknownCommand: return "unknown command (this CPU or firmware does not offer it)";
+                case SmuResult.RejectedPrereq: return "rejected (prerequisite missing, for example locked by the BIOS)";
+                case SmuResult.Busy: return "SMU busy";
+                case SmuResult.NotReady: return "SMU not available";
+                case SmuResult.NotSupported: return "not supported on this CPU";
+                case SmuResult.Timeout: return "no answer (timeout)";
+                default: return "answer 0x" + ((uint)r).ToString("X");
+            }
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            lock (_lock)
+            {
+                _disposed = true;
+                Ready = false;
+                if (_h != null) _h.Dispose();
+                if (_pci != null) _pci.Dispose();
+            }
+        }
+    }
+}

@@ -69,7 +69,7 @@ namespace RogControl
         async void BtnCharge_Click(object sender, RoutedEventArgs ev)
         {
             if (_e == null) return;
-            var ask = MessageBox.Show("This briefly sets the battery charge limit to 98%, reads it back, and then restores the previous value.\n\nContinue?", "Battery write test", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            var ask = MessageBox.Show("This briefly sets the battery charge limit to 98%, reads it back, and then restores the previous value. It writes to the firmware even while dry run is on.\n\nContinue?", "Battery write test", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (ask != MessageBoxResult.Yes) return;
             SetBusy(true);
             try
@@ -85,7 +85,7 @@ namespace RogControl
         async void BtnFan_Click(object sender, RoutedEventArgs ev)
         {
             if (_e == null) return;
-            var ask = MessageBox.Show("Both fans will be forced to 100% (loud). You will be asked whether you saw and heard it, then normal fan control is restored.\n\nContinue?", "Fan test", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            var ask = MessageBox.Show("Both fans will be forced to 100% (loud). You will be asked whether you saw and heard it, then normal fan control is restored. It writes to the firmware even while dry run is on.\n\nContinue?", "Fan test", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (ask != MessageBoxResult.Yes) return;
             SetBusy(true);
             var test = new SelfTest(_e);

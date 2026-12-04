@@ -75,11 +75,7 @@ namespace RogControl
 
         public static void Save()
         {
-            try
-            {
-                Directory.CreateDirectory(System.IO.Path.GetDirectoryName(FilePath));
-                File.WriteAllText(FilePath, JsonSerializer.Serialize(Values, new JsonSerializerOptions { WriteIndented = true }));
-            }
+            try { ConfigService.WriteAtomic(FilePath, JsonSerializer.Serialize(Values, new JsonSerializerOptions { WriteIndented = true })); }
             catch (Exception ex) { Log.Warn("Display colour settings could not be saved: " + ex.Message); }
         }
 
@@ -208,6 +204,13 @@ namespace RogControl
             Child = stack;
 
             _debounce.Tick += (s, a) => { _debounce.Stop(); ApplyNow(); };
+            SettingsEvents.Replaced += () =>
+            {
+                _on.IsChecked = V.Enabled;
+                foreach (var r in _refreshers) r();
+                if (!V.Enabled && !_w.Engine.Settings.DryRun) DisplayColorService.Reset();
+                ApplyNow();
+            };
         }
 
         StackPanel Group(string title, string color, int idx)

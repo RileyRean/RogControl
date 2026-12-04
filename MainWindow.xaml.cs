@@ -139,6 +139,7 @@ namespace RogControl
                 var cur = Engine.Settings;
                 if (!cur.KeyboardLightingEnabled) return;
                 if (cur.DryRun) { Log.Info("[DRYRUN] Would re-apply keyboard lighting " + why); return; }
+                KeyboardLightingService.Forget();
                 string r = _kb.Apply(cur);
                 txKbStatus.Text = r;
                 Log.Info("Keyboard lighting re-applied " + why + ": " + r);
@@ -482,9 +483,9 @@ namespace RogControl
             if (hadStart) StartupService.Set(false);
             _timer.Interval = TimeSpan.FromSeconds(Math.Max(1, s.PollSeconds));
             Engine.SettingsChanged();
-            LoadToUi();
+            Engine.ReapplyAll();
             Log.Info("All settings reset to defaults");
-            var _ = TickAsync();
+            ReloadAllSettings("after reset");
         }
 
         void ChkDry_Click(object sender, RoutedEventArgs e)

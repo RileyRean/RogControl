@@ -10,49 +10,13 @@ namespace RogControl.Services
 {
     public static class DiagnosticsService
     {
-        [StructLayout(LayoutKind.Sequential)]
-        struct SystemPowerStatus
-        {
-            public byte ACLineStatus;
-            public byte BatteryFlag;
-            public byte BatteryLifePercent;
-            public byte SystemStatusFlag;
-            public int BatteryLifeTime;
-            public int BatteryFullLifeTime;
-        }
-
-        [DllImport("kernel32.dll")]
-        static extern bool GetSystemPowerStatus(out SystemPowerStatus status);
-
-        static readonly Regex HexValue = new Regex("0x[0-9a-fA-F]{8}");
         static readonly string[] Hints = { "armoury", "asus", "ghelper", "nahimic", "myasus", "rogliveservice" };
 
-        // Windows reports whether energy saver (battery saver) is currently on. Unverified while plugged in.
-        public static bool? EnergySaverOn()
-        {
-            try
-            {
-                SystemPowerStatus st;
-                if (!GetSystemPowerStatus(out st)) return null;
-                return (st.SystemStatusFlag & 1) != 0;
-            }
-            catch { return null; }
-        }
+        // Whether Windows energy saver is on right now (see PowerNative).
+        public static bool? EnergySaverOn() { return PowerNative.EnergySaverOn(); }
 
         // Returns {AC, DC} index values of a power setting in the active plan, or null.
-        public static int[] ReadIndexes(string subgroup, string setting)
-        {
-            string o;
-            int c = Proc.Run("powercfg", "/query SCHEME_CURRENT " + subgroup + " " + setting, out o, 6000);
-            if (c != 0) { Log.Debug("powercfg /query " + subgroup + " " + setting + " failed (" + c + "): " + o); return null; }
-            var m = HexValue.Matches(o);
-            if (m.Count < 2) return null;
-            return new[]
-            {
-                unchecked((int)Convert.ToUInt32(m[m.Count - 2].Value.Substring(2), 16)),
-                unchecked((int)Convert.ToUInt32(m[m.Count - 1].Value.Substring(2), 16))
-            };
-        }
+        public static int[] ReadIndexes(string subgroup, string setting) { return PowerNative.Read("SCHEME_CURRENT", subgroup, setting); }
 
         public static string Fmt(int[] v) { return v == null ? "n/a" : v[0] + "/" + v[1]; }
 
@@ -88,8 +52,17 @@ namespace RogControl.Services
             sb.AppendLine("Energy saver threshold, plugged in/battery: " + Fmt(es));
             var esOn = EnergySaverOn();
             sb.AppendLine("Windows reports energy saver: " + (esOn == null ? "unknown" : esOn.Value ? "on" : "off"));
+            string pm = PowerNative.PowerModeName();
+            sb.AppendLine("Windows power mode in effect: " + (pm ?? "unknown") + ", RogControl energy saver control: " + (s.UseEnergySaver ? "on" : "off") + (PowerNative.EnergySaverWorksOnAc ? "" : " (this Windows version only has energy saver on battery)"));
 
             var clocks = e.Cpu.Cores.Where(x => !double.IsNaN(x.Mhz)).Select(x => x.Mhz).ToList();
+            var topo = CpuTopology.Cores;
+            sb.AppendLine("CPU topology: " + topo.Count + " cores, " + topo.Sum(x => x.Threads.Count) + " threads, " + CpuTopology.Ccds.Count + " L3 group(s)" + (CpuTopology.FromWindows ? "" : " (estimated)"));
+            sb.AppendLine("CPU package power: " + (double.IsNaN(e.Cpu.PackageW) ? "n/a" : e.Cpu.PackageW.ToString("0") + " W") + ", GPU power: " + (double.IsNaN(e.GpuPowerW) ? "n/a" : e.GpuPowerW.ToString("0") + " W") + (double.IsNaN(e.GpuLimitW) ? "" : " (limit " + e.GpuLimitW.ToString("0") + " W)"));
+            var smu = RyzenSmu.Shared;
+            sb.AppendLine("AMD SMU: " + (smu.Ready ? smu.Describe() : smu.Error));
+            sb.AppendLine("Curve Optimizer: " + (s.UvAck ? (s.UvPerCore ? "per core " + string.Join(" ", UndervoltService.Planned(s)) : "all cores " + s.UvOffset) + ", apply at start " + s.UvApplyOnStart : "not set up") + "; last result: " + e.Undervolt.Status);
+            sb.AppendLine("Safety: start delay " + s.UvStartDelayMinutes + " min (counted " + TuningGuard.MinutesSinceStart.ToString("0") + " min so far), crash guard " + (s.UvCrashGuard ? "on" : "off") + (TuningGuard.SuspectedCrash ? ", CRASH SUSPECTED at " + TuningGuard.SuspectedAt.ToString("yyyy-MM-dd HH:mm") : ""));
             sb.AppendLine("CPU load: " + (double.IsNaN(e.Cpu.TotalLoad) ? "n/a" : e.Cpu.TotalLoad.ToString("0") + "%") + ", average core clock: " + (clocks.Count == 0 ? "n/a" : (clocks.Average() / 1000.0).ToString("0.00") + " GHz") + ", hottest sensor: " + (double.IsNaN(e.Cpu.MaxTemp) ? "n/a" : e.Cpu.MaxTemp.ToString("0") + " C"));
             sb.AppendLine();
 
@@ -147,6 +120,8 @@ namespace RogControl.Services
                 findings.Add("The charger counts as low-wattage, so saver is forced. If that is wrong, check the Charger value on the Dashboard or turn off the USB-C rule.");
             if (e.Power.DgpuOff)
                 findings.Add("The NVIDIA GPU is switched off (Eco mode).");
+            if (TuningGuard.SuspectedCrash)
+                findings.Add("The PC went down while undervolt or power limits were active. If it happens again, make the Curve Optimizer values less negative.");
             if (findings.Count == 0)
                 findings.Add("No obvious conflicts found. If slowdowns continue, note the time and check the Log for what RogControl did then.");
             sb.AppendLine("Findings:");
