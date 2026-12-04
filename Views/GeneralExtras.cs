@@ -17,6 +17,7 @@ namespace RogControl
             {
                 var panel = FindPanel(w.chkStartWin);
                 if (panel == null) { Log.Warn("General tab layout not recognised: reset and update cards not added"); return; }
+                panel.Children.Insert(0, new ProfileCard(w));
                 panel.Children.Add(new ResetCard(w));
                 panel.Children.Add(new UpdateCard(w));
             }
@@ -171,6 +172,7 @@ namespace RogControl
             _page.Click += OpenPage;
             _save.Click += (s, a) => { Save(); _status.Text = "Update settings saved " + DateTime.Now.ToString("HH:mm:ss"); };
             if (_u != null) _u.Changed += () => Dispatcher.BeginInvoke(new Action(Refresh));
+            SettingsEvents.Replaced += Load;
             Load();
             Refresh();
         }

@@ -20,10 +20,13 @@ The token is stored as plain text in `settings.json`, so use a token that can on
 ## What it does
 
 ### Dashboard
-Sections for temperatures and load, fans, power/battery/screen, and CPU cores. CPU package power and GPU power (with the GPU's power limit) are shown live. Each physical core has a tile with load, clock and temperature; the threads are shown separately, each labelled with the core (and CCD, with the V-Cache CCD marked) it belongs to. A fan card shows the effective temperature and what the fan control is doing.
+Sections for temperatures and load, fans, power/battery/screen, and CPU cores. CPU package power and GPU power (with the GPU's power limit) are shown live. Physical cores and threads are two separate cards. Each core tile shows load, clock, temperature, its CCD and the Windows CPU numbers of its threads. The thread card shows every thread either grouped in a box per core or in Windows order (CPU 0, 1, 2, ... like Task Manager) with the core written on each tile. A colour stripe marks the CCD (the V-Cache CCD is named), and pointing at a core lights up its threads. A profile selector sits at the top. A fan card shows the effective temperature and what the fan control is doing.
+
+### Profiles
+Save all settings (power, fans, battery, display, keyboard, undervolt, power limits, display colour) as a named profile in the General tab, and switch profiles there, at the top of the Dashboard or in the tray menu. Dry run, the undervolt risk box, start with Windows and the update settings are never changed by a profile, and the update token is not stored in profile files.
 
 ### Power tab
-Four buttons: **Auto, Silent, Balanced, Turbo**. Auto switches by itself: battery or a weak charger means Silent, a detected game or sustained load means Turbo, otherwise your idle profile. A profile sets CPU boost, the Windows power mode and optionally the ASUS firmware mode (experimental, off by default). While a game runs, Silent uses the Turbo settings. RogControl remembers your original boost values and restores them when it exits.
+Four buttons: **Auto, Silent, Balanced, Turbo**. Auto switches by itself: battery or a weak charger means Silent, a detected game or sustained load means Turbo, otherwise your idle profile. A profile sets CPU boost, the Windows power mode and optionally the ASUS firmware mode (experimental, off by default). With **Windows Energy saver** ticked, RogControl presses the Energy saver button in Quick Settings: on in Silent while no game runs (so it comes on after you stop playing, once Auto has switched back to Silent), off in Balanced, Turbo and as soon as a game starts. Switching it by hand is respected until the next change. Plugged in this needs Windows 11 24H2 or later. While a game runs, Silent uses the Turbo settings. RogControl remembers your original boost values and restores them when it exits.
 
 ### Battery
 Health, capacity and cycle count, plus a charge limit written the same way G-Helper does it. A battery write self-test must pass first unless you bypass it. A low-wattage charger is detected from the battery driver, the ASUS USB-C flag, or battery drain while plugged in.
@@ -46,6 +49,9 @@ Performance guard, GPU polling and verbose log, plus the **Curve Optimizer** und
 - **Restore Windows values and stop automation** gives control back to Windows and turns off automatic power limits; a Curve Optimizer undervolt is set back to 0. **Reset Windows power plans** runs `powercfg /restoredefaultschemes`, which deletes custom plans.
 - Start with Windows, hide to tray, polling interval, re-check interval.
 - **Start-up safety**: how many minutes after the PC starts the undervolt and power limits are applied (default 5). If the PC went down while they were active, the **crash guard** stops applying them automatically until you clear the warning, so a bad value cannot cause a crash loop.
+
+### Self-test
+The Self-test tab checks administrator rights, sensors (CPU, GPU, package power, core and thread layout), CPU power settings, the Windows power mode, energy saver, the AMD SMU, the undervolt safety settings, games, battery, ASUS endpoints, fan curves, keyboard, the settings file, profiles and conflicting apps. The battery and fan write tests write to the firmware even in dry run, after asking.
 
 ### Diagnostics
 The Diagnostics tab and tray menu produce a report: power plan, CPU limits, ASUS programs and services, and findings. There is also a live list of warnings and errors, and the log at `%APPDATA%\RogControl\log.txt`.
@@ -78,6 +84,7 @@ The tag becomes the app version, and the updater only installs a tag newer than 
 - Log: `%APPDATA%\RogControl\log.txt` (rotates at 5 MB)
 - Saved boost values: `boost-original.json` next to the settings
 - Crash guard marker: `tuning-active.txt` next to the settings (present only while tuning is active)
+- Profiles: `profiles\*.json` next to the settings
 - Previous version after an update: `<program folder>.previous`
 
 Build output (`bin/`, `obj/`) must not be committed.

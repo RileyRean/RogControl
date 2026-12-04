@@ -483,9 +483,9 @@ namespace RogControl
             if (hadStart) StartupService.Set(false);
             _timer.Interval = TimeSpan.FromSeconds(Math.Max(1, s.PollSeconds));
             Engine.SettingsChanged();
-            LoadToUi();
+            Engine.ReapplyAll();
             Log.Info("All settings reset to defaults");
-            var _ = TickAsync();
+            ReloadAllSettings("after reset");
         }
 
         void ChkDry_Click(object sender, RoutedEventArgs e)

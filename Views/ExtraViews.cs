@@ -284,6 +284,7 @@ namespace RogControl
 
             Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = p };
             IsVisibleChanged += (s, a) => { if (IsVisible) Load(); };
+            SettingsEvents.Replaced += Load;
             Load();
         }
 

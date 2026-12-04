@@ -12,21 +12,11 @@ namespace RogControl.Services
     public static class BoostGuard
     {
         static readonly string[] Schemes = { "SCHEME_CURRENT", "OVERLAY_SCHEME_MIN", "OVERLAY_SCHEME_NONE", "OVERLAY_SCHEME_HIGH", "OVERLAY_SCHEME_MAX" };
-        static readonly Regex HexValue = new Regex("0x[0-9a-fA-F]{8}");
 
         static string FilePath { get { return System.IO.Path.Combine(Log.Dir, "boost-original.json"); } }
 
-        static int ToInt(string hex) { return unchecked((int)Convert.ToUInt32(hex.Substring(2), 16)); }
 
-        static int[] Read(string scheme)
-        {
-            string o;
-            int c = Proc.Run("powercfg", "/query " + scheme + " SUB_PROCESSOR PERFBOOSTMODE", out o, 6000);
-            if (c != 0) return null;
-            var m = HexValue.Matches(o);
-            if (m.Count < 2) return null;
-            return new[] { ToInt(m[m.Count - 2].Value), ToInt(m[m.Count - 1].Value) };
-        }
+        static int[] Read(string scheme) { return PowerNative.Read(scheme, "SUB_PROCESSOR", "PERFBOOSTMODE"); }
 
         static bool Write(string scheme, int ac, int dc)
         {
@@ -57,7 +47,7 @@ namespace RogControl.Services
                 }
                 if (saved.Count == 0) return;
                 Directory.CreateDirectory(Log.Dir);
-                File.WriteAllText(FilePath, JsonSerializer.Serialize(saved));
+                ConfigService.WriteAtomic(FilePath, JsonSerializer.Serialize(saved));
                 if (notes.Count > 0) Log.Warn("Windows had CPU boost disabled at start: " + string.Join("; ", notes) + ". It is stored as Enabled (1) for the restore at exit. Use the tray item 'Reset CPU boost to Enabled' to fix it right now.");
                 else Log.Info("Saved the original Windows boost values (restored at exit)");
             }

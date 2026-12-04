@@ -204,6 +204,13 @@ namespace RogControl
             Child = stack;
 
             _debounce.Tick += (s, a) => { _debounce.Stop(); ApplyNow(); };
+            SettingsEvents.Replaced += () =>
+            {
+                _on.IsChecked = V.Enabled;
+                foreach (var r in _refreshers) r();
+                if (!V.Enabled && !_w.Engine.Settings.DryRun) DisplayColorService.Reset();
+                ApplyNow();
+            };
         }
 
         StackPanel Group(string title, string color, int idx)

@@ -64,8 +64,7 @@ namespace RogControl.Services
             {
                 try
                 {
-                    Directory.CreateDirectory(Log.Dir);
-                    File.WriteAllText(FilePath, JsonSerializer.Serialize(_st, new JsonSerializerOptions { WriteIndented = true }));
+                    ConfigService.WriteAtomic(FilePath, JsonSerializer.Serialize(_st, new JsonSerializerOptions { WriteIndented = true }));
                 }
                 catch (Exception ex) { Log.Warn("Could not save self-test state: " + ex.Message); }
             }
@@ -129,17 +128,6 @@ namespace RogControl.Services
             }
         }
 
-        static (TestStatus, string, string) P(string d) { return (TestStatus.Pass, d, null); }
-        static (TestStatus, string, string) W(string d, string h) { return (TestStatus.Warn, d, h); }
-        static (TestStatus, string, string) F(string d, string h) { return (TestStatus.Fail, d, h); }
-        static (TestStatus, string, string) S(string d) { return (TestStatus.Skip, d, null); }
-
-        static string Short(string o)
-        {
-            o = (o ?? "").Replace("\r", " ").Replace("\n", " ").Trim();
-            return o.Length > 120 ? o.Substring(0, 120) + "..." : o;
-        }
-
         static string CurveProblem(List<FanPoint> c)
         {
             if (c == null || c.Count < 2) return "needs at least 2 points";
@@ -147,6 +135,11 @@ namespace RogControl.Services
             if (c.Any(p => p.Percent < 0 || p.Percent > 100)) return "percent must be 0-100";
             return null;
         }
+
+        static (TestStatus, string, string) P(string d) { return (TestStatus.Pass, d, null); }
+        static (TestStatus, string, string) W(string d, string h) { return (TestStatus.Warn, d, h); }
+        static (TestStatus, string, string) F(string d, string h) { return (TestStatus.Fail, d, h); }
+        static (TestStatus, string, string) S(string d) { return (TestStatus.Skip, d, null); }
 
         public List<TestResult> RunChecks()
         {
@@ -182,22 +175,66 @@ namespace RogControl.Services
                 if (t < 10 || t > 105) return W(t.ToString("0") + " C looks implausible", "Sensor may be wrong");
                 return P(t.ToString("0") + " C");
             }));
-            l.Add(Check(SEN, "GPU load and temperature (nvidia-smi)", () =>
-                _e.GpuOk ? P("Load " + _e.GpuUtil + "%, " + _e.GpuTemp.ToString("0") + " C") : F("nvidia-smi gave no data", "Install the NVIDIA driver / check that nvidia-smi works in a terminal")));
-
-            l.Add(Check(PWR, "powercfg and CPU boost setting", () =>
+            l.Add(Check(SEN, "NVIDIA GPU load, temperature and power", () =>
             {
-                string o;
-                int c = Proc.Run("powercfg", "/query SCHEME_CURRENT SUB_PROCESSOR PERFBOOSTMODE", out o);
-                return c == 0 && o.Length > 0 ? P("Boost mode setting is readable") : F("powercfg exit " + c + ": " + Short(o), "The active power plan may hide the boost setting");
+                if (_e.Power.DgpuOff) return S("The NVIDIA GPU is switched off (Eco mode), so it cannot be read");
+                if (!_e.GpuOk) return F("The NVIDIA driver gave no data (NVML and nvidia-smi)", "Install the NVIDIA driver / check that nvidia-smi works in a terminal");
+                string pw = double.IsNaN(_e.GpuPowerW) ? "power n/a" : _e.GpuPowerW.ToString("0") + " W" + (double.IsNaN(_e.GpuLimitW) ? "" : " of " + _e.GpuLimitW.ToString("0") + " W");
+                return P("Load " + _e.GpuUtil + "%, " + _e.GpuTemp.ToString("0") + " C, " + pw);
             }));
-            l.Add(Check(PWR, "Power mode overlay command", () =>
+            l.Add(Check(SEN, "CPU cores and threads", () =>
             {
-                string o;
-                Proc.Run("powercfg", "/?", out o);
-                return o.IndexOf("overlaysetactive", StringComparison.OrdinalIgnoreCase) >= 0
-                    ? P("powercfg supports /overlaysetactive (overlay names are checked on the first real switch)")
-                    : W("powercfg has no /overlaysetactive", "Turn off the power mode overlay option in Power and games");
+                var topo = CpuTopology.Cores;
+                int threads = topo.Sum(x => x.Threads.Count);
+                string t = topo.Count + " cores, " + threads + " threads, " + CpuTopology.Ccds.Count + " CCD(s)" + (CpuTopology.BigCacheCcd >= 0 ? ", V-Cache on CCD " + (CpuTopology.BigCacheCcd + 1) : "");
+                if (threads != Environment.ProcessorCount) return W(t + ", but Windows reports " + Environment.ProcessorCount + " logical processors", "The thread-to-core labels on the Dashboard may be off");
+                if (!CpuTopology.FromWindows) return W(t + " (estimated: Windows did not report the topology)", "The thread-to-core labels on the Dashboard are a guess");
+                int sensors = _e.Cpu.Cores.Count;
+                if (sensors > 0 && sensors != topo.Count) return W(t + ", but the sensors report " + sensors + " cores", "The Dashboard falls back to numbering threads in order");
+                return P(t + (sensors > 0 ? ", matches the " + sensors + " core sensors" : ""));
+            }));
+            l.Add(Check(SEN, "CPU package power", () =>
+                double.IsNaN(_e.Cpu.PackageW) ? W("No package power sensor", "The Dashboard shows n/a for CPU power; PawnIO may be missing") : P(_e.Cpu.PackageW.ToString("0") + " W")));
+
+            l.Add(Check(PWR, "CPU power settings readable", () =>
+            {
+                var b = PowerNative.Read("SCHEME_CURRENT", "SUB_PROCESSOR", "PERFBOOSTMODE");
+                var m = PowerNative.Read("SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX");
+                var e = PowerNative.Read("SCHEME_CURRENT", "SUB_PROCESSOR", "PERFEPP");
+                string t = "boost " + DiagnosticsService.Fmt(b) + ", max CPU " + DiagnosticsService.Fmt(m) + ", energy preference " + DiagnosticsService.Fmt(e) + " (plugged in/battery)";
+                if (b == null) return F(t, "Windows did not answer for the boost setting; RogControl cannot check what it writes");
+                return e == null ? W(t, "The energy preference could not be read; the CPU cap readback will show n/a") : P(t);
+            }));
+            l.Add(Check(PWR, "Windows power mode", () =>
+            {
+                string pm = PowerNative.PowerModeName();
+                return pm != null ? P("In effect: " + pm) : W("Windows did not report the power mode", "Turn off 'Switch the Windows power mode' on the Power tab");
+            }));
+            l.Add(Check(PWR, "Energy saver control", () =>
+            {
+                bool? on = PowerNative.EnergySaverOn();
+                var th = PowerNative.Read("SCHEME_CURRENT", "SUB_ENERGYSAVER", "ESBATTTHRESHOLD");
+                string t = "Energy saver is " + (on == null ? "unknown" : on.Value ? "on" : "off") + ", threshold " + DiagnosticsService.Fmt(th) + " (plugged in/battery)"
+                    + (s.UseEnergySaver ? ", RogControl switches it with the profile" : ", RogControl leaves it alone");
+                if (on == null) return W(t, "Windows does not report the energy saver state");
+                if (s.UseEnergySaver && !PowerNative.EnergySaverWorksOnAc) return W(t, "Before Windows 11 24H2 energy saver only works on battery");
+                return P(t);
+            }));
+
+            l.Add(Check(PWR, "AMD SMU (undervolt and CPU power limits)", () =>
+            {
+                var smu = RyzenSmu.Shared;
+                if (!smu.Ready) return (s.UvAck || s.UvApplyOnStart) ? F(smu.Error, "Install PawnIO and run as administrator") : S(smu.Error);
+                string t = smu.Describe() + "; Curve Optimizer " + (smu.CanCurve ? "yes" : "no") + ", read back " + (smu.CanReadCurve ? "yes" : "no") + ", power limits " + (smu.CanLimits ? "yes" : "no");
+                return smu.CanCurve ? P(t) : W(t, "This CPU family has no verified Curve Optimizer command");
+            }));
+            l.Add(Check(PWR, "Undervolt and limits safety", () =>
+            {
+                string t = "Start delay " + s.UvStartDelayMinutes + " min, crash guard " + (s.UvCrashGuard ? "on" : "off") + ", undervolt at start " + (s.UvApplyOnStart && s.UvAck ? "on" : "off") + ", power limits " + (PowerLimitStore.Data.Enabled ? "on" : "off");
+                if (TuningGuard.SuspectedCrash) return W(t + "; the PC went down while tuning was active (" + TuningGuard.SuspectedAt.ToString("yyyy-MM-dd HH:mm") + ")", "Check the values, then confirm in the General tab");
+                if (!s.UvCrashGuard && (s.UvApplyOnStart || PowerLimitStore.Data.Enabled)) return W(t, "Turn the crash guard on so a bad value cannot cause a crash loop");
+                if (s.UvStartDelayMinutes < 1 && s.UvApplyOnStart) return W(t, "With no start delay a crashing value is applied right after every boot");
+                return P(t);
             }));
 
             l.Add(Check(GAM, "Steam folder and libraries", () =>
@@ -246,8 +283,12 @@ namespace RogControl.Services
 
             l.Add(Check(FAN, "CPU fan curve valid", () => { string p = CurveProblem(s.CpuFanCurve); return p == null ? P(s.CpuFanCurve.Count + " points") : F(p, "Fix the curve on the Fans tab"); }));
             l.Add(Check(FAN, "GPU fan curve valid", () => { string p = CurveProblem(s.GpuFanCurve); return p == null ? P(s.GpuFanCurve.Count + " points") : F(p, "Fix the curve on the Fans tab"); }));
-            l.Add(Check(FAN, "Both temperatures available", () =>
-                !double.IsNaN(_e.CpuTemp) && !double.IsNaN(_e.GpuTemp) ? P("CPU " + _e.CpuTemp.ToString("0") + " C, GPU " + _e.GpuTemp.ToString("0") + " C") : F("CPU or GPU temperature missing", "Linked fans need both")));
+            l.Add(Check(FAN, "Temperatures for linked fans", () =>
+            {
+                if (double.IsNaN(_e.CpuTemp)) return F("CPU temperature missing", "Linked fans need it; install PawnIO and run as administrator");
+                if (_e.Power.DgpuOff) return P("CPU " + _e.CpuTemp.ToString("0") + " C; the NVIDIA GPU is off (Eco), so the CPU temperature is used for both fans");
+                return !double.IsNaN(_e.GpuTemp) ? P("CPU " + _e.CpuTemp.ToString("0") + " C, GPU " + _e.GpuTemp.ToString("0") + " C") : F("GPU temperature missing", "Linked fans need both while the NVIDIA GPU is on");
+            }));
             l.Add(Check(FAN, "Safety and ramp settings", () =>
             {
                 if (s.FanSafetyTemp < 70 || s.FanSafetyTemp > 100) return W("Safety temperature " + s.FanSafetyTemp + " C is unusual", "Use 80-95 C");
@@ -275,6 +316,19 @@ namespace RogControl.Services
                     }
                 }
                 return hits.Count == 0 ? P("None running") : W(string.Join(", ", hits) + " running", "They can override charge limit, power plan or fan settings");
+            }));
+            l.Add(Check(APP, "Settings file", () =>
+            {
+                string f = System.IO.Path.Combine(Log.Dir, "settings.json");
+                if (!File.Exists(f)) return W("settings.json does not exist yet", "Press Save once");
+                JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(f));
+                var broken = Directory.GetFiles(Log.Dir, "settings.json.broken-*");
+                return broken.Length > 0 ? W("Readable; " + broken.Length + " damaged older copy(s) kept next to it", "Delete the .broken files once you no longer need them") : P("Readable, " + new FileInfo(f).Length + " bytes");
+            }));
+            l.Add(Check(APP, "Saved profiles", () =>
+            {
+                var names = RogControl.ProfileStore.Names();
+                return names.Count == 0 ? S("No profiles saved yet") : P(names.Count + ": " + string.Join(", ", names));
             }));
             l.Add(Check(APP, "Start-with-Windows task", () =>
             {
@@ -347,8 +401,10 @@ namespace RogControl.Services
             {
                 if (_savedMode != int.MinValue && _e.Acpi.TryOpen())
                 {
-                    int r = _e.Acpi.DeviceSet(AsusAcpi.DEV_PERF_MODE, _savedMode);
-                    restoreNote = "; firmware mode " + _savedMode + " restored (result " + r + ")";
+                    // Valid modes are 0 Balanced, 1 Turbo, 2 Silent, 3 Full speed, 4 Manual (G-Helper AsusACPI). Anything else becomes Balanced.
+                    int mode = _savedMode >= 0 && _savedMode <= 4 ? _savedMode : 0;
+                    int r = _e.Acpi.DeviceSet(AsusAcpi.DEV_PERF_MODE, mode);
+                    restoreNote = "; firmware mode " + mode + (mode != _savedMode ? " (read " + _savedMode + ", not a valid mode)" : "") + " restored (result " + r + ")";
                     if (r != 1) restoreNote += " - check the fan mode in Armoury Crate";
                 }
                 else restoreNote = "; could not restore firmware mode - check the fan mode in Armoury Crate";

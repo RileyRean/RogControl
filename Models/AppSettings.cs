@@ -132,6 +132,10 @@ namespace RogControl.Models
         public List<string> SavedColors { get; set; } = new List<string>();
 
         public bool StartWithWindows { get; set; } = false;
+        // Name of the profile loaded or saved last (shown in the profile selectors). Never copied from a profile.
+        public string ActiveProfile { get; set; } = "";
+        // Dashboard: threads grouped under their core (true) or listed by Windows CPU number (false).
+        public bool DashThreadsByCore { get; set; } = true;
         public bool StartMinimized { get; set; } = false;
 
         public static List<FanPoint> DefaultCurve()

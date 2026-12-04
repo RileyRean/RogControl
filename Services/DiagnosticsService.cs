@@ -10,49 +10,13 @@ namespace RogControl.Services
 {
     public static class DiagnosticsService
     {
-        [StructLayout(LayoutKind.Sequential)]
-        struct SystemPowerStatus
-        {
-            public byte ACLineStatus;
-            public byte BatteryFlag;
-            public byte BatteryLifePercent;
-            public byte SystemStatusFlag;
-            public int BatteryLifeTime;
-            public int BatteryFullLifeTime;
-        }
-
-        [DllImport("kernel32.dll")]
-        static extern bool GetSystemPowerStatus(out SystemPowerStatus status);
-
-        static readonly Regex HexValue = new Regex("0x[0-9a-fA-F]{8}");
         static readonly string[] Hints = { "armoury", "asus", "ghelper", "nahimic", "myasus", "rogliveservice" };
 
-        // Windows reports whether energy saver (battery saver) is currently on. Unverified while plugged in.
-        public static bool? EnergySaverOn()
-        {
-            try
-            {
-                SystemPowerStatus st;
-                if (!GetSystemPowerStatus(out st)) return null;
-                return (st.SystemStatusFlag & 1) != 0;
-            }
-            catch { return null; }
-        }
+        // Whether Windows energy saver is on right now (see PowerNative).
+        public static bool? EnergySaverOn() { return PowerNative.EnergySaverOn(); }
 
         // Returns {AC, DC} index values of a power setting in the active plan, or null.
-        public static int[] ReadIndexes(string subgroup, string setting)
-        {
-            string o;
-            int c = Proc.Run("powercfg", "/query SCHEME_CURRENT " + subgroup + " " + setting, out o, 6000);
-            if (c != 0) { Log.Debug("powercfg /query " + subgroup + " " + setting + " failed (" + c + "): " + o); return null; }
-            var m = HexValue.Matches(o);
-            if (m.Count < 2) return null;
-            return new[]
-            {
-                unchecked((int)Convert.ToUInt32(m[m.Count - 2].Value.Substring(2), 16)),
-                unchecked((int)Convert.ToUInt32(m[m.Count - 1].Value.Substring(2), 16))
-            };
-        }
+        public static int[] ReadIndexes(string subgroup, string setting) { return PowerNative.Read("SCHEME_CURRENT", subgroup, setting); }
 
         public static string Fmt(int[] v) { return v == null ? "n/a" : v[0] + "/" + v[1]; }
 
@@ -88,6 +52,8 @@ namespace RogControl.Services
             sb.AppendLine("Energy saver threshold, plugged in/battery: " + Fmt(es));
             var esOn = EnergySaverOn();
             sb.AppendLine("Windows reports energy saver: " + (esOn == null ? "unknown" : esOn.Value ? "on" : "off"));
+            string pm = PowerNative.PowerModeName();
+            sb.AppendLine("Windows power mode in effect: " + (pm ?? "unknown") + ", RogControl energy saver control: " + (s.UseEnergySaver ? "on" : "off") + (PowerNative.EnergySaverWorksOnAc ? "" : " (this Windows version only has energy saver on battery)"));
 
             var clocks = e.Cpu.Cores.Where(x => !double.IsNaN(x.Mhz)).Select(x => x.Mhz).ToList();
             var topo = CpuTopology.Cores;

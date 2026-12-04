@@ -205,9 +205,9 @@ namespace RogControl.Services
             if (gaming != Power.GameRunning)
             {
                 Power.GameRunning = gaming;
-                if (s.PowerManagerEnabled && s.NoCapInGame && Power.Current == PState.Saver)
+                if (s.PowerManagerEnabled && (s.NoCapInGame || s.UseEnergySaver) && Power.Current == PState.Saver)
                 {
-                    Log.Info(gaming ? "Game started while in Silent: performance settings used" : "Game ended while in Silent: Silent settings restored");
+                    Log.Info(gaming ? "Game started while in Silent: " + (s.NoCapInGame ? "performance settings used" : "energy saver off") : "Game ended while in Silent: Silent settings restored");
                     await Task.Run(() => Power.Apply(Power.Current, s, dry, Acpi, true));
                 }
             }

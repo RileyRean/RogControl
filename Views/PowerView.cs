@@ -56,7 +56,7 @@ namespace RogControl
         readonly CheckBox _chkOverlay = Chk("Switch the Windows power mode with the profile (Best power efficiency / Balanced / Best performance)");
         readonly CheckBox _chkBoostOv = Chk("Also write boost and CPU limits into the Windows power mode itself (needed when the power mode overrides the plan)");
         readonly CheckBox _chkFw = Chk("Also set the ASUS firmware performance mode (Silent / Balanced / Turbo, same endpoint as G-Helper, experimental)");
-        readonly CheckBox _chkEnergy = Chk("Windows Energy saver: on in Silent, off in Balanced and Turbo");
+        readonly CheckBox _chkEnergy = Chk("Windows Energy saver: turn it on in Silent while no game runs (the Quick Settings button), off in Balanced, in Turbo and while a game runs");
 
         readonly CheckBox _chkAuto = Chk("Enable automatic power manager (Auto mode)");
         readonly ComboBox _cmbIdle = Combo(new[] { "Silent (saves power)", "Balanced" });
@@ -116,6 +116,7 @@ namespace RogControl
             Content = dock;
 
             foreach (var f in _loads) f();
+            SettingsEvents.Replaced += () => { foreach (var f in _loads) f(); };
             _timer.Tick += (s, a) => UpdateLive();
             _timer.Start();
             UpdateLive();

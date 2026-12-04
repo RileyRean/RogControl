@@ -337,6 +337,7 @@ namespace RogControl
 
             _vrr.Click += (s, a) => Save();
             IsVisibleChanged += (s, a) => { if (IsVisible) Load(); };
+            SettingsEvents.Replaced += Load;
             Load();
         }
 

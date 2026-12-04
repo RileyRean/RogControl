@@ -22,7 +22,10 @@ WPF / .NET 8 tray app for one laptop, the ASUS ROG Strix G16 G614PW. The owner b
 - App.xaml: dark styles, DkAccent brush, checkbox template (tick path centred in the 16 px inner box). App.xaml.cs: startup, SessionEnding, Self-test tab, then installs UiExtras, UiPatches, KeyboardColorHelper, GeneralExtras and FanExtras, then starts UpdateService.
 - MainWindow.xaml / .xaml.cs: main tabs and old tabs. The old Power tab is replaced at startup by Views/PowerView.cs; MainWindow.Patches.cs keeps its controls in sync.
 - Views/ExtraViews.cs: UiExtras (Install, CardStyle), DashboardLayout (regroups the cards into sections, hides the old Fans text line, power row with CPU and GPU watts), FanStateCard, DiagnosticsView, AdvancedView (performance guard, GPU poll, verbose log, CurveOptimizerCard).
-- Views/DashboardExtras.cs: LiveCard (value plus optional sub-line), CoresView (core tiles and a separate thread grid ordered by Windows CPU number, each thread labelled with its core and CCD from CpuTopology).
+- Views/DashboardExtras.cs: ProfileBar inserted at the top, LiveCard (value plus optional sub-line), CoresView (two cards: core tiles, and thread tiles grouped per core or in Windows CPU order (DashThreadsByCore); CCD colour stripes and hover highlighting from CpuTopology).
+- Views/ProfilesView.cs: ProfileData, ProfileStore (%APPDATA%\RogControl\profiles\*.json: settings, power limits, display colour; Kept lists the properties a profile never changes), ProfileCard (top of General), ProfileBar (Dashboard). TrayService has a Profile submenu.
+- Services/SettingsEvents.cs: Replaced is raised by MainWindow.ReloadAllSettings (MainWindow.Patches.cs) after a profile load or Reset to defaults; every card that copies settings into controls subscribes and reloads. New cards must subscribe too. PowerLimitStore.Data and DisplayColorService.Values are updated in place because rows and sliders keep references to them.
+- Services/PowerNative.cs: power API reads (works for hidden settings; falls back to powercfg /qh, then /query), Windows power mode in effect, energy saver state and the Quick Settings energy saver toggle (WNF state, from G-Helper).
 - Views/CurveOptimizerView.cs: NegativeBox (typed negative-only box) and CurveOptimizerCard (all-core or per-core offsets, presets, read back).
 - Views/LimitsExtras.cs: StartupSafetyCard (General tab: delay, crash guard), PowerLimitStore, PowerLimitsView (Power limits tab: ASUS ACPI limits like G-Helper, SMU limits like UXTU).
 - Views/DisplayExtras.cs: BacklightCard (Mini-LED local dimming, both firmware variants, and panel overdrive), GpuModeCard (MUX / G-Sync), VrrCard. Views/DisplayColor.cs: gamma-ramp colour with typed values.
@@ -40,16 +43,15 @@ Run Actions, Build and release, Run workflow with a tag newer than the installed
 ## Not verified
 - No build result is known for commits after v14.0.0 unless the user reports it.
 - Firmware performance mode (0x00120075) reads back 3 when 2 is requested on the owner's laptop while Armoury Crate services run; cause not confirmed (Armoury Crate or the fan-curve writes).
-- Diagnostics show powercfg reads for boost mode, energy preference and the energy saver threshold failing (n/a) while maximum processor state works; cause unknown. Energy saver therefore may never turn on. Needs the exact powercfg output and a verbose log.
+- Diagnostics showed powercfg reads for boost mode, energy preference and the energy saver threshold failing (n/a) while maximum processor state worked. Those three are hidden settings, which powercfg /query does not show; reads now go through the power API (PowerNative). Energy saver was never switched directly before; it is now pressed through the WNF toggle G-Helper uses. Both unverified on the laptop.
 - HID keyboard packets, mid fan IDs, USB-C charger ID, Eco mode, refresh-rate switching, the VRR registry flag, NVML reading and the install script after the temp-folder fix are unverified.
 - Not run on hardware yet: the SMU Curve Optimizer (all-core and per-core, including the CCD/core mask on Fire Range), the per-core read-back format, the SMU power limits, the Mini-LED 0x0005002E variant, overdrive, the MUX switch, NVML power readings, LHM Package power and the crash-guard marker. The code compiles (dotnet build with EnableWindowsTargeting, 0 warnings) but has not been started on Windows.
 - Writing PERFBOOSTMODE to the OVERLAY_SCHEME_* aliases is not verified.
 
 ## Backlog
 - Capability report: probe every ATKACPI id, powercfg setting, sensor, display mode and updater state, and record each failure with its exit code (Diagnostics tab, copy button).
-- Settings profiles with a selector, per-channel display colour through the Windows gamma ramp (gamut is not possible this way).
 - Fan curve graph editor; pause/resume automation.
 - Remove the old Power tab from MainWindow.xaml and its load/save code, then MainWindow.Patches.SyncOldPowerControls.
-- One shared powercfg query parser.
+- Mark a profile as changed when settings differ from the saved file.
 - Fan curve and SMU limit profiles per power mode (G-Helper stores limits per mode).
-- Done: bin/ and obj/ untracked; charger drain latch reset while a game pauses the fallback; SelfTest process scan disposes processes; keyboard saved colours.
+- Done: one shared power setting reader (PowerNative.Read); profiles with selectors; bin/ and obj/ untracked; charger drain latch reset while a game pauses the fallback; SelfTest process scan disposes processes; keyboard saved colours.

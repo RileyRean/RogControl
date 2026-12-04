@@ -132,6 +132,7 @@ namespace RogControl
             };
             _timer.Tick += (s, a) => { if (IsVisible) Refresh(); };
             _timer.Start();
+            SettingsEvents.Replaced += Refresh;
             Refresh();
         }
 
@@ -272,6 +273,7 @@ namespace RogControl
         readonly TextBlock _status = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         readonly List<PlRow> _shown = new List<PlRow>();
+        readonly List<Action> _rowRefresh = new List<Action>();
         DateTime _last = DateTime.MinValue;
         bool _applied, _busy;
 
@@ -337,6 +339,12 @@ namespace RogControl
 
             _timer.Tick += async (s, a) => await Tick();
             _timer.Start();
+            SettingsEvents.Replaced += () =>
+            {
+                _on.IsChecked = PowerLimitStore.Data.Enabled;
+                foreach (var f in _rowRefresh) f();
+                _applied = false;
+            };
             w.Engine.Resumed += () => Dispatcher.BeginInvoke(new Action(() => _applied = false));
         }
 
@@ -433,6 +441,14 @@ namespace RogControl
                 Keyboard.ClearFocus();
             };
 
+            _rowRefresh.Add(() =>
+            {
+                loading = true;
+                use.IsChecked = e.Use;
+                slider.Value = e.Value;
+                box.Text = e.Value.ToString(CultureInfo.InvariantCulture);
+                loading = false;
+            });
             Grid.SetColumn(slider, 1);
             Grid.SetColumn(box, 2);
             Grid.SetColumn(unit, 3);

@@ -193,8 +193,10 @@ namespace RogControl.Services
             _tookOver = false;
             _lastCpu = -100; _lastGpu = -100; _lastMid = -100;
             if (dry || _savedMode == int.MinValue || !acpi.TryOpen()) return;
-            int r = acpi.DeviceSet(AsusAcpi.DEV_PERF_MODE, _savedMode);
-            Log.Info("Fans returned to firmware curves (mode " + _savedMode + ", result " + r + ")");
+            // Valid modes are 0..4 (G-Helper AsusACPI); an odd readback is not written back, Balanced is used instead.
+            int mode = _savedMode >= 0 && _savedMode <= 4 ? _savedMode : 0;
+            int r = acpi.DeviceSet(AsusAcpi.DEV_PERF_MODE, mode);
+            Log.Info("Fans returned to firmware curves (mode " + mode + (mode != _savedMode ? ", read " + _savedMode : "") + ", result " + r + ")");
         }
     }
 }
