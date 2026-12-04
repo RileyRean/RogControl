@@ -31,7 +31,7 @@ namespace RogControl.Services
     // Checks the latest GitHub Release of the configured repository and can install it.
     // Install: download the RogControl .zip asset, verify the .sha256 asset when there is one, extract it, then a small
     // cmd script waits for this process to exit, backs the current folder up to <folder>.previous, copies the new files
-    // over it and starts RogControl again. Nothing is downloaded or installed while dry run is on.
+    // over it and starts RogControl again from its own folder. Nothing is downloaded or installed while dry run is on.
     public class UpdateService : IDisposable
     {
         static readonly HttpClient Api = Make(true);
@@ -255,6 +255,7 @@ namespace RogControl.Services
             return false;
         }
 
+        // The script runs from the update folder, but RogControl is started from the program folder so that it never keeps the update folder open.
         static string[] Script(string src, string dst, string exe, int pid)
         {
             return new[]
@@ -276,13 +277,29 @@ namespace RogControl.Services
                 "robocopy \"%DST%\" \"%DST%.previous\" /MIR /NFL /NDL /NJH /NJS /NP >nul",
                 "robocopy \"%SRC%\" \"%DST%\" /E /NFL /NDL /NJH /NJS /NP >nul",
                 "if errorlevel 8 goto fail",
+                "cd /d \"%DST%\"",
                 "start \"\" \"%EXE%\"",
                 "exit /b 0",
                 ":fail",
                 "echo Update copy failed. The previous version is in %DST%.previous > \"%DST%.update-failed.txt\"",
+                "cd /d \"%DST%\"",
                 "start \"\" \"%EXE%\"",
                 "exit /b 1"
             };
+        }
+
+        // Removes old update folders; anything still locked is left alone.
+        static void CleanOld(string baseDir)
+        {
+            try
+            {
+                if (!Directory.Exists(baseDir)) return;
+                foreach (var d in Directory.GetDirectories(baseDir))
+                {
+                    try { Directory.Delete(d, true); } catch { }
+                }
+            }
+            catch { }
         }
 
         public async Task<string> InstallAsync()
@@ -300,8 +317,11 @@ namespace RogControl.Services
             _busy = true;
             try
             {
-                string work = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "RogControlUpdate");
-                if (Directory.Exists(work)) Directory.Delete(work, true);
+                // A version started by the old script has the update folder as its working directory, which blocks deleting it.
+                try { Directory.SetCurrentDirectory(AppContext.BaseDirectory); } catch { }
+                string baseDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "RogControlUpdate");
+                CleanOld(baseDir);
+                string work = System.IO.Path.Combine(baseDir, DateTime.Now.ToString("yyyyMMdd-HHmmss"));
                 Directory.CreateDirectory(work);
                 string zip = System.IO.Path.Combine(work, "update.zip");
                 Set("Downloading " + info.AssetName + " ...");
