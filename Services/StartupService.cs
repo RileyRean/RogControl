@@ -9,12 +9,36 @@ namespace RogControl.Services
     {
         const string TaskName = "RogControl";
 
+        // RogControl.exe (the starter) when it is there, so every start checks the prerequisites first.
+        public static string Starter
+        {
+            get
+            {
+                string s = Path.Combine(AppContext.BaseDirectory, "RogControl.exe");
+                return File.Exists(s) ? s : (Environment.ProcessPath ?? "");
+            }
+        }
+
+        // An autostart task made by an older version may start the app directly; point it at the starter.
+        public static void EnsureTarget()
+        {
+            try
+            {
+                string o;
+                if (Proc.Run("schtasks", "/Query /TN " + TaskName + " /XML", out o) != 0) return;
+                if (o.IndexOf(SecurityElement.Escape(Starter), StringComparison.OrdinalIgnoreCase) >= 0) return;
+                Log.Info("Autostart task points to an old path; creating it again for " + Starter);
+                Set(true);
+            }
+            catch (Exception ex) { Log.Debug("Autostart task check failed: " + ex.Message); }
+        }
+
         public static void Set(bool enable)
         {
             string o;
             if (enable)
             {
-                string exe = SecurityElement.Escape(Environment.ProcessPath ?? "");
+                string exe = SecurityElement.Escape(Starter);
                 string xml = "<?xml version='1.0' encoding='UTF-16'?>"
                     + "<Task version='1.2' xmlns='http://schemas.microsoft.com/windows/2004/02/mit/task'>"
                     + "<Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>"

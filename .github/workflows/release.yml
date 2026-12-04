@@ -25,18 +25,22 @@ jobs:
 
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 8.0.x
+          dotnet-version: 10.0.x
 
       - name: Publish
         shell: pwsh
         run: |
           $v = "$env:TAG".TrimStart('v', 'V')
-          if ($v) {
-            dotnet publish RogControl.csproj -c Release -r win-x64 --self-contained false "-p:Version=$v" "-p:AssemblyVersion=$v" "-p:FileVersion=$v" -o publish
-          } else {
-            dotnet publish RogControl.csproj -c Release -r win-x64 --self-contained false -o publish
-          }
+          $ver = @()
+          if ($v) { $ver = @("-p:Version=$v", "-p:AssemblyVersion=$v", "-p:FileVersion=$v") }
+          # The app (RogControl.App.exe, .NET 10) and the starter (RogControl.exe, .NET Framework 4.8) go into the same folder.
+          dotnet publish RogControl.csproj -c Release -r win-x64 --self-contained false @ver -o publish
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          dotnet publish Launcher/RogControl.Launcher.csproj -c Release @ver -o publish
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          foreach ($f in 'RogControl.exe', 'RogControl.App.exe', 'RogControl.App.dll') {
+            if (-not (Test-Path "publish\$f")) { Write-Error "$f is missing from the build"; exit 1 }
+          }
 
       - name: Create the release if needed
         if: env.TAG != ''

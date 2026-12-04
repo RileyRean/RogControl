@@ -30,7 +30,7 @@ namespace RogControl
         {
             "SettingsVersion", "DryRun", "UvAck", "ChargeBypassTest", "StartWithWindows",
             "UpdateMode", "UpdateEvery", "UpdateUnit", "UpdateAutoInstall", "UpdateRepo", "UpdateToken", "UpdateLastCheck",
-            "LastCalibration", "ActiveProfile"
+            "LastCalibration", "ActiveProfile", "PrereqAutoUpdate"
         };
 
         static string Dir { get { return System.IO.Path.Combine(Log.Dir, "profiles"); } }
@@ -126,6 +126,7 @@ namespace RogControl
                 p.SetValue(s, p.GetValue(d.Settings));
             }
             s.ActiveProfile = name;
+            s.Normalize();
 
             if (d.PowerLimits != null)
             {
@@ -159,6 +160,7 @@ namespace RogControl
 
             e.SettingsChanged();
             e.ReapplyAll();
+            e.ProfileUndervoltChanged();
             w.ReloadAllSettings("after loading a profile");
             Log.Info("Profile '" + name + "' loaded");
             RaiseChanged();

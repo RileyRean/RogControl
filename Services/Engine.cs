@@ -30,6 +30,10 @@ namespace RogControl.Services
         public CpuReading Cpu = new CpuReading();
         public bool? EnergySaverOn;
         public string Game;
+        // Benchmark, rendering or encoding app running (Settings.HeavyProcesses), or null.
+        public string Heavy;
+        // Why energy saver is held off right now (game, heavy work or load), or null.
+        public string Busy;
         public BatteryInfo Battery = new BatteryInfo();
         public ChargerInfo ChargerNow = new ChargerInfo();
         public string ChargeStatus = "", FanStatus = "", PowerReason = "";
@@ -61,6 +65,8 @@ namespace RogControl.Services
             }
             Games.Configure(Settings);
             // Read the crash-guard marker before anything can apply (and so overwrite) it.
+            // Transparency and animations left off by a crash or a killed process: put the user's values back.
+            if (VisualEffects.ReducedByUs) Log.Info("Transparency and animations were still off from the last session: " + VisualEffects.Restore());
             if (TuningGuard.SuspectedCrash) Log.Info("Undervolt and power limits stay off until the crash guard is cleared in the General tab");
             Acpi.TryOpen();
             BoostGuard.SnapshotIfNeeded();
@@ -90,6 +96,7 @@ namespace RogControl.Services
 
         public void ReapplyAll()
         {
+            Power.EnergySaverAgain();
             Charge.Reset();
             Display.Reset();
             Power.Current = PState.Unknown;
@@ -98,6 +105,19 @@ namespace RogControl.Services
         public void ReapplyPower()
         {
             Power.Current = PState.Unknown;
+        }
+
+        // After a profile load: the undervolt follows the new settings. Apply-at-start values are sent again (after the
+        // start delay and the crash guard), and values sent earlier in this session are set back to 0 when the profile has none.
+        public void ProfileUndervoltChanged()
+        {
+            var s = Settings;
+            if (s.UvApplyOnStart && s.UvAck) { _uvStartDone = false; return; }
+            if (s.UvAck && Undervolt.AppliedAt != DateTime.MinValue)
+            {
+                bool dry = s.DryRun;
+                Task.Run(() => Log.Info("Profile without undervolt: " + Undervolt.Reset(s, dry)));
+            }
         }
 
         public void SettingsChanged()
@@ -131,9 +151,11 @@ namespace RogControl.Services
         {
             if (_gameAt != DateTime.MinValue && (DateTime.UtcNow - _gameAt).TotalSeconds < 6) return _gameCached;
             _gameCached = Games.FindRunning();
+            _heavyCached = Games.HeavyRunning;
             _gameAt = DateTime.UtcNow;
             return _gameCached;
         }
+        string _heavyCached;
 
         public async Task TickAsync()
         {
@@ -165,9 +187,16 @@ namespace RogControl.Services
                 Log.Warn("No CPU temperature reported - PawnIO driver missing or not running as administrator? Linked fans stay off.");
             }
             Battery = await Task.Run(() => Batt.Read());
-            Game = s.GameDetectionEnabled ? await Task.Run(() => ScanGames()) : null;
+            if (s.GameDetectionEnabled || s.HeavyAppDetection)
+            {
+                Game = await Task.Run(() => ScanGames());
+                Heavy = _heavyCached;
+            }
+            else { Game = null; Heavy = null; }
             bool gaming = Game != null;
-            ChargerNow = await Task.Run(() => Charger.Read(s, gaming, Acpi));
+            // Games and heavy work (benchmarks, rendering) both get the performance profile and keep energy saver off.
+            bool busyApp = gaming || Heavy != null;
+            ChargerNow = await Task.Run(() => Charger.Read(s, busyApp, Acpi));
             await Task.Run(() => ReadFans());
             EnergySaverOn = DiagnosticsService.EnergySaverOn();
             GpuOk = gpu.Ok; GpuUtil = gpu.Ok ? gpu.Util : 0; GpuTemp = gpu.Ok ? gpu.Temp : double.NaN;
@@ -202,12 +231,20 @@ namespace RogControl.Services
                 }
             }
 
-            if (gaming != Power.GameRunning)
+            Power.UpdateLoad(Cpu.TotalLoad, gpu.Ok ? gpu.Util : double.NaN, Power.DgpuOff);
+            Busy = gaming ? "game running: " + Game
+                : Heavy != null ? "heavy work: " + Heavy
+                : Power.LoadBusy(s);
+            // Energy saver first: it locks the Windows power mode, so it must be off before a switch to Turbo.
+            await Task.Run(() => Power.EnergySaverTick(s, Busy, dry));
+
+            if (busyApp != Power.GameRunning)
             {
-                Power.GameRunning = gaming;
-                if (s.PowerManagerEnabled && (s.NoCapInGame || s.UseEnergySaver) && Power.Current == PState.Saver)
+                bool started = busyApp;
+                Power.GameRunning = busyApp;
+                if (s.PowerManagerEnabled && (s.NoCapInGame || s.EcoInSaver) && Power.Current == PState.Saver)
                 {
-                    Log.Info(gaming ? "Game started while in Silent: " + (s.NoCapInGame ? "performance settings used" : "energy saver off") : "Game ended while in Silent: Silent settings restored");
+                    Log.Info(started ? (gaming ? "Game" : "Heavy work") + " started while in Silent: " + (s.NoCapInGame ? "performance settings used" : "NVIDIA GPU on") : "Game or heavy work ended while in Silent: Silent settings restored");
                     await Task.Run(() => Power.Apply(Power.Current, s, dry, Acpi, true));
                 }
             }
@@ -216,7 +253,8 @@ namespace RogControl.Services
             {
                 PState target;
                 string lowCharger = s.SaverOnLowCharger && ChargerNow.IsLow ? ChargerNow.LowReason : null;
-                if (Power.Decide(s, Mode, Battery.OnAc, Battery.Present, GpuUtil, Game, lowCharger, out target))
+                string app = gaming ? "game running: " + Game : Heavy != null ? "heavy work running: " + Heavy : null;
+                if (Power.Decide(s, Mode, Battery.OnAc, Battery.Present, GpuUtil, app, lowCharger, out target))
                 {
                     await Task.Run(() => Power.Apply(target, s, dry, Acpi));
                     Power.Commit(target);
@@ -261,6 +299,7 @@ namespace RogControl.Services
             try { SystemEvents.PowerModeChanged -= OnPowerMode; } catch { }
             try { Fans.Restore(Acpi, Settings.DryRun); } catch { }
             try { Power.RestoreEnergySaver(Settings, Settings.DryRun); } catch { }
+            try { if (VisualEffects.ReducedByUs) Log.Info(Power.VisualEffectsRestore()); } catch { }
             try { Power.RestoreCpu(Settings, Settings.DryRun); } catch { }
             try { Power.RestoreGpu(Settings.DryRun, Acpi); } catch { }
             try { if (Settings.DisplayEnabled) Display.RestoreMax(Settings.DryRun); } catch { }

@@ -17,7 +17,21 @@ namespace RogControl
     // Adds the extra tabs and rebuilds the Dashboard layout without touching MainWindow.xaml.
     public static class UiExtras
     {
-        public static Brush Br(string hex) { return (Brush)new BrushConverter().ConvertFromString(hex); }
+        static readonly Dictionary<string, Brush> BrushCache = new Dictionary<string, Brush>(StringComparer.OrdinalIgnoreCase);
+
+        // Frozen and cached: timers ask for the same colours every few seconds.
+        public static Brush Br(string hex)
+        {
+            lock (BrushCache)
+            {
+                Brush b;
+                if (BrushCache.TryGetValue(hex, out b)) return b;
+                b = (Brush)new BrushConverter().ConvertFromString(hex);
+                b.Freeze();
+                BrushCache[hex] = b;
+                return b;
+            }
+        }
 
         public static void CardStyle(Border b, Thickness margin)
         {
@@ -164,7 +178,7 @@ namespace RogControl
             copyLog.Click += (s, a) => CopyText(Log.Dump());
             folder.Click += (s, a) =>
             {
-                try { Process.Start("explorer.exe", Log.Dir); }
+                try { Process.Start("explorer.exe", "\"" + Log.Dir + "\""); }
                 catch (Exception ex) { _status.Text = ex.Message; }
             };
             _status.Foreground = UiExtras.Br("#A8A8A8");

@@ -3,7 +3,7 @@
 Notes for AI assistants working on this repo. Read before changing anything. This is the only AI notes file; a differently cased duplicate must never exist (it breaks Windows clones).
 
 ## What this is
-WPF / .NET 8 tray app for one laptop, the ASUS ROG Strix G16 G614PW. The owner builds and tests locally. Assistants cannot compile or run it.
+WPF / .NET 10 tray app (RogControl.App.exe) with a .NET Framework 4.8 starter (RogControl.exe) for one laptop, the ASUS ROG Strix G16 G614PW. The owner builds and tests locally. Assistants cannot compile or run it.
 
 ## Rules
 1. Never push placeholder text. Every push must contain the complete real file, and the user must have seen exactly that content first.
@@ -23,8 +23,12 @@ WPF / .NET 8 tray app for one laptop, the ASUS ROG Strix G16 G614PW. The owner b
 - MainWindow.xaml / .xaml.cs: main tabs and old tabs. The old Power tab is replaced at startup by Views/PowerView.cs; MainWindow.Patches.cs keeps its controls in sync.
 - Views/ExtraViews.cs: UiExtras (Install, CardStyle), DashboardLayout (regroups the cards into sections, hides the old Fans text line, power row with CPU and GPU watts), FanStateCard, DiagnosticsView, AdvancedView (performance guard, GPU poll, verbose log, CurveOptimizerCard).
 - Views/DashboardExtras.cs: ProfileBar inserted at the top, LiveCard (value plus optional sub-line), CoresView (two cards: core tiles, and thread tiles grouped per core or in Windows CPU order (DashThreadsByCore); CCD colour stripes and hover highlighting from CpuTopology).
+- Views/PrerequisitesView.cs: PrerequisitesCard (General tab: versions, daily check switch, 'Check and update now' restarts through the starter with --prereqs-now --wait-pid=).
 - Views/ProfilesView.cs: ProfileData, ProfileStore (%APPDATA%\RogControl\profiles\*.json: settings, power limits, display colour; Kept lists the properties a profile never changes), ProfileCard (top of General), ProfileBar (Dashboard). TrayService has a Profile submenu.
 - Services/SettingsEvents.cs: Replaced is raised by MainWindow.ReloadAllSettings (MainWindow.Patches.cs) after a profile load or Reset to defaults; every card that copies settings into controls subscribes and reloads. New cards must subscribe too. PowerLimitStore.Data and DisplayColorService.Values are updated in place because rows and sliders keep references to them.
+- Services/VisualEffects.cs: transparency (HKCU Personalize EnableTransparency) and animations (SPI client-area and minimize animation) off with energy saver; the user's values are kept in visual-effects-original.json until restored (also at the next start after a crash).
+- Heavy work: GameDetector also matches Settings.HeavyProcesses (trailing * = prefix) and sets HeavyRunning; Engine treats it like a game for Decide (Turbo), GameRunning (no cap, Eco off) and the charger fallback, but not for the display refresh rate. PowerManager.UpdateLoad smooths CPU/GPU load every tick; LoadBusy (EnergySaverOffOnLoad, CPU/GPU %) adds sustained load, with 10 points of hysteresis.
+- Energy saver: PowerManager.EnergySaverTick, called first in every Engine tick (it locks the power mode, so it must be off before a switch to Turbo). On when nothing busy (Engine.Busy: game, heavy work or load) has run for EnergySaverDelayMinutes (EnergySaverOnlyInSilent limits it to Silent): ESBATTTHRESHOLD 100/100 plus the WNF Quick Settings toggle; off (threshold 0/0) while a game runs. Edge-triggered so manual switching is respected.
 - Services/PowerNative.cs: power API reads (works for hidden settings; falls back to powercfg /qh, then /query), Windows power mode in effect, energy saver state and the Quick Settings energy saver toggle (WNF state, from G-Helper).
 - Views/CurveOptimizerView.cs: NegativeBox (typed negative-only box) and CurveOptimizerCard (all-core or per-core offsets, presets, read back).
 - Views/LimitsExtras.cs: StartupSafetyCard (General tab: delay, crash guard), PowerLimitStore, PowerLimitsView (Power limits tab: ASUS ACPI limits like G-Helper, SMU limits like UXTU).
@@ -32,10 +36,16 @@ WPF / .NET 8 tray app for one laptop, the ASUS ROG Strix G16 G614PW. The owner b
 - Views/FanExtras.cs: Fan response card in the Fans tab. Views/GeneralExtras.cs: reset and update cards. Views/KeyboardColorHelper.cs: colour picker. Views/PowerView.cs: new Power tab and UiPatches.
 - Services/Engine.cs: poll tick, dry-run change detection, settings migration, BoostGuard. PowerManager.cs: Silent/Balanced/Turbo decisions, apply, readbacks. FanLinkService.cs: temperature averaging, ramp, safety, firmware curve writes. SensorService.cs: LibreHardwareMonitor CPU read with per-thread loads, GPU through NVML with nvidia-smi fallback.
 - Services/UpdateService.cs: GitHub Releases check, download with token (no token on the redirect), SHA-256 check, cmd-script install with a <folder>.previous backup; per-update work folder under %TEMP%\RogControlUpdate; the app moves its working directory to the program folder first.
-- Services/RyzenSmu.cs: PawnIO RyzenSMU module (from the LibreHardwareMonitorLib resources), CPU family detection, Curve Optimizer and power-limit mailbox commands. Services/TuningGuard.cs: start delay and crash marker (%APPDATA%\RogControl\tuning-active.txt). Services/CpuTopology.cs: cores, threads and L3 groups from GetLogicalProcessorInformation.
+- Services/RyzenSmu.cs: PawnIO RyzenSMU module (from the LibreHardwareMonitorLib resources), CPU family detection, Curve Optimizer and power-limit mailbox commands. Services/TuningGuard.cs: start delay and crash marker (%APPDATA%\RogControl\tuning-active.txt; a suspected crash is kept in tuning-crash.txt until the user confirms, so a normal exit in between cannot clear it). Services/CpuTopology.cs: cores, threads and L3 groups from GetLogicalProcessorInformation.
 - Services/DiagnosticsService.cs, ResetService.cs, BoostGuard.cs, VrrService.cs, UndervoltService.cs, BatteryService.cs, ChargerService.cs, ChargeManager.cs, DisplayService.cs, GameDetector.cs, KeyboardLightingService.cs, AsusAcpi.cs, SelfTest.cs, TrayService.cs, ConfigService.cs, Proc.cs, StartupService.cs, PawnIoCheck.cs, Log.cs.
 - Models/AppSettings.cs: all settings and defaults (UvExePath and UvArgs were removed; old values in settings.json are ignored) (Reset copies defaults onto every writable property, which also clears the update token). SettingsVersion drives one-time upgrades.
 - .github/workflows/release.yml: builds on push (check only) and on release or manual run with a tag; creates the release if missing, attaches RogControl.zip and RogControl.zip.sha256. The tag sets the assembly version.
+
+## Starter and prerequisites
+- RogControl.exe is Launcher/ (net48, never needs a newer .NET). It installs missing prerequisites with winget (Microsoft.DotNet.DesktopRuntime.<major>, namazso.PawnIO), checks them for updates once a day (PrereqAutoUpdate) while the app is not running, writes prerequisites.txt, then starts RogControl.App.exe. Autostart and the updater always start RogControl.exe.
+- To move to a newer .NET: change TargetFramework in RogControl.csproj, DotnetMajor and DotnetDownload in Launcher/Program.cs, and dotnet-version in the workflow, in the same commit. The installed updater starts the new starter, which installs the new runtime first.
+- Bridge from v18 and older (.NET 8, no starter): their updater copies the zip over the folder (robocopy /E) and starts <folder>\RogControl.exe, which is now the starter. Keep the starter's file name RogControl.exe for that reason. Newer updaters mirror the folder (/MIR) so old files do not stay.
+- Prerequisites are outside dry run (rule 3 exception): they install software and change no laptop setting.
 
 ## Release process
 Run Actions, Build and release, Run workflow with a tag newer than the installed version (for example v15.0.0). Check that the run is green and both files are attached before telling the user it is released. Assistants have no release-creation tool.

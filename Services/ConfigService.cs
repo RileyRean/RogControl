@@ -17,7 +17,7 @@ namespace RogControl.Services
                 if (File.Exists(FilePath))
                 {
                     var s = JsonSerializer.Deserialize<AppSettings>(File.ReadAllText(FilePath));
-                    if (s != null) return s;
+                    if (s != null) { s.Normalize(); return s; }
                 }
             }
             catch (Exception ex)

@@ -158,6 +158,16 @@ namespace RogControl.Services
                 var v = Environment.OSVersion.Version;
                 return v.Build >= 22000 ? P("Windows build " + v.Build) : W("Windows build " + v.Build + " (older than Windows 11)", "The power mode overlay may not work");
             }));
+            l.Add(Check(ENV, "Prerequisites (.NET, winget, starter)", () =>
+            {
+                string starter = System.IO.Path.Combine(AppContext.BaseDirectory, "RogControl.exe");
+                string o;
+                int c = Proc.Run("winget", "--version", out o, 15000);
+                string t = ".NET " + Environment.Version + ", winget " + (c == 0 ? o.Trim() : "not found") + ", starter " + (File.Exists(starter) ? "present" : "missing");
+                if (!File.Exists(starter)) return W(t, "Start RogControl through RogControl.exe so prerequisites are installed and updated");
+                if (c != 0) return W(t, "Install 'App Installer' from the Microsoft Store; without winget prerequisites are not installed or updated");
+                return P(t + (s.PrereqAutoUpdate ? ", daily update check on" : ", daily update check off"));
+            }));
             l.Add(Check(ENV, "Settings and log folder writable", () =>
             {
                 string p = System.IO.Path.Combine(Log.Dir, "selftest.tmp");
@@ -190,8 +200,8 @@ namespace RogControl.Services
                 if (threads != Environment.ProcessorCount) return W(t + ", but Windows reports " + Environment.ProcessorCount + " logical processors", "The thread-to-core labels on the Dashboard may be off");
                 if (!CpuTopology.FromWindows) return W(t + " (estimated: Windows did not report the topology)", "The thread-to-core labels on the Dashboard are a guess");
                 int sensors = _e.Cpu.Cores.Count;
-                if (sensors > 0 && sensors != topo.Count) return W(t + ", but the sensors report " + sensors + " cores", "The Dashboard falls back to numbering threads in order");
-                return P(t + (sensors > 0 ? ", matches the " + sensors + " core sensors" : ""));
+                if (sensors > 0 && sensors != topo.Count) return W(t + "; sensors: " + SensorService.Layout, "The Dashboard shows the cores as the sensors report them");
+                return P(t + "; sensors: " + SensorService.Layout);
             }));
             l.Add(Check(SEN, "CPU package power", () =>
                 double.IsNaN(_e.Cpu.PackageW) ? W("No package power sensor", "The Dashboard shows n/a for CPU power; PawnIO may be missing") : P(_e.Cpu.PackageW.ToString("0") + " W")));
@@ -215,7 +225,7 @@ namespace RogControl.Services
                 bool? on = PowerNative.EnergySaverOn();
                 var th = PowerNative.Read("SCHEME_CURRENT", "SUB_ENERGYSAVER", "ESBATTTHRESHOLD");
                 string t = "Energy saver is " + (on == null ? "unknown" : on.Value ? "on" : "off") + ", threshold " + DiagnosticsService.Fmt(th) + " (plugged in/battery)"
-                    + (s.UseEnergySaver ? ", RogControl switches it with the profile" : ", RogControl leaves it alone");
+                    + (s.UseEnergySaver ? ", RogControl: " + _e.Power.EnergySaverStatus : ", RogControl leaves it alone");
                 if (on == null) return W(t, "Windows does not report the energy saver state");
                 if (s.UseEnergySaver && !PowerNative.EnergySaverWorksOnAc) return W(t, "Before Windows 11 24H2 energy saver only works on battery");
                 return P(t);

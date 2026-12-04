@@ -160,11 +160,69 @@ namespace RogControl.Services
                 }
                 foreach (var c in cores.Values)
                     if (double.IsNaN(c.Load) && c.LoadCount > 0) c.Load = c.LoadSum / c.LoadCount;
-                r.Cores = cores.Values.OrderBy(c => c.Index).ToList();
+                r.Cores = MapToTopology(cores);
                 r.Ok = true;
             }
             catch (Exception ex) { Log.Warn("CPU sensor read failed: " + ex.Message); }
             return r;
+        }
+
+        // How the sensor entries were matched to the cores Windows reports (for Diagnostics and the Self-test).
+        public static string Layout = "not read yet";
+        static string _layoutLogged = "";
+
+        // LibreHardwareMonitor sometimes lists every thread as its own "CPU Core #n" (32 "cores" on a 16-core, 32-thread CPU)
+        // when it cannot pair the threads of a core. Windows always knows the real layout, so the sensors are mapped onto it:
+        // the result has one entry per physical core, with the loads of its threads.
+        static List<CoreReading> MapToTopology(Dictionary<int, CoreReading> raw)
+        {
+            var list = raw.Values.OrderBy(c => c.Index).ToList();
+            var topo = CpuTopology.Cores;
+            int lps = topo.Sum(t => t.Threads.Count);
+            string layout;
+            List<CoreReading> result = list;
+            if (!CpuTopology.FromWindows || list.Count == 0)
+                layout = list.Count + " core entries from the sensors (Windows topology not available)";
+            else if (list.Count == topo.Count)
+                layout = list.Count + " cores from the sensors, matching Windows";
+            else if (list.Count == lps && lps > topo.Count && list.All(c => c.ThreadLoads.Count == 0))
+            {
+                // Entry k (in sensor order) is Windows CPU k. Clocks may still come per physical core (fewer entries).
+                int withClock = list.Count(c => !double.IsNaN(c.Mhz));
+                bool clockPerCore = withClock == topo.Count;
+                result = new List<CoreReading>();
+                foreach (var t in topo)
+                {
+                    var c = new CoreReading { Index = t.Index + 1 };
+                    double loadSum = 0; int loads = 0;
+                    for (int j = 0; j < t.Threads.Count; j++)
+                    {
+                        int cpu = t.Threads[j];
+                        if (cpu < 0 || cpu >= list.Count) continue;
+                        var src = list[cpu];
+                        c.ThreadLoads[j + 1] = src.Load;
+                        if (!double.IsNaN(src.Load)) { loadSum += src.Load; loads++; }
+                        if (!clockPerCore && !double.IsNaN(src.Mhz) && (double.IsNaN(c.Mhz) || src.Mhz > c.Mhz)) c.Mhz = src.Mhz;
+                        if (!double.IsNaN(src.Temp) && (double.IsNaN(c.Temp) || src.Temp > c.Temp)) c.Temp = src.Temp;
+                    }
+                    if (clockPerCore && t.Index < list.Count) c.Mhz = list[t.Index].Mhz;
+                    c.Load = loads > 0 ? loadSum / loads : double.NaN;
+                    c.LoadSum = loadSum; c.LoadCount = loads;
+                    result.Add(c);
+                }
+                layout = "the sensors list " + list.Count + " threads as cores; mapped onto the " + topo.Count + " cores and " + lps + " threads Windows reports";
+            }
+            else if (list.Count(c => c.ThreadLoads.Count > 0) == topo.Count)
+            {
+                // Loads are per core with threads, but some other sensor (clock, temperature) is numbered per thread: keep the cores.
+                result = list.Where(c => c.ThreadLoads.Count > 0).ToList();
+                layout = topo.Count + " cores with threads from the sensors (" + (list.Count - topo.Count) + " extra clock or temperature entries ignored)";
+            }
+            else
+                layout = list.Count + " core entries from the sensors, but Windows reports " + topo.Count + " cores and " + lps + " threads (shown as the sensors report them)";
+            Layout = layout;
+            if (layout != _layoutLogged) { _layoutLogged = layout; Log.Info("CPU sensors: " + layout); }
+            return result;
         }
 
         public double ReadCpuTemp() { return ReadCpu().MaxTemp; }

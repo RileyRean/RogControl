@@ -34,8 +34,11 @@ namespace RogControl.Services
             var findings = new List<string>();
             sb.AppendLine("=== RogControl diagnostics " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ===");
             sb.AppendLine("Dry run: " + (s.DryRun ? "ON (nothing is written)" : "off"));
+            sb.AppendLine("Version " + UpdateService.Current + " on .NET " + Environment.Version + ", " + (Environment.Is64BitProcess ? "64-bit" : "32-bit"));
             sb.AppendLine("Power mode: " + e.Mode + ", state: " + e.Power.Current + ", reason: " + e.Power.Reason);
-            sb.AppendLine("Game: " + (e.Game ?? "none") + ", charger: " + e.ChargerNow.Text);
+            sb.AppendLine("Game: " + (e.Game ?? "none") + ", heavy work: " + (e.Heavy ?? "none") + ", charger: " + e.ChargerNow.Text);
+            sb.AppendLine("Energy saver automation: " + (s.UseEnergySaver ? e.Power.EnergySaverStatus + (e.Busy != null ? " - held off by " + e.Busy : "") : "off")
+                + "; smoothed load CPU " + (double.IsNaN(e.Power.CpuAverage) ? "n/a" : e.Power.CpuAverage.ToString("0") + "%") + ", GPU " + (double.IsNaN(e.Power.GpuAverage) ? "n/a" : e.Power.GpuAverage.ToString("0") + "%"));
             sb.AppendLine("RogControl saver limits: CPU cap " + (s.SaverCpuCap ? "ON (" + s.SaverMaxCpuPercent + "%)" : "off") + ", saver boost mode " + s.SaverBoostMode + ", never limit in games: " + s.NoCapInGame);
             sb.AppendLine();
 
@@ -57,6 +60,7 @@ namespace RogControl.Services
 
             var clocks = e.Cpu.Cores.Where(x => !double.IsNaN(x.Mhz)).Select(x => x.Mhz).ToList();
             var topo = CpuTopology.Cores;
+            sb.AppendLine("CPU sensors: " + SensorService.Layout);
             sb.AppendLine("CPU topology: " + topo.Count + " cores, " + topo.Sum(x => x.Threads.Count) + " threads, " + CpuTopology.Ccds.Count + " L3 group(s)" + (CpuTopology.FromWindows ? "" : " (estimated)"));
             sb.AppendLine("CPU package power: " + (double.IsNaN(e.Cpu.PackageW) ? "n/a" : e.Cpu.PackageW.ToString("0") + " W") + ", GPU power: " + (double.IsNaN(e.GpuPowerW) ? "n/a" : e.GpuPowerW.ToString("0") + " W") + (double.IsNaN(e.GpuLimitW) ? "" : " (limit " + e.GpuLimitW.ToString("0") + " W)"));
             var smu = RyzenSmu.Shared;
@@ -72,7 +76,7 @@ namespace RogControl.Services
                 string n = null;
                 try { n = p.ProcessName; } catch { }
                 p.Dispose();
-                if (n == null || string.Equals(n, "RogControl", StringComparison.OrdinalIgnoreCase)) continue;
+                if (n == null || n.StartsWith("RogControl", StringComparison.OrdinalIgnoreCase)) continue;
                 if (!MatchesHint(n)) continue;
                 int cnt;
                 procs.TryGetValue(n, out cnt);

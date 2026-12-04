@@ -22,10 +22,12 @@ namespace RogControl.Services
             var s = e.Settings;
             if (s.DryRun)
             {
-                Log.Info("[DRYRUN] Would hand control back to Windows: boost restored, Energy saver 0/20, max CPU state 100%, power mode Balanced, refresh rate maximum, charge limit 100%, NVIDIA GPU on, fans to firmware");
+                Log.Info("[DRYRUN] Would hand control back to Windows: boost restored, energy saver off if RogControl turned it on, energy saver threshold 0/20, max CPU state 100%, power mode Balanced, refresh rate maximum, charge limit 100%, NVIDIA GPU on, fans to firmware");
                 return "Dry run is ON: nothing was changed. Turn dry run off to do this for real.";
             }
             var lines = new List<string>();
+            lines.Add(e.Power.EnergySaverOffIfOurs());
+            lines.Add(e.Power.VisualEffectsRestore());
             lines.Add(BoostGuard.RestoreNow());
 
             bool es = Pc("/setacvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD 0");
