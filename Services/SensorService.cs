@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Runtime.InteropServices;
 using LibreHardwareMonitor.Hardware;
 
 namespace RogControl.Services
@@ -21,6 +22,8 @@ namespace RogControl.Services
         public double Temp = double.NaN;
         public double LoadSum;
         public int LoadCount;
+        // Load of each logical core (thread) of this physical core, keyed by thread number (1, 2, ...).
+        public Dictionary<int, double> ThreadLoads = new Dictionary<int, double>();
     }
 
     public class CpuReading
@@ -32,12 +35,34 @@ namespace RogControl.Services
         public List<KeyValuePair<string, double>> Temps = new List<KeyValuePair<string, double>>();
     }
 
+    // NVIDIA's own management library: reading it does not start a process, unlike nvidia-smi.
+    static class Nvml
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        public struct Util
+        {
+            public uint Gpu;
+            public uint Memory;
+        }
+
+        [DllImport("nvml.dll", EntryPoint = "nvmlInit_v2")]
+        public static extern int Init();
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetHandleByIndex_v2")]
+        public static extern int GetHandle(uint index, out IntPtr device);
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetUtilizationRates")]
+        public static extern int GetUtil(IntPtr device, out Util util);
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetTemperature")]
+        public static extern int GetTemp(IntPtr device, int sensor, out uint temp);
+    }
+
     public class SensorService : IDisposable
     {
         Computer _pc;
         GpuReading _gpuLast = new GpuReading();
         DateTime _gpuAt = DateTime.MinValue;
         bool _gpuWarned;
+        bool _nvmlInit, _nvmlBad;
+        IntPtr _nvmlDev = IntPtr.Zero;
 
         public SensorService()
         {
@@ -45,16 +70,28 @@ namespace RogControl.Services
             catch (Exception ex) { Log.Error("CPU sensor init failed (run as admin): " + ex.Message); _pc = null; }
         }
 
-        static bool TryCore(string name, out int idx, out bool thread)
+        // Reads 'CPU Core #3' or 'CPU Core #3 Thread #2'. thr is 0 for the physical core and the thread number for a logical core.
+        static bool TryCore(string name, out int idx, out int thr)
         {
-            idx = 0; thread = false;
+            idx = 0; thr = 0;
             int c = name.IndexOf("Core #", StringComparison.OrdinalIgnoreCase);
             if (c < 0) return false;
             int i = c + 6, n = 0, digits = 0;
             while (i < name.Length && char.IsDigit(name[i])) { n = n * 10 + (name[i] - '0'); i++; digits++; }
             if (digits == 0) return false;
             idx = n;
-            thread = name.IndexOf("Thread", i, StringComparison.OrdinalIgnoreCase) >= 0;
+            int t = name.IndexOf("Thread", i, StringComparison.OrdinalIgnoreCase);
+            if (t >= 0)
+            {
+                int j = name.IndexOf('#', t);
+                int m = 0, d = 0;
+                if (j >= 0)
+                {
+                    j++;
+                    while (j < name.Length && char.IsDigit(name[j])) { m = m * 10 + (name[j] - '0'); j++; d++; }
+                }
+                thr = d > 0 ? Math.Max(1, m) : 1;
+            }
             return true;
         }
 
@@ -81,27 +118,27 @@ namespace RogControl.Services
                         if (!s.Value.HasValue) continue;
                         double v = s.Value.Value;
                         string name = s.Name ?? "";
-                        int idx; bool thread;
+                        int idx; int thr;
                         if (s.SensorType == SensorType.Temperature)
                         {
                             if (v <= 0 || v > 125 || name.IndexOf("Distance", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                             if (double.IsNaN(r.MaxTemp) || v > r.MaxTemp) r.MaxTemp = v;
-                            if (TryCore(name, out idx, out thread)) Core(cores, idx).Temp = v;
+                            if (TryCore(name, out idx, out thr)) Core(cores, idx).Temp = v;
                             else r.Temps.Add(new KeyValuePair<string, double>(name, v));
                         }
                         else if (s.SensorType == SensorType.Load)
                         {
                             if (name == "CPU Total") r.TotalLoad = v;
-                            else if (TryCore(name, out idx, out thread))
+                            else if (TryCore(name, out idx, out thr))
                             {
                                 var c = Core(cores, idx);
-                                if (thread) { c.LoadSum += v; c.LoadCount++; }
+                                if (thr > 0) { c.ThreadLoads[thr] = v; c.LoadSum += v; c.LoadCount++; }
                                 else c.Load = v;
                             }
                         }
                         else if (s.SensorType == SensorType.Clock)
                         {
-                            if (!TryCore(name, out idx, out thread)) continue;
+                            if (!TryCore(name, out idx, out thr)) continue;
                             var c = Core(cores, idx);
                             bool eff = name.IndexOf("Effective", StringComparison.OrdinalIgnoreCase) >= 0;
                             if (!eff || double.IsNaN(c.Mhz)) c.Mhz = v;
@@ -129,9 +166,39 @@ namespace RogControl.Services
             return _gpuLast;
         }
 
+        bool TryNvml(GpuReading r)
+        {
+            if (_nvmlBad) return false;
+            try
+            {
+                if (!_nvmlInit)
+                {
+                    if (Nvml.Init() != 0) { _nvmlBad = true; Log.Info("GPU sensor: NVML is not available, using nvidia-smi"); return false; }
+                    if (Nvml.GetHandle(0, out _nvmlDev) != 0) { _nvmlBad = true; Log.Info("GPU sensor: NVML found no GPU, using nvidia-smi"); return false; }
+                    _nvmlInit = true;
+                    Log.Info("GPU sensor: using NVML (no nvidia-smi process on every read)");
+                }
+                Nvml.Util u;
+                uint t;
+                if (Nvml.GetUtil(_nvmlDev, out u) != 0 || Nvml.GetTemp(_nvmlDev, 0, out t) != 0) { _nvmlInit = false; return false; }
+                r.Util = (int)u.Gpu;
+                r.Temp = t;
+                r.Ok = true;
+                _gpuWarned = false;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                _nvmlBad = true;
+                Log.Info("GPU sensor: NVML failed (" + ex.GetType().Name + "), using nvidia-smi");
+                return false;
+            }
+        }
+
         public GpuReading ReadGpu()
         {
             var r = new GpuReading();
+            if (TryNvml(r)) return r;
             string o;
             int code = Proc.Run("nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu --format=csv,noheader,nounits", out o, 4000);
             if (code != 0 || string.IsNullOrWhiteSpace(o))

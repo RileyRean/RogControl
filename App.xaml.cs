@@ -27,6 +27,7 @@ namespace RogControl
             UiPatches.Install(_win);
             KeyboardColorHelper.Install(_win);
             GeneralExtras.Install(_win);
+            FanExtras.Install(_win);
             Updater.Start();
             // Without this, hiding the window to the tray on close would block Windows logoff and shutdown.
             SessionEnding += (s, a) => { if (_win != null) _win.Exiting = true; };

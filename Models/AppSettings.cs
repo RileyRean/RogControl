@@ -102,6 +102,8 @@ namespace RogControl.Models
         public double FanRampUpSeconds { get; set; } = 4;
         public double FanRampDownSeconds { get; set; } = 20;
         public double FanSuddenRiseC { get; set; } = 4;
+        // Temperatures are averaged over this many seconds before the fan curve is read (G-Helper uses 6). 0 = no averaging.
+        public double FanTempAvgSeconds { get; set; } = 6;
         public List<FanPoint> CpuFanCurve { get; set; } = DefaultCurve();
         public List<FanPoint> GpuFanCurve { get; set; } = DefaultCurve();
         public bool MidFanEnabled { get; set; } = false;
@@ -117,6 +119,8 @@ namespace RogControl.Models
         public int KeyboardSpeed { get; set; } = 1;
         public bool KeyboardSetBrightness { get; set; } = false;
         public int KeyboardBrightness { get; set; } = 3;
+        // Colours the user saved in the colour picker (hex RRGGBB, at most 10).
+        public List<string> SavedColors { get; set; } = new List<string>();
 
         public bool StartWithWindows { get; set; } = false;
         public bool StartMinimized { get; set; } = false;

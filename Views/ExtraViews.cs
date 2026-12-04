@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
@@ -6,16 +7,27 @@ using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Threading;
 using RogControl.Services;
 
 namespace RogControl
 {
-    // Adds the extra tabs and the Dashboard CPU card without touching MainWindow.xaml.
+    // Adds the extra tabs and rebuilds the Dashboard layout without touching MainWindow.xaml.
     public static class UiExtras
     {
         public static Brush Br(string hex) { return (Brush)new BrushConverter().ConvertFromString(hex); }
+
+        public static void CardStyle(Border b, Thickness margin)
+        {
+            b.Background = Br("#242424");
+            b.BorderBrush = Br("#373737");
+            b.BorderThickness = new Thickness(1);
+            b.CornerRadius = new CornerRadius(6);
+            b.Padding = new Thickness(14, 10, 14, 10);
+            b.Margin = margin;
+        }
 
         public static void Install(MainWindow w)
         {
@@ -26,11 +38,7 @@ namespace RogControl
                 var engine = w.Engine;
                 InsertBeforeLast(tabs, "Advanced", new AdvancedView(engine));
                 InsertBeforeLast(tabs, "Diagnostics", new DiagnosticsView(engine));
-                var dash = tabs.Items.Count > 0 ? tabs.Items[0] as TabItem : null;
-                var sv = dash != null ? dash.Content as ScrollViewer : null;
-                var panel = sv != null ? sv.Content as StackPanel : null;
-                if (panel != null) panel.Children.Insert(Math.Min(1, panel.Children.Count), new CpuCard(engine));
-                else Log.Warn("CPU card not added: Dashboard layout not recognised");
+                DashboardLayout.Apply(w, tabs);
             }
             catch (Exception ex) { Log.Error("Installing the extra tabs failed: " + ex); }
         }
@@ -39,6 +47,87 @@ namespace RogControl
         {
             var item = new TabItem { Header = header, Content = content };
             tabs.Items.Insert(Math.Max(0, tabs.Items.Count - 1), item);
+        }
+    }
+
+    // Regroups the twelve Dashboard cards into sections and adds the fan control and CPU cards.
+    internal static class DashboardLayout
+    {
+        static Border CardOf(FrameworkElement tv)
+        {
+            DependencyObject d = LogicalTreeHelper.GetParent(tv);
+            while (d != null && !(d is Border)) d = LogicalTreeHelper.GetParent(d);
+            return d as Border;
+        }
+
+        static TextBlock Head(string t)
+        {
+            return new TextBlock { Text = t, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = UiExtras.Br("#A8A8A8"), Margin = new Thickness(0, 10, 0, 6) };
+        }
+
+        static UniformGrid Row(int cols, params Border[] cards)
+        {
+            var g = new UniformGrid { Columns = cols };
+            foreach (var c in cards) g.Children.Add(c);
+            return g;
+        }
+
+        public static void Apply(MainWindow w, TabControl tabs)
+        {
+            var dash = tabs.Items.Count > 0 ? tabs.Items[0] as TabItem : null;
+            var sv = dash != null ? dash.Content as ScrollViewer : null;
+            var panel = sv != null ? sv.Content as StackPanel : null;
+            var old = panel != null ? panel.Children.OfType<UniformGrid>().FirstOrDefault() : null;
+            if (old == null) { Log.Warn("Dashboard layout not recognised: cards not rearranged"); return; }
+
+            Border cpuT = CardOf(w.tvCpuTemp), gpuT = CardOf(w.tvGpuTemp), eff = CardOf(w.tvEffTemp), gpuL = CardOf(w.tvGpuLoad);
+            Border cpuF = CardOf(w.tvCpuFan), gpuF = CardOf(w.tvGpuFan), midF = CardOf(w.tvMidFan);
+            Border hz = CardOf(w.tvHz), chg = CardOf(w.tvCharger), bat = CardOf(w.tvBatt), hlt = CardOf(w.tvBattHealth), ps = CardOf(w.tvPState);
+            var all = new[] { cpuT, gpuT, eff, gpuL, cpuF, gpuF, midF, hz, chg, bat, hlt, ps };
+            if (all.Any(x => x == null)) { Log.Warn("Dashboard cards not found: layout left as it was"); return; }
+
+            old.Children.Clear();
+            int at = panel.Children.IndexOf(old);
+            panel.Children.RemoveAt(at);
+            var parts = new List<UIElement>
+            {
+                Head("Temperatures and load"), Row(4, cpuT, gpuT, eff, gpuL),
+                Head("Fans"), Row(3, cpuF, gpuF, midF), new FanStateCard(w.Engine),
+                Head("Power, battery and screen"), Row(4, ps, bat, hlt, chg, hz),
+                Head("CPU cores and threads (each logical core has its own column)"), new CpuCard(w.Engine)
+            };
+            foreach (var p in parts) panel.Children.Insert(at++, p);
+            w.txFan.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    public class FanStateCard : Border
+    {
+        readonly Engine _e;
+        readonly TextBlock _value = new TextBlock { FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = UiExtras.Br("#F0F0F0") };
+        readonly TextBlock _state = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), Foreground = UiExtras.Br("#A8A8A8") };
+        readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+
+        public FanStateCard(Engine e)
+        {
+            _e = e;
+            UiExtras.CardStyle(this, new Thickness(0, 0, 8, 8));
+            var stack = new StackPanel();
+            stack.Children.Add(new TextBlock { Text = "Fan control (linked CPU and GPU temperature)", FontSize = 12, Foreground = UiExtras.Br("#A8A8A8") });
+            stack.Children.Add(_value);
+            stack.Children.Add(_state);
+            Child = stack;
+            _timer.Tick += (s, a) => UpdateView(false);
+            _timer.Start();
+            UpdateView(true);
+        }
+
+        void UpdateView(bool force)
+        {
+            if (!force && !IsVisible) return;
+            double t = _e.Fans.EffectiveTemp;
+            _value.Text = double.IsNaN(t) ? "firmware control" : t.ToString("0") + " C effective";
+            _state.Text = string.IsNullOrEmpty(_e.FanStatus) ? "waiting for the first reading..." : _e.FanStatus;
         }
     }
 
@@ -53,33 +142,27 @@ namespace RogControl
         public CpuCard(Engine e)
         {
             _e = e;
-            Background = UiExtras.Br("#242424");
-            BorderBrush = UiExtras.Br("#373737");
-            BorderThickness = new Thickness(1);
-            CornerRadius = new CornerRadius(6);
-            Padding = new Thickness(14, 10, 14, 10);
-            Margin = new Thickness(0, 4, 8, 8);
-            var label = new TextBlock { Text = "CPU", FontSize = 12, Foreground = UiExtras.Br("#A8A8A8") };
+            UiExtras.CardStyle(this, new Thickness(0, 0, 8, 8));
             _temps.Foreground = UiExtras.Br("#A8A8A8");
             var stack = new StackPanel();
-            stack.Children.Add(label);
             stack.Children.Add(_summary);
             stack.Children.Add(_temps);
             stack.Children.Add(_cores);
             Child = stack;
-            _timer.Tick += (s, a) => UpdateView();
+            _timer.Tick += (s, a) => UpdateView(false);
             _timer.Start();
-            UpdateView();
+            UpdateView(true);
         }
 
         static string Pct(double v) { return double.IsNaN(v) ? "n/a" : v.ToString("0") + "%"; }
         static string Mhz(double v) { return double.IsNaN(v) ? "n/a" : v.ToString("0"); }
         static string Deg(double v) { return double.IsNaN(v) ? "n/a" : v.ToString("0") + " C"; }
 
-        void UpdateView()
+        void UpdateView(bool force)
         {
             try
             {
+                if (!force && !IsVisible) return;
                 var c = _e.Cpu;
                 if (c == null) return;
                 var clocks = c.Cores.Where(x => !double.IsNaN(x.Mhz)).Select(x => x.Mhz).ToList();
@@ -97,10 +180,25 @@ namespace RogControl
 
                 if (c.Cores.Count == 0) { _cores.Text = "No per-core sensors reported."; return; }
                 bool showTemp = c.Cores.Any(x => !double.IsNaN(x.Temp));
+                int tc = c.Cores.Max(x => x.ThreadLoads.Count);
                 var sb = new StringBuilder();
-                sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "{0,-7}{1,7}{2,9}{3}", "Core", "Load", "MHz", showTemp ? "     Temp" : ""));
+                sb.Append("Core".PadRight(7));
+                for (int i = 1; i <= tc; i++) sb.Append(("Thread " + i).PadLeft(10));
+                sb.Append("Load".PadLeft(8)).Append("MHz".PadLeft(8));
+                if (showTemp) sb.Append("Temp".PadLeft(9));
+                sb.AppendLine();
                 foreach (var core in c.Cores)
-                    sb.AppendLine(string.Format(CultureInfo.InvariantCulture, "{0,-7}{1,7}{2,9}{3}", "#" + core.Index, Pct(core.Load), Mhz(core.Mhz), showTemp ? "  " + Deg(core.Temp).PadLeft(7) : ""));
+                {
+                    sb.Append(("#" + core.Index).PadRight(7));
+                    for (int i = 1; i <= tc; i++)
+                    {
+                        double v;
+                        sb.Append((core.ThreadLoads.TryGetValue(i, out v) ? Pct(v) : "-").PadLeft(10));
+                    }
+                    sb.Append(Pct(core.Load).PadLeft(8)).Append(Mhz(core.Mhz).PadLeft(8));
+                    if (showTemp) sb.Append(Deg(core.Temp).PadLeft(9));
+                    sb.AppendLine();
+                }
                 _cores.Text = sb.ToString().TrimEnd();
             }
             catch (Exception ex) { Log.Debug("CPU card update failed: " + ex.Message); }
@@ -230,10 +328,12 @@ namespace RogControl
         readonly TextBox _uvArgs = new TextBox();
         readonly TextBox _uvOffset = new TextBox { Width = 70 };
         readonly TextBox _uvMin = new TextBox { Width = 70 };
-        readonly TextBox _uvMax = new TextBox { Width = 70 };
+        readonly TextBlock _negWarn = new TextBlock { Foreground = UiExtras.Br("#FFB74D"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) };
         readonly CheckBox _uvStart = new CheckBox { Content = "Re-apply the offset at startup and after sleep" };
         readonly TextBlock _uvStatus = new TextBlock { Foreground = UiExtras.Br("#A8A8A8"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
         readonly TextBlock _saved = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = UiExtras.Br("#A8A8A8"), Margin = new Thickness(6, 0, 0, 0) };
+
+        const string NegHint = "Only NEGATIVE numbers are accepted here (for example -15; 0 means no offset). A minus sign is added for you, and positive values are blocked because they would raise the voltage.";
 
         public AdvancedView(Engine e)
         {
@@ -242,7 +342,7 @@ namespace RogControl
 
             p.Children.Add(Head("Performance guard and log"));
             p.Children.Add(_noCap);
-            p.Children.Add(Line("GPU sensor (nvidia-smi) refresh every (seconds, 0 = every poll)", _gpuPoll));
+            p.Children.Add(Line("GPU sensor refresh every (seconds, 0 = every poll)", _gpuPoll));
             p.Children.Add(_verbose);
 
             p.Children.Add(Head("Variable refresh rate (dynamic refresh)"));
@@ -261,9 +361,9 @@ namespace RogControl
             p.Children.Add(new TextBlock { Text = "Arguments", Margin = new Thickness(0, 8, 0, 3) });
             p.Children.Add(_uvArgs);
             p.Children.Add(Note("{offset} becomes the offset (for example -20). {hex} becomes the 0x... form some tools expect (0x100000 minus the amount for negative values). RogControl cannot check which flag your tool version uses; read its help first."));
-            p.Children.Add(Line("Offset to apply", _uvOffset));
-            p.Children.Add(Line("Lowest allowed offset (default -40)", _uvMin));
-            p.Children.Add(Line("Highest allowed offset (default 0)", _uvMax));
+            p.Children.Add(Line("Offset to apply (negative only)", _uvOffset));
+            p.Children.Add(Line("Lowest allowed offset (negative only, default -40)", _uvMin));
+            p.Children.Add(_negWarn);
             p.Children.Add(_uvStart);
             var uvRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
             var uvApply = new Button { Content = "Apply offset now" };
@@ -281,6 +381,9 @@ namespace RogControl
             saveRow.Children.Add(save);
             saveRow.Children.Add(_saved);
             p.Children.Add(saveRow);
+
+            MakeNegative(_uvOffset);
+            MakeNegative(_uvMin);
 
             Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = p };
             IsVisibleChanged += (s, a) => { if (IsVisible) Load(); };
@@ -305,6 +408,52 @@ namespace RogControl
             return Math.Max(min, Math.Min(max, v));
         }
 
+        // Always returns zero or a negative number in -100..0, whatever the box contains.
+        static int NegInt(string t, int def)
+        {
+            string digits = new string((t ?? "").Where(ch => ch >= '0' && ch <= '9').ToArray());
+            if (digits.Length == 0) return def;
+            int v;
+            if (!int.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) return def;
+            return v == 0 ? 0 : -Math.Min(100, v);
+        }
+
+        void Flash()
+        {
+            _negWarn.Text = "Blocked: only negative numbers are allowed (for example -15). " + NegHint;
+            _negWarn.Foreground = UiExtras.Br("#FF6E6E");
+        }
+
+        // Typed digits get a minus sign in front, every other character is blocked, pasted text is filtered, and leaving the box normalises the value.
+        void MakeNegative(TextBox t)
+        {
+            t.PreviewTextInput += (s, a) =>
+            {
+                a.Handled = true;
+                foreach (char ch in a.Text)
+                    if (!(ch >= '0' && ch <= '9') && ch != '-') { Flash(); return; }
+                string cur = t.Text ?? "";
+                int start = Math.Min(t.SelectionStart, cur.Length);
+                int len = Math.Min(t.SelectionLength, cur.Length - start);
+                string next = cur.Remove(start, len).Insert(start, a.Text);
+                string body = new string(next.Where(ch => ch >= '0' && ch <= '9').ToArray());
+                if (body.Length > 3) { Flash(); return; }
+                string neg = body.Length == 0 ? "-" : "-" + body;
+                t.Text = neg;
+                t.CaretIndex = neg.Length;
+            };
+            DataObject.AddPastingHandler(t, (s, a) =>
+            {
+                a.CancelCommand();
+                string txt = a.SourceDataObject.GetData(DataFormats.UnicodeText) as string;
+                string digits = new string((txt ?? "").Where(ch => ch >= '0' && ch <= '9').ToArray());
+                if (digits.Length == 0 || digits.Length > 3 || (txt ?? "").Trim().StartsWith("+")) { Flash(); return; }
+                t.Text = "-" + digits;
+                t.CaretIndex = t.Text.Length;
+            });
+            t.LostFocus += (s, a) => { t.Text = NegInt(t.Text, 0).ToString(CultureInfo.InvariantCulture); };
+        }
+
         void Load()
         {
             var s = _e.Settings;
@@ -318,7 +467,8 @@ namespace RogControl
             _uvArgs.Text = s.UvArgs;
             _uvOffset.Text = s.UvOffset.ToString(CultureInfo.InvariantCulture);
             _uvMin.Text = s.UvMin.ToString(CultureInfo.InvariantCulture);
-            _uvMax.Text = s.UvMax.ToString(CultureInfo.InvariantCulture);
+            _negWarn.Text = NegHint;
+            _negWarn.Foreground = UiExtras.Br("#FFB74D");
             _uvStart.IsChecked = s.UvApplyOnStart;
             _uvStatus.Text = "Last result: " + _e.Undervolt.Status;
         }
@@ -333,9 +483,8 @@ namespace RogControl
             s.UvAck = _uvAck.IsChecked == true;
             s.UvExePath = _uvExe.Text.Trim();
             s.UvArgs = _uvArgs.Text.Trim();
-            s.UvMin = ParseInt(_uvMin.Text, -40, -100, 0);
-            s.UvMax = ParseInt(_uvMax.Text, 0, 0, 20);
-            s.UvOffset = ParseInt(_uvOffset.Text, 0, -100, 20);
+            s.UvMin = NegInt(_uvMin.Text, -40);
+            s.UvOffset = NegInt(_uvOffset.Text, 0);
             s.UvApplyOnStart = _uvStart.IsChecked == true;
             _e.SettingsChanged();
         }

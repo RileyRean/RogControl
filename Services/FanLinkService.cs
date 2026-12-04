@@ -7,6 +7,8 @@ namespace RogControl.Services
 {
     // CPU and GPU fans follow max(CPU temp, GPU temp); each fan keeps its own curve.
     // An optional third (mid) fan has its own curve and follows CPU, GPU or the higher of both.
+    // Temperatures are averaged over FanTempAvgSeconds (G-Helper uses 6) before the curve is read;
+    // the safety temperature and the sudden-rise jump use the raw values.
     // Firmware curves are rewritten as flat curves at the computed percentage,
     // with a failsafe ramp above the current temperature in case the app dies.
     public class FanLinkService
@@ -14,6 +16,7 @@ namespace RogControl.Services
         static readonly byte[] TempPoints = { 30, 40, 50, 60, 70, 80, 90, 100 };
         double _curCpu = -1, _curGpu = -1, _curMid = -1;
         double _lastT = double.NaN, _lastWriteT = double.NaN;
+        double _smCpu = double.NaN, _smGpu = double.NaN;
         DateTime _lastTick = DateTime.MinValue;
         int _lastCpu = -100, _lastGpu = -100, _lastMid = -100;
         DateTime _lastWrite = DateTime.MinValue;
@@ -60,6 +63,12 @@ namespace RogControl.Services
             return cur;
         }
 
+        static double Smooth(double prev, double x, double dt, double avgSeconds)
+        {
+            if (double.IsNaN(prev) || avgSeconds <= 0 || dt <= 0) return x;
+            return prev + (x - prev) * Math.Min(1.0, dt / avgSeconds);
+        }
+
         public string Tick(double cpuT, double gpuT, AppSettings s, AsusAcpi acpi, bool dry)
         {
             if (!s.FanLinkEnabled) { Reset(acpi, dry); return "Linked fans disabled (firmware control)"; }
@@ -69,20 +78,24 @@ namespace RogControl.Services
                 return "CPU or GPU temperature missing - firmware control (both are required; is PawnIO installed?)";
             }
 
-            double t = Math.Max(cpuT, gpuT);
+            DateTime now = DateTime.Now;
+            double dt = _lastTick == DateTime.MinValue ? 0 : Math.Min(10, Math.Max(0.1, (now - _lastTick).TotalSeconds));
+            double avg = Math.Max(0, s.FanTempAvgSeconds);
+            _smCpu = Smooth(_smCpu, cpuT, dt, avg);
+            _smGpu = Smooth(_smGpu, gpuT, dt, avg);
+            double raw = Math.Max(cpuT, gpuT);
+            double t = Math.Max(_smCpu, _smGpu);
             EffectiveTemp = t;
             bool midOn = s.MidFanEnabled && MidSupported;
-            double tMid = s.MidFanSource == "gpu" ? gpuT : s.MidFanSource == "max" ? t : cpuT;
+            double tMid = s.MidFanSource == "gpu" ? _smGpu : s.MidFanSource == "max" ? t : _smCpu;
             int tgtC = Interp(s.CpuFanCurve, t);
             int tgtG = Interp(s.GpuFanCurve, t);
             int tgtM = midOn ? Interp(s.MidFanCurve, tMid) : 0;
-            bool safety = t >= s.FanSafetyTemp;
+            bool safety = raw >= s.FanSafetyTemp;
             if (safety) { tgtC = 100; tgtG = 100; if (midOn) tgtM = 100; }
 
-            DateTime now = DateTime.Now;
-            double dt = _lastTick == DateTime.MinValue ? 0 : Math.Min(10, Math.Max(0.1, (now - _lastTick).TotalSeconds));
-            bool sudden = s.FanSuddenRiseC > 0 && !double.IsNaN(_lastT) && (t - _lastT) >= s.FanSuddenRiseC;
-            _lastT = t;
+            bool sudden = s.FanSuddenRiseC > 0 && !double.IsNaN(_lastT) && (raw - _lastT) >= s.FanSuddenRiseC;
+            _lastT = raw;
             _lastTick = now;
             bool instantUp = safety || sudden;
             _curCpu = Step(_curCpu, tgtC, dt, instantUp, s);
@@ -169,6 +182,7 @@ namespace RogControl.Services
         {
             _curCpu = -1; _curGpu = -1; _curMid = -1;
             _lastT = double.NaN; _lastWriteT = double.NaN;
+            _smCpu = double.NaN; _smGpu = double.NaN;
             _lastTick = DateTime.MinValue;
             Restore(acpi, dry);
         }
