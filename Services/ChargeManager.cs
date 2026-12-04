@@ -1,5 +1,4 @@
 using System;
-using System.Globalization;
 using Microsoft.Win32;
 using RogControl.Models;
 
@@ -40,7 +39,11 @@ namespace RogControl.Services
             }
             int target;
             string status;
-            if (!b.OnAc) { target = 100; status = "On battery - limit lifted to 100% for next charge"; }
+            if (!b.OnAc)
+            {
+                if (!s.ChargeLimitEnabled && (_lastApplied < 0 || _lastApplied >= 100)) return "On battery - charge limit not managed";
+                target = 100; status = "On battery - limit lifted to 100% for next charge";
+            }
             else
             {
                 double mins = _pluggedSince.HasValue ? (DateTime.Now - _pluggedSince.Value).TotalMinutes : 0;
@@ -58,7 +61,12 @@ namespace RogControl.Services
                 }
                 else if (FullOverride) { target = 100; status = "Full charge override active until unplugged"; }
                 else if (ApplyOverride) { target = Clamp(s.ChargeLimitPercent); status = "Limit " + target + "% applied manually (until unplugged)"; }
-                else if (!s.ChargeLimitEnabled) { target = 100; status = "Charge limit disabled"; }
+                else if (!s.ChargeLimitEnabled)
+                {
+                    // Not managed: only lift a limit this session set itself; otherwise leave MyASUS's value alone.
+                    if (_lastApplied < 0 || _lastApplied >= 100) return "Charge limit disabled (not managed by RogControl)";
+                    target = 100; status = "Charge limit disabled - lifting the limit RogControl set to 100%";
+                }
                 else if (mins >= s.PluggedMinutesBeforeLimit) { target = Clamp(s.ChargeLimitPercent); status = "Plugged " + (int)mins + " min - limit " + target + "% active"; }
                 else { target = 100; status = "Plugged " + (int)mins + " min - limit " + Clamp(s.ChargeLimitPercent) + "% in " + (int)(s.PluggedMinutesBeforeLimit - mins) + " min"; }
             }
@@ -111,7 +119,7 @@ namespace RogControl.Services
                 using (var k = Registry.LocalMachine.CreateSubKey(AsusOptKey))
                 {
                     if (k == null) return false;
-                    k.SetValue(ChargingRateName, pct.ToString(CultureInfo.InvariantCulture), RegistryValueKind.DWord);
+                    k.SetValue(ChargingRateName, pct, RegistryValueKind.DWord);
                     return true;
                 }
             }

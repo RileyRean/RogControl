@@ -473,7 +473,7 @@ namespace RogControl
 
         void BtnReset_Click(object sender, RoutedEventArgs e)
         {
-            var answer = System.Windows.MessageBox.Show("Reset ALL settings to defaults?\n\nThis restores power, display, charge limit, fan curves, keyboard lighting and startup options. Self-test results are kept. Dry run is turned back on.", "Reset to defaults", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+            var answer = System.Windows.MessageBox.Show("Reset ALL settings to defaults?\n\nThis restores power, display, display colour, charge limit, fan curves, keyboard lighting, undervolt, power limits (switched off) and startup options. Saved profiles and self-test results are kept. Dry run is turned back on.", "Reset to defaults", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (answer != MessageBoxResult.Yes) return;
             var s = Engine.Settings;
             bool hadStart = s.StartWithWindows;
@@ -481,6 +481,15 @@ namespace RogControl
             foreach (var p in typeof(AppSettings).GetProperties())
                 if (p.CanWrite) p.SetValue(s, p.GetValue(def));
             if (hadStart) StartupService.Set(false);
+            // Power limits and display colour live in their own files; switch them off as well.
+            PowerLimitStore.Data.Enabled = false;
+            foreach (var pe in PowerLimitStore.Data.Entries.Values) pe.Use = false;
+            PowerLimitStore.Save();
+            bool colourWasOn = DisplayColorService.Values.Enabled;
+            DisplayColorService.Values.Enabled = false;
+            DisplayColorService.Values.Defaults();
+            DisplayColorService.Save();
+            if (colourWasOn && !s.DryRun) DisplayColorService.Reset();
             _timer.Interval = TimeSpan.FromSeconds(Math.Max(1, s.PollSeconds));
             Engine.SettingsChanged();
             Engine.ReapplyAll();

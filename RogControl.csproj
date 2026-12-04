@@ -14,7 +14,7 @@
     <Version>14.0.0</Version>
   </PropertyGroup>
     <ItemGroup>
-      <PackageReference Include="System.Management" Version="10.0.2" />
+      <PackageReference Include="System.Management" Version="10.0.15" />
       <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
     </ItemGroup>
 </Project>

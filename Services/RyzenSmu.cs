@@ -311,6 +311,8 @@ namespace RogControl.Services
                     {
                         try { owned = _pci.WaitOne(1000); }
                         catch (AbandonedMutexException) { owned = true; }
+                        // Another program (for example a sensor tool) holds the PCI bus: do not talk over it.
+                        if (!owned) return SmuResult.Busy;
                     }
                     Func<uint?> readRsp = () => { uint v; return Read(rsp, out v) ? v : (uint?)null; };
                     uint status;

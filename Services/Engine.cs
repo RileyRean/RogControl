@@ -100,6 +100,19 @@ namespace RogControl.Services
             Power.Current = PState.Unknown;
         }
 
+        // After a profile load: the undervolt follows the new settings. Apply-at-start values are sent again (after the
+        // start delay and the crash guard), and values sent earlier in this session are set back to 0 when the profile has none.
+        public void ProfileUndervoltChanged()
+        {
+            var s = Settings;
+            if (s.UvApplyOnStart && s.UvAck) { _uvStartDone = false; return; }
+            if (s.UvAck && Undervolt.AppliedAt != DateTime.MinValue)
+            {
+                bool dry = s.DryRun;
+                Task.Run(() => Log.Info("Profile without undervolt: " + Undervolt.Reset(s, dry)));
+            }
+        }
+
         public void SettingsChanged()
         {
             Log.Verbose = Settings.VerboseLog;
@@ -205,7 +218,7 @@ namespace RogControl.Services
             if (gaming != Power.GameRunning)
             {
                 Power.GameRunning = gaming;
-                if (s.PowerManagerEnabled && (s.NoCapInGame || s.UseEnergySaver) && Power.Current == PState.Saver)
+                if (s.PowerManagerEnabled && (s.NoCapInGame || s.UseEnergySaver || s.EcoInSaver) && Power.Current == PState.Saver)
                 {
                     Log.Info(gaming ? "Game started while in Silent: " + (s.NoCapInGame ? "performance settings used" : "energy saver off") : "Game ended while in Silent: Silent settings restored");
                     await Task.Run(() => Power.Apply(Power.Current, s, dry, Acpi, true));

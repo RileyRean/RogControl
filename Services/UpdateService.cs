@@ -48,7 +48,10 @@ namespace RogControl.Services
         readonly Engine _e;
         readonly Action _exit;
         Timer _timer;
-        volatile bool _busy;
+        int _busyFlag;
+        bool _busy { get { return Volatile.Read(ref _busyFlag) != 0; } }
+        bool TryBusy() { return Interlocked.CompareExchange(ref _busyFlag, 1, 0) == 0; }
+        void Idle() { Volatile.Write(ref _busyFlag, 0); }
         string _dlError = "";
 
         public string Status = "not checked";
@@ -144,8 +147,7 @@ namespace RogControl.Services
         public async Task<UpdateInfo> CheckAsync(bool auto)
         {
             var info = new UpdateInfo();
-            if (_busy) { Set("Another update step is running."); return Latest ?? info; }
-            _busy = true;
+            if (!TryBusy()) { Set("Another update step is running."); return Latest ?? info; }
             var s = _e.Settings;
             try
             {
@@ -184,7 +186,7 @@ namespace RogControl.Services
                 s.UpdateLastCheck = DateTime.Now;
                 ConfigService.Save(s);
                 Latest = info;
-                _busy = false;
+                Idle();
                 Raise();
             }
             return info;
@@ -314,7 +316,7 @@ namespace RogControl.Services
                 Log.Info("[DRYRUN] Would download " + info.AssetName + " and restart into " + info.Tag);
                 return Set("Dry run is ON: nothing was downloaded or installed.");
             }
-            _busy = true;
+            if (!TryBusy()) return Set("Another update step is running.");
             try
             {
                 // A version started by the old script has the update folder as its working directory, which blocks deleting it.
@@ -365,7 +367,7 @@ namespace RogControl.Services
                 Log.Error("Update failed: " + ex);
                 return Set("Update failed: " + ex.Message);
             }
-            finally { _busy = false; }
+            finally { Idle(); }
         }
     }
 }

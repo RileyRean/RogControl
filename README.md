@@ -26,10 +26,10 @@ Sections for temperatures and load, fans, power/battery/screen, and CPU cores. C
 Save all settings (power, fans, battery, display, keyboard, undervolt, power limits, display colour) as a named profile in the General tab, and switch profiles there, at the top of the Dashboard or in the tray menu. Dry run, the undervolt risk box, start with Windows and the update settings are never changed by a profile, and the update token is not stored in profile files.
 
 ### Power tab
-Four buttons: **Auto, Silent, Balanced, Turbo**. Auto switches by itself: battery or a weak charger means Silent, a detected game or sustained load means Turbo, otherwise your idle profile. A profile sets CPU boost, the Windows power mode and optionally the ASUS firmware mode (experimental, off by default). With **Windows Energy saver** ticked, RogControl presses the Energy saver button in Quick Settings: on in Silent while no game runs (so it comes on after you stop playing, once Auto has switched back to Silent), off in Balanced, Turbo and as soon as a game starts. Switching it by hand is respected until the next change. Plugged in this needs Windows 11 24H2 or later. While a game runs, Silent uses the Turbo settings. RogControl remembers your original boost values and restores them when it exits.
+Four buttons: **Auto, Silent, Balanced, Turbo**. Auto switches by itself: battery or a weak charger means Silent, a detected game or sustained load means Turbo, otherwise your idle profile. A profile sets CPU boost, the Windows power mode and optionally the ASUS firmware mode (experimental, off by default). With **Windows Energy saver** ticked, RogControl presses the Energy saver button in Quick Settings: on in Silent while no game runs (so it comes on after you stop playing, once Auto has switched back to Silent), off in Balanced, Turbo and as soon as a game starts. Switching it by hand is respected until the next change. Plugged in this needs Windows 11 24H2 or later. While a game runs, Silent uses the Turbo settings (unless you turn that off), and Eco mode keeps the NVIDIA GPU on. RogControl remembers your original boost values and restores them when it exits.
 
 ### Battery
-Health, capacity and cycle count, plus a charge limit written the same way G-Helper does it. A battery write self-test must pass first unless you bypass it. A low-wattage charger is detected from the battery driver, the ASUS USB-C flag, or battery drain while plugged in.
+Health, capacity and cycle count, plus a charge limit written the same way G-Helper does it. With the limit switched off, RogControl leaves the firmware value alone (a limit set in MyASUS stays), except that it lifts a limit it set itself earlier in the session. A battery write self-test must pass first unless you bypass it. A low-wattage charger is detected from the battery driver, the ASUS USB-C flag, or battery drain while plugged in.
 
 ### Fans (experimental)
 CPU, GPU and optional mid fan follow max(CPU, GPU temperature) with curves you edit. Writing to firmware is off by default and gated behind a self-test. The **Fan response** card sets how many seconds the temperature is averaged (default 6, like G-Helper), how fast fans spin up and down, and the jump when temperature rises quickly. The safety temperature always forces 100%.
@@ -83,7 +83,7 @@ The tag becomes the app version, and the updater only installs a tag newer than 
 - Settings: `%APPDATA%\RogControl\settings.json`
 - Log: `%APPDATA%\RogControl\log.txt` (rotates at 5 MB)
 - Saved boost values: `boost-original.json` next to the settings
-- Crash guard marker: `tuning-active.txt` next to the settings (present only while tuning is active)
+- Crash guard: `tuning-active.txt` next to the settings while tuning is active, and `tuning-crash.txt` after a suspected crash until you confirm in the General tab
 - Profiles: `profiles\*.json` next to the settings
 - Previous version after an update: `<program folder>.previous`
 

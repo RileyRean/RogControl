@@ -21,6 +21,9 @@ namespace RogControl.Services
         static DateTime _suspectAt;
 
         static string MarkerPath { get { return Path.Combine(Log.Dir, "tuning-active.txt"); } }
+        // Kept until the user confirms, so a later normal shut down cannot clear the suspicion (that would allow
+        // crash, safe boot, normal exit, crash again ... instead of stopping after the first crash).
+        static string CrashPath { get { return Path.Combine(Log.Dir, "tuning-crash.txt"); } }
 
         public static DateTime BootUtc { get { return DateTime.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64); } }
 
@@ -52,21 +55,37 @@ namespace RogControl.Services
                 _checked = true;
                 try
                 {
-                    if (!File.Exists(MarkerPath)) return;
                     DateTime armed;
-                    string text = File.ReadAllText(MarkerPath).Trim();
-                    if (!DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out armed))
-                        armed = File.GetLastWriteTimeUtc(MarkerPath);
+                    if (File.Exists(CrashPath))
+                    {
+                        // A crash found in an earlier session that the user has not confirmed yet.
+                        _suspect = true;
+                        _suspectAt = ReadTime(CrashPath).ToLocalTime();
+                        Log.Warn("Crash guard: still waiting for your confirmation after the crash of " + _suspectAt.ToString("yyyy-MM-dd HH:mm") + ". Nothing is applied automatically until you confirm in the General tab.");
+                        return;
+                    }
+                    if (!File.Exists(MarkerPath)) return;
+                    armed = ReadTime(MarkerPath);
                     // Written before this Windows start: the previous session did not end with a normal RogControl exit.
                     if (armed < BootUtc.AddMinutes(-1))
                     {
                         _suspect = true;
                         _suspectAt = armed.ToLocalTime();
+                        File.WriteAllText(CrashPath, armed.ToString("o", CultureInfo.InvariantCulture));
                         Log.Warn("Crash guard: undervolt or power limits were active when Windows last stopped (" + _suspectAt.ToString("yyyy-MM-dd HH:mm") + ") and RogControl did not close normally. Nothing is applied automatically until you confirm in the General tab.");
                     }
                 }
                 catch (Exception ex) { Log.Warn("Crash guard check failed: " + ex.Message); }
             }
+        }
+
+        static DateTime ReadTime(string path)
+        {
+            DateTime t;
+            string text = File.ReadAllText(path).Trim();
+            if (!DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out t))
+                t = File.GetLastWriteTimeUtc(path);
+            return t;
         }
 
         // Automatic apply (at start, after sleep, timers) is allowed when the delay has passed and no crash is suspected.
@@ -109,6 +128,7 @@ namespace RogControl.Services
                 _suspect = false;
             }
             Disarm();
+            try { if (File.Exists(CrashPath)) File.Delete(CrashPath); } catch (Exception ex) { Log.Warn("Crash guard record not removed: " + ex.Message); }
             Log.Info("Crash guard cleared by the user: undervolt and power limits may be applied automatically again");
         }
     }

@@ -131,6 +131,7 @@ namespace RogControl
             _debounce.Tick += (s, a) => { _debounce.Stop(); ApplyLive(); };
             FromBox();
             RefreshFavs();
+            SettingsEvents.Replaced += RefreshFavs;
         }
 
         // ---------- colour maths ----------

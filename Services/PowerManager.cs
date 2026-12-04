@@ -115,7 +115,8 @@ namespace RogControl.Services
 
         void ApplyGpu(PState st, AppSettings s, bool dry, AsusAcpi acpi, bool recheck)
         {
-            bool want = s.EcoInSaver && st == PState.Saver;
+            // The NVIDIA GPU stays on while a game runs, also when Silent is forced by hand.
+            bool want = s.EcoInSaver && st == PState.Saver && !GameRunning;
             if (!s.EcoInSaver && !DgpuOff) return;
             if (want == DgpuOff && !recheck) return;
             if (dry)
@@ -164,7 +165,7 @@ namespace RogControl.Services
             string text = "boost " + (p.WriteBoost ? p.Boost.ToString() : "unchanged")
                 + (s.SaverCpuCap ? ", max CPU " + p.Max + "%, energy preference " + p.Epp : "")
                 + (useOverlay ? ", power mode " + overlay : "")
-                + (s.UseEnergySaver ? ", energy saver " + (p.Es == 100 ? "on" : "off") : "")
+                + (s.UseEnergySaver ? ", energy saver " + (p.Es == 100 && !GameRunning ? "on" : "off") : "")
                 + (s.FirmwareModeEnabled ? ", firmware " + FwName(fw) : "")
                 + (guard ? " [game guard: performance settings used]" : "");
             // Energy saver follows the profile: on in Silent while no game runs, off in Balanced, Turbo and while a game runs.
@@ -182,8 +183,10 @@ namespace RogControl.Services
             ApplyFirmware(fw, s, acpi);
             if (s.UseEnergySaver)
             {
-                Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + p.Es);
-                Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + p.Es);
+                // Same rule as the button, so Windows does not switch energy saver back on by itself during a game.
+                int es = esWant ? 100 : 0;
+                Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + es);
+                Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + es);
             }
             var schemes = new List<string> { "SCHEME_CURRENT" };
             string ovScheme = null;
@@ -279,8 +282,9 @@ namespace RogControl.Services
                 parts.Add("energy saver threshold " + Fmt(e));
                 string text = "Readback (plugged in/battery) - " + string.Join("; ", parts);
                 if (recheck) Log.Debug(text); else Log.Info(text);
-                if (s.UseEnergySaver && e != null && (e[0] != p.Es || e[1] != p.Es))
-                    Log.Warn("Energy saver threshold readback " + Fmt(e) + " differs from the requested " + p.Es + " - Windows or another program did not accept it.");
+                int esWanted = p.Es == 100 && !GameRunning ? 100 : 0;
+                if (s.UseEnergySaver && e != null && (e[0] != esWanted || e[1] != esWanted))
+                    Log.Warn("Energy saver threshold readback " + Fmt(e) + " differs from the requested " + esWanted + " - Windows or another program did not accept it.");
             }
             catch (Exception ex) { Log.Warn("Readback failed: " + ex.Message); }
         }
@@ -307,6 +311,16 @@ namespace RogControl.Services
             int r = acpi.DeviceSet(AsusAcpi.DEV_GPU_ECO, 0);
             Log.Info("NVIDIA GPU switched back on at exit (result " + r + ")");
             DgpuOff = false;
+        }
+
+        // Used by 'Hand control back to Windows': energy saver off if RogControl switched it on (it also locks the power mode).
+        public string EnergySaverOffIfOurs()
+        {
+            if (!_esByUs || PowerNative.EnergySaverOn() != true) return "Energy saver: left as it is";
+            try { PowerNative.SetEnergySaver(false); } catch (Exception ex) { return "Energy saver: FAILED (" + ex.Message + ")"; }
+            _esByUs = false;
+            _esLast = null;
+            return "Energy saver turned off (RogControl had turned it on): done";
         }
 
         public void RestoreEnergySaver(AppSettings s, bool dry)

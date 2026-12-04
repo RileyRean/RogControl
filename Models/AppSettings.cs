@@ -138,6 +138,20 @@ namespace RogControl.Models
         public bool DashThreadsByCore { get; set; } = true;
         public bool StartMinimized { get; set; } = false;
 
+        // Repairs values a hand-edited or old settings file (or profile) may hold: missing lists and broken fan curves.
+        public void Normalize()
+        {
+            if (ExtraGameFolders == null) ExtraGameFolders = new List<string>();
+            if (ManualProcesses == null) ManualProcesses = new List<string>();
+            if (IgnoredProcesses == null) IgnoredProcesses = new List<string>();
+            if (SavedColors == null) SavedColors = new List<string>();
+            if (CpuFanCurve == null || CpuFanCurve.Count < 2) CpuFanCurve = DefaultCurve();
+            if (GpuFanCurve == null || GpuFanCurve.Count < 2) GpuFanCurve = DefaultCurve();
+            if (MidFanCurve == null || MidFanCurve.Count < 2) MidFanCurve = DefaultCurve();
+            if (SteamPath == null) SteamPath = "";
+            if (ActiveProfile == null) ActiveProfile = "";
+        }
+
         public static List<FanPoint> DefaultCurve()
         {
             return new List<FanPoint>

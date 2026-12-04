@@ -349,7 +349,7 @@ namespace RogControl
                 s.UseOverlay = _chkOverlay.IsChecked == true; s.WriteBoostToOverlay = _chkBoostOv.IsChecked == true;
                 s.FirmwareModeEnabled = _chkFw.IsChecked == true; s.UseEnergySaver = _chkEnergy.IsChecked == true;
             };
-            return Card("Profiles", "What each profile sets. Nothing is written while DRY RUN is on.", body, save, load);
+            return Card("Power profiles (Silent, Balanced, Turbo)", "What each power profile sets. Saved app profiles (all settings) are in the General tab. Nothing is written while DRY RUN is on.", body, save, load);
         }
 
         // ---------- automatic switching ----------
