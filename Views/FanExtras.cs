@@ -1,7 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using RogControl.Models;
 using RogControl.Services;
 
 namespace RogControl
@@ -22,77 +26,164 @@ namespace RogControl
         }
     }
 
+    // Fan response as rows of buttons. A click saves at once; the active choice is highlighted.
     public class FanResponseCard : Border
     {
+        class OptRow
+        {
+            public List<Border> Buttons = new List<Border>();
+            public double[] Values;
+            public Func<AppSettings, double> Get;
+            public TextBlock Custom;
+        }
+
+        static readonly Brush Idle = UiExtras.Br("#33363F");
+        static readonly Brush Hover = UiExtras.Br("#454A5A");
+        static readonly Brush Active = UiExtras.Br("#3A5FCD");
+        static readonly Brush Grey = UiExtras.Br("#A8A8A8");
+
+        // Order of every preset: averaging seconds, spin up seconds, spin down seconds, jump degrees.
+        static readonly string[] PresetNames = { "Quiet", "Balanced", "Responsive", "Instant" };
+        static readonly double[][] PresetValues =
+        {
+            new double[] { 10, 8, 40, 6 },
+            new double[] { 6, 4, 20, 4 },
+            new double[] { 3, 2, 10, 3 },
+            new double[] { 0, 0, 0, 0 }
+        };
+
         readonly MainWindow _w;
-        readonly TextBox _avg = new TextBox { Width = 70 };
-        readonly TextBox _up = new TextBox { Width = 70 };
-        readonly TextBox _down = new TextBox { Width = 70 };
-        readonly TextBox _jump = new TextBox { Width = 70 };
-        readonly TextBlock _status = new TextBlock { Foreground = UiExtras.Br("#A8A8A8"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+        readonly List<OptRow> _rows = new List<OptRow>();
+        readonly List<Border> _presetButtons = new List<Border>();
+        readonly TextBlock _status = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 4, 0, 0) };
 
         public FanResponseCard(MainWindow w)
         {
             _w = w;
             UiExtras.CardStyle(this, new Thickness(0, 10, 0, 6));
-            var apply = new Button { Content = "Apply fan response" };
-            apply.Click += (s, a) => { Save(); _status.Text = "Saved " + DateTime.Now.ToString("HH:mm:ss"); };
-            var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-            bar.Children.Add(apply);
-            bar.Children.Add(_status);
             var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = "Fan response (how fast the fans spin up and down)", FontSize = 15, FontWeight = FontWeights.SemiBold });
+            stack.Children.Add(new TextBlock { Text = "Fan response", FontSize = 15, FontWeight = FontWeights.SemiBold });
             stack.Children.Add(new TextBlock
             {
-                Text = "G-Helper averages the temperature over about 6 seconds before it reads the curve; the other settings come from RogControl's own ramp. They only matter while linked fans are on, and take effect at the next poll. 0 means instant.",
-                Foreground = UiExtras.Br("#A8A8A8"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8)
+                Text = "How quickly the fans follow the temperature while linked fans are on. Click a button; it is saved and used at the next poll. The safety temperature above always forces 100% at once.",
+                Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 6)
             });
-            stack.Children.Add(Row("Temperature averaging (seconds, G-Helper uses 6)", _avg));
-            stack.Children.Add(Row("Spin up: seconds to go from 0 to 100%", _up));
-            stack.Children.Add(Row("Spin down: seconds to go from 100% to 0", _down));
-            stack.Children.Add(Row("Jump straight to the curve value when the temperature rises by (C) within one poll", _jump));
-            stack.Children.Add(new TextBlock { Text = "The safety temperature above always forces 100% at once.", Foreground = UiExtras.Br("#A8A8A8"), Margin = new Thickness(0, 4, 0, 0) });
-            stack.Children.Add(bar);
+
+            stack.Children.Add(new TextBlock { Text = "Presets", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 6) });
+            var presetWrap = new WrapPanel();
+            for (int p = 0; p < PresetNames.Length; p++)
+            {
+                int index = p;
+                var b = MakeButton(PresetNames[p], () => ApplyPreset(index));
+                _presetButtons.Add(b);
+                presetWrap.Children.Add(b);
+            }
+            stack.Children.Add(presetWrap);
+
+            AddRow(stack, "Temperature averaging", "G-Helper averages over about 6 seconds, which stops the fans from jumping on short spikes.",
+                new[] { "Off", "3 s", "6 s", "10 s", "15 s" }, new double[] { 0, 3, 6, 10, 15 },
+                s => s.FanTempAvgSeconds, (s, v) => s.FanTempAvgSeconds = v);
+            AddRow(stack, "Spin up", "Time the fans need to go from 0 to 100% when it gets hotter.",
+                new[] { "Instant", "2 s", "4 s", "8 s", "15 s" }, new double[] { 0, 2, 4, 8, 15 },
+                s => s.FanRampUpSeconds, (s, v) => s.FanRampUpSeconds = v);
+            AddRow(stack, "Spin down", "Time the fans need to go from 100% to 0 when it cools down.",
+                new[] { "Instant", "10 s", "20 s", "40 s", "90 s" }, new double[] { 0, 10, 20, 40, 90 },
+                s => s.FanRampDownSeconds, (s, v) => s.FanRampDownSeconds = v);
+            AddRow(stack, "Jump on sudden heat", "Skip the spin-up and go straight to the curve value when the temperature rises this much within one poll.",
+                new[] { "Off", "3 \u00B0C", "4 \u00B0C", "6 \u00B0C", "10 \u00B0C" }, new double[] { 0, 3, 4, 6, 10 },
+                s => s.FanSuddenRiseC, (s, v) => s.FanSuddenRiseC = v);
+
+            stack.Children.Add(_status);
             Child = stack;
-            Load();
+            Refresh();
         }
 
-        static StackPanel Row(string label, TextBox box)
+        static void Paint(Border b, bool selected, bool hover)
         {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 3) };
-            row.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 5, 10, 0) });
-            row.Children.Add(box);
-            return row;
+            b.Background = selected ? Active : hover ? Hover : Idle;
         }
 
-        static string F(double v) { return v.ToString("0.##", CultureInfo.InvariantCulture); }
-
-        static double P(string t, double def, double min, double max)
+        static Border MakeButton(string text, Action click)
         {
-            double v;
-            if (!double.TryParse((t ?? "").Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v)) return def;
-            return Math.Max(min, Math.Min(max, v));
+            var b = new Border
+            {
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(14, 7, 14, 7),
+                Margin = new Thickness(0, 0, 8, 8),
+                Cursor = Cursors.Hand,
+                Background = Idle,
+                Tag = false,
+                Child = new TextBlock { Text = text }
+            };
+            b.MouseEnter += (s, a) => Paint(b, (bool)b.Tag, true);
+            b.MouseLeave += (s, a) => Paint(b, (bool)b.Tag, false);
+            b.MouseLeftButtonUp += (s, a) => click();
+            return b;
         }
 
-        void Load()
+        void AddRow(StackPanel host, string title, string hint, string[] names, double[] values, Func<AppSettings, double> get, Action<AppSettings, double> set)
+        {
+            var row = new OptRow { Values = values, Get = get };
+            host.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 0) });
+            host.Children.Add(new TextBlock { Text = hint, Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) });
+            var wrap = new WrapPanel();
+            for (int i = 0; i < names.Length; i++)
+            {
+                double v = values[i];
+                var b = MakeButton(names[i], () => { set(_w.Engine.Settings, v); Saved(); });
+                row.Buttons.Add(b);
+                wrap.Children.Add(b);
+            }
+            host.Children.Add(wrap);
+            row.Custom = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 0, 0, 4), Visibility = Visibility.Collapsed };
+            host.Children.Add(row.Custom);
+            _rows.Add(row);
+        }
+
+        void ApplyPreset(int p)
         {
             var s = _w.Engine.Settings;
-            _avg.Text = F(s.FanTempAvgSeconds);
-            _up.Text = F(s.FanRampUpSeconds);
-            _down.Text = F(s.FanRampDownSeconds);
-            _jump.Text = F(s.FanSuddenRiseC);
+            s.FanTempAvgSeconds = PresetValues[p][0];
+            s.FanRampUpSeconds = PresetValues[p][1];
+            s.FanRampDownSeconds = PresetValues[p][2];
+            s.FanSuddenRiseC = PresetValues[p][3];
+            Saved();
         }
 
-        void Save()
+        void Saved()
         {
             var s = _w.Engine.Settings;
-            s.FanTempAvgSeconds = P(_avg.Text, 6, 0, 60);
-            s.FanRampUpSeconds = P(_up.Text, 4, 0, 120);
-            s.FanRampDownSeconds = P(_down.Text, 20, 0, 600);
-            s.FanSuddenRiseC = P(_jump.Text, 4, 0, 30);
             ConfigService.Save(s);
-            Load();
+            Refresh();
+            _status.Text = "Saved " + DateTime.Now.ToString("HH:mm:ss");
             Log.Info("Fan response saved: averaging " + s.FanTempAvgSeconds + " s, spin up " + s.FanRampUpSeconds + " s, spin down " + s.FanRampDownSeconds + " s, jump " + s.FanSuddenRiseC + " C");
+        }
+
+        void Refresh()
+        {
+            var s = _w.Engine.Settings;
+            foreach (var r in _rows)
+            {
+                double cur = r.Get(s);
+                bool any = false;
+                for (int i = 0; i < r.Buttons.Count; i++)
+                {
+                    bool sel = Math.Abs(r.Values[i] - cur) < 0.01;
+                    any = any || sel;
+                    r.Buttons[i].Tag = sel;
+                    Paint(r.Buttons[i], sel, false);
+                }
+                r.Custom.Text = any ? "" : "Current custom value: " + cur.ToString("0.##", CultureInfo.InvariantCulture);
+                r.Custom.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
+            }
+            for (int p = 0; p < PresetNames.Length; p++)
+            {
+                bool sel = true;
+                for (int k = 0; k < 4 && k < _rows.Count; k++)
+                    if (Math.Abs(_rows[k].Get(s) - PresetValues[p][k]) >= 0.01) sel = false;
+                _presetButtons[p].Tag = sel;
+                Paint(_presetButtons[p], sel, false);
+            }
         }
     }
 }
