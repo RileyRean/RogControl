@@ -132,6 +132,9 @@ namespace RogControl.Models
         public List<string> SavedColors { get; set; } = new List<string>();
 
         public bool StartWithWindows { get; set; } = false;
+        // The starter (RogControl.exe) checks the prerequisites (.NET Desktop Runtime, PawnIO) for updates with winget once a day.
+        // Missing prerequisites are always installed, because the app cannot run without them.
+        public bool PrereqAutoUpdate { get; set; } = true;
         // Name of the profile loaded or saved last (shown in the profile selectors). Never copied from a profile.
         public string ActiveProfile { get; set; } = "";
         // Dashboard: threads grouped under their core (true) or listed by Windows CPU number (false).

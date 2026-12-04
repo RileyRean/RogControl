@@ -20,6 +20,7 @@ namespace RogControl
                 panel.Children.Insert(0, new ProfileCard(w));
                 panel.Children.Add(new ResetCard(w));
                 panel.Children.Add(new UpdateCard(w));
+                panel.Children.Add(new PrerequisitesCard(w));
             }
             catch (Exception ex) { Log.Error("Installing the General tab cards failed: " + ex); }
         }

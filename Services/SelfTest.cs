@@ -158,6 +158,16 @@ namespace RogControl.Services
                 var v = Environment.OSVersion.Version;
                 return v.Build >= 22000 ? P("Windows build " + v.Build) : W("Windows build " + v.Build + " (older than Windows 11)", "The power mode overlay may not work");
             }));
+            l.Add(Check(ENV, "Prerequisites (.NET, winget, starter)", () =>
+            {
+                string starter = System.IO.Path.Combine(AppContext.BaseDirectory, "RogControl.exe");
+                string o;
+                int c = Proc.Run("winget", "--version", out o, 15000);
+                string t = ".NET " + Environment.Version + ", winget " + (c == 0 ? o.Trim() : "not found") + ", starter " + (File.Exists(starter) ? "present" : "missing");
+                if (!File.Exists(starter)) return W(t, "Start RogControl through RogControl.exe so prerequisites are installed and updated");
+                if (c != 0) return W(t, "Install 'App Installer' from the Microsoft Store; without winget prerequisites are not installed or updated");
+                return P(t + (s.PrereqAutoUpdate ? ", daily update check on" : ", daily update check off"));
+            }));
             l.Add(Check(ENV, "Settings and log folder writable", () =>
             {
                 string p = System.IO.Path.Combine(Log.Dir, "selftest.tmp");

@@ -1,17 +1,20 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net8.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <AssemblyName>RogControl</AssemblyName>
+    <!-- The app is RogControl.App.exe; RogControl.exe is the starter in Launcher/ (installs the prerequisites with winget, then starts the app). -->
+    <AssemblyName>RogControl.App</AssemblyName>
     <RootNamespace>RogControl</RootNamespace>
     <!-- Version of local builds. Release builds get the tag as the version from the GitHub Actions workflow. Keep this at the latest release so a local build is never older than it. -->
-    <Version>14.0.0</Version>
+    <Version>19.0.0</Version>
+    <!-- The starter is its own project. -->
+    <DefaultItemExcludes>$(DefaultItemExcludes);Launcher/**</DefaultItemExcludes>
   </PropertyGroup>
     <ItemGroup>
       <PackageReference Include="System.Management" Version="10.0.15" />

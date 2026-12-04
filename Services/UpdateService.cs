@@ -30,8 +30,8 @@ namespace RogControl.Services
 
     // Checks the latest GitHub Release of the configured repository and can install it.
     // Install: download the RogControl .zip asset, verify the .sha256 asset when there is one, extract it, then a small
-    // cmd script waits for this process to exit, backs the current folder up to <folder>.previous, copies the new files
-    // over it and starts RogControl again from its own folder. Nothing is downloaded or installed while dry run is on.
+    // cmd script waits for this process to exit, backs the current folder up to <folder>.previous, mirrors the new files
+    // into it and starts RogControl.exe (the starter) again, which installs missing prerequisites with winget first. Nothing is downloaded or installed while dry run is on.
     public class UpdateService : IDisposable
     {
         static readonly HttpClient Api = Make(true);
@@ -277,7 +277,8 @@ namespace RogControl.Services
                 "goto wait",
                 ":copy",
                 "robocopy \"%DST%\" \"%DST%.previous\" /MIR /NFL /NDL /NJH /NJS /NP >nul",
-                "robocopy \"%SRC%\" \"%DST%\" /E /NFL /NDL /NJH /NJS /NP >nul",
+                // Mirror, so files of an older version (for example of an older .NET) do not stay behind. The old folder is kept in .previous.
+                "robocopy \"%SRC%\" \"%DST%\" /MIR /NFL /NDL /NJH /NJS /NP >nul",
                 "if errorlevel 8 goto fail",
                 "cd /d \"%DST%\"",
                 "start \"\" \"%EXE%\"",
@@ -351,9 +352,11 @@ namespace RogControl.Services
                 string src = files;
                 if (Directory.GetFiles(files).Length == 0 && Directory.GetDirectories(files).Length == 1) src = Directory.GetDirectories(files)[0];
                 if (!File.Exists(System.IO.Path.Combine(src, "RogControl.exe"))) return Set("The zip does not contain RogControl.exe. Update cancelled.");
+                if (!File.Exists(System.IO.Path.Combine(src, "RogControl.App.exe"))) return Set("The zip does not contain RogControl.App.exe. Update cancelled.");
 
                 string dst = AppContext.BaseDirectory.TrimEnd(System.IO.Path.DirectorySeparatorChar);
-                string exe = Environment.ProcessPath ?? System.IO.Path.Combine(dst, "RogControl.exe");
+                // Restart through the starter: it installs a newer .NET (or other prerequisite) the new version needs before it starts it.
+                string exe = System.IO.Path.Combine(dst, "RogControl.exe");
                 string cmd = System.IO.Path.Combine(work, "update.cmd");
                 File.WriteAllLines(cmd, Script(src, dst, exe, Environment.ProcessId), new UTF8Encoding(false));
                 Process.Start(new ProcessStartInfo("cmd.exe", "/c \"\"" + cmd + "\"\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = work });

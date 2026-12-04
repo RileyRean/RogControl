@@ -34,6 +34,7 @@ namespace RogControl.Services
             var findings = new List<string>();
             sb.AppendLine("=== RogControl diagnostics " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ===");
             sb.AppendLine("Dry run: " + (s.DryRun ? "ON (nothing is written)" : "off"));
+            sb.AppendLine("Version " + UpdateService.Current + " on .NET " + Environment.Version + ", " + (Environment.Is64BitProcess ? "64-bit" : "32-bit"));
             sb.AppendLine("Power mode: " + e.Mode + ", state: " + e.Power.Current + ", reason: " + e.Power.Reason);
             sb.AppendLine("Game: " + (e.Game ?? "none") + ", charger: " + e.ChargerNow.Text);
             sb.AppendLine("RogControl saver limits: CPU cap " + (s.SaverCpuCap ? "ON (" + s.SaverMaxCpuPercent + "%)" : "off") + ", saver boost mode " + s.SaverBoostMode + ", never limit in games: " + s.NoCapInGame);
@@ -73,7 +74,7 @@ namespace RogControl.Services
                 string n = null;
                 try { n = p.ProcessName; } catch { }
                 p.Dispose();
-                if (n == null || string.Equals(n, "RogControl", StringComparison.OrdinalIgnoreCase)) continue;
+                if (n == null || n.StartsWith("RogControl", StringComparison.OrdinalIgnoreCase)) continue;
                 if (!MatchesHint(n)) continue;
                 int cnt;
                 procs.TryGetValue(n, out cnt);

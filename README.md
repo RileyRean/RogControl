@@ -1,19 +1,23 @@
 # RogControl
 
-RogControl is a small Windows tray app for the **ASUS ROG Strix G16 (G614PW)**. It puts power profiles, battery charging, fans, refresh rate and keyboard lighting into one dark window, and hands control back to Windows whenever you ask. It is written in C# with WPF on .NET 8.
+RogControl is a small Windows tray app for the **ASUS ROG Strix G16 (G614PW)**. It puts power profiles, battery charging, fans, refresh rate and keyboard lighting into one dark window, and hands control back to Windows whenever you ask. It is written in C# with WPF on .NET 10.
 
 > This is a personal project. Features that talk to firmware, the CPU's SMU, the keyboard, fans or the network are verified only on the author's laptop, and recent changes have not all been compiled or tested yet. **Dry run is on by default**: nothing is written until you switch it off.
 
 ## Requirements
-- Windows 10 or 11 and the .NET 8 Desktop Runtime (the SDK if you build it yourself). The app asks for administrator rights.
-- **PawnIO driver** from https://pawnio.eu. Without it there is no CPU temperature (so linked fans stay off), no Curve Optimizer and no SMU power limits.
+- Windows 10 or 11 with **winget** (the 'App Installer' from the Microsoft Store, built into Windows 11). The app asks for administrator rights.
+- The **.NET 10 Desktop Runtime** and the **PawnIO driver** are installed for you: `RogControl.exe` is a small starter (on .NET Framework 4.8, which every Windows already has) that installs what is missing with winget before it starts the app, and checks them for updates once a day. To install them yourself: `winget install Microsoft.DotNet.DesktopRuntime.10` and `winget install namazso.PawnIO`. Building needs the .NET 10 SDK.
+- **PawnIO driver** (https://pawnio.eu). Without it there is no CPU temperature (so linked fans stay off), no Curve Optimizer and no SMU power limits.
 - An NVIDIA driver for GPU load and temperature.
 - MyASUS / ASUS System Control Interface for charge limit and fan features. Armoury Crate can fight RogControl over power mode, fans and charge limit, so close it or turn off its charge control while you test.
 
 ## Install and update
-1. Download `RogControl.zip` from the Releases page, unzip it to a folder you keep, and start `RogControl.exe`.
+1. Download `RogControl.zip` from the Releases page, unzip it to a folder you keep, and start `RogControl.exe` (not `RogControl.App.exe`). The first start installs the .NET 10 Desktop Runtime and PawnIO with winget if they are missing; a small window shows what is being installed.
 2. In the General tab, enter the repository (`RileyRean/RogControl`) and a read-only access token (the repository is private), choose how often to check, and press **Save update settings**.
-3. **Check now** looks at the latest release. **Install update** downloads it, checks the checksum, closes RogControl, keeps your old version in `<folder>.previous`, copies the new files and starts it again. Nothing is downloaded or installed while dry run is on.
+3. **Check now** looks at the latest release. **Install update** downloads it, checks the checksum, closes RogControl, keeps your old version in `<folder>.previous`, copies the new files and starts it again through `RogControl.exe`, which first installs anything the new version needs (for example a newer .NET). Nothing is downloaded or installed while dry run is on.
+4. **Prerequisites** (General tab) shows the .NET and PawnIO versions and the last winget check; **Check and update now** restarts RogControl through the starter and installs their updates. Dry run does not apply to prerequisites, because they change no laptop setting.
+
+**Updating from version 18 or older (.NET 8):** use Install update as usual. The old updater starts `RogControl.exe`, which is now the starter, so the .NET 10 Desktop Runtime is installed with winget before the new version starts. If winget cannot install it, the starter says so and shows the command to run; the previous version stays in `<folder>.previous`.
 
 The token is stored as plain text in `settings.json`, so use a token that can only read.
 
@@ -71,10 +75,10 @@ The Diagnostics tab and tray menu produce a report: power plan, CPU limits, ASUS
 - **Update failed, copy error:** look for `<folder>.update-failed.txt`; the previous version is in `<folder>.previous`.
 
 ## Build
-Open `RogControl.csproj` in Visual Studio 2022 as Administrator and press F5, or run `dotnet run` in an elevated terminal.
+Install the .NET 10 SDK. Open `RogControl.csproj` (the app) in Visual Studio 2026 or later as Administrator and press F5, or run `dotnet run --project RogControl.csproj` in an elevated terminal. The starter is `Launcher/RogControl.Launcher.csproj` (.NET Framework 4.8); for a full folder like a release, publish both into the same folder (see the workflow).
 
 ## Publishing a release
-The GitHub Actions workflow **Build and release** builds a framework-dependent x64 zip, writes its SHA-256 checksum and attaches both to a release.
+The GitHub Actions workflow **Build and release** builds the framework-dependent x64 app (.NET 10) and the starter into one zip, writes its SHA-256 checksum and attaches both to a release.
 - Open **Actions, Build and release, Run workflow** and type a tag such as `v15.0.0`. The release is created if it does not exist.
 - Or publish a release by hand on GitHub; the workflow then attaches the files.
 The tag becomes the app version, and the updater only installs a tag newer than the installed version.
@@ -85,6 +89,7 @@ The tag becomes the app version, and the updater only installs a tag newer than 
 - Saved boost values: `boost-original.json` next to the settings
 - Crash guard: `tuning-active.txt` next to the settings while tuning is active, and `tuning-crash.txt` after a suspected crash until you confirm in the General tab
 - Profiles: `profiles\*.json` next to the settings
+- Last prerequisite check: `prerequisites.txt` next to the settings; the starter writes its lines into `log.txt` as `Starter:`
 - Previous version after an update: `<program folder>.previous`
 
 Build output (`bin/`, `obj/`) must not be committed.

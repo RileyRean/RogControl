@@ -26,7 +26,8 @@ namespace RogControl.Services
             if (IsInstalled()) return true;
             Log.Warn("PawnIO driver not detected");
             var r = System.Windows.MessageBox.Show(
-                "RogControl needs the PawnIO driver to read the CPU temperature.\n\n" +
+                "RogControl needs the PawnIO driver to read the CPU temperature. The starter (RogControl.exe) installs it with winget; that did not work, or RogControl.App.exe was started directly.\n\n" +
+                "To install it yourself: winget install namazso.PawnIO\n\n" +
                 "Without it there is no CPU temperature, so linked fans stay off.\n\n" +
                 "Yes = open pawnio.eu and exit\nNo = continue without CPU temperature\nCancel = exit",
                 "PawnIO required", System.Windows.MessageBoxButton.YesNoCancel, System.Windows.MessageBoxImage.Warning);
