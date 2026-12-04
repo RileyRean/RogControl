@@ -362,7 +362,9 @@ namespace RogControl.Services
 
         public SmuResult SetCurveCore(int ccd, int core, int counts)
         {
-            uint v = CoreMask(ccd, core) | ((uint)counts & 0xFFFF);
+            // 20-bit two's complement, as UXTU (BuildCoperArg) and RyzenAdj encode it. The low 16 bits are the same as G-Helper's
+            // 16-bit form, so the value is right whether the SMU reads 16 or 20 bits; the core mask starts at bit 20.
+            uint v = CoreMask(ccd, core) | ((uint)counts & 0xFFFFF);
             uint r;
             switch (Family)
             {
@@ -388,6 +390,50 @@ namespace RogControl.Services
             else if (r <= 0xFFFFF) counts = r >= 0x80000 ? (int)r - 0x100000 : (int)r;
             else counts = unchecked((int)r);
             return SmuResult.Ok;
+        }
+
+        // The limits the CPU works with right now, from the SMU's PM table (what G-Helper reads, Pawn/RyzenSmu.cs GetPowerLimits).
+        // Watts for Stapm/Fast/Slow, degrees C for Tctl. Null when the table cannot be read or its layout is not known.
+        public class PmLimits
+        {
+            public uint Version;
+            public double Stapm, Fast, Slow, Tctl;
+        }
+
+        public PmLimits ReadPmLimits()
+        {
+            if (!Ready || _disposed) return null;
+            lock (_lock)
+            {
+                bool owned = false;
+                try
+                {
+                    if (_pci != null)
+                    {
+                        try { owned = _pci.WaitOne(1000); } catch (AbandonedMutexException) { owned = true; }
+                        if (!owned) return null;
+                    }
+                    var res = new ulong[2];
+                    if (!Execute("ioctl_resolve_pm_table", null, res)) return null;
+                    uint ver = (uint)res[0];
+                    Execute("ioctl_update_pm_table", null, null);
+                    Thread.Sleep(100);
+                    if (!Execute("ioctl_update_pm_table", null, null)) return null;
+                    Thread.Sleep(200);
+                    var words = new ulong[64];
+                    if (!Execute("ioctl_read_pm_table", null, words)) return null;
+                    var f = new float[128];
+                    Buffer.BlockCopy(words, 0, f, 0, 512);
+                    if (f[0] <= 0f) return null;
+                    // Index of tctl in the table (G-Helper GetTctlIndex, from RyzenAdj): 22 for Raven and Strix Halo, 10 for the
+                    // AM5 layout (Raphael, Dragon Range 0x54xxxx, Granite Ridge, Fire Range 0x62xxxx), 16 for the other mobile tables.
+                    uint hi = ver >> 16;
+                    int t = hi == 0x1E || hi == 0x64 ? 22 : hi == 0x54 || hi == 0x62 ? 10 : 16;
+                    return new PmLimits { Version = ver, Stapm = f[0], Fast = f[2], Slow = f[4], Tctl = f[t] };
+                }
+                catch (Exception ex) { Log.Debug("PM table read failed: " + ex.Message); return null; }
+                finally { if (owned) try { _pci.ReleaseMutex(); } catch { } }
+            }
         }
 
         public bool Supports(SmuLimit l)

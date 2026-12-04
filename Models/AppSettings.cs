@@ -73,7 +73,7 @@ namespace RogControl.Models
         // Curve Optimizer undervolt through the AMD SMU (built in, see Services/RyzenSmu.cs).
         // Only zero or negative offsets are ever stored or sent; the upper limit is fixed at 0 and the lowest at -50.
         int _uvOffset;
-        int _uvMin = -40;
+        int _uvMin = -30;
         List<int> _uvCores = new List<int>();
         public bool UvAck { get; set; } = false;
         public int UvOffset { get { return _uvOffset; } set { _uvOffset = Math.Max(-50, Math.Min(0, value)); } }

@@ -35,6 +35,7 @@ namespace RogControl.Services
             sb.AppendLine("=== RogControl diagnostics " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ===");
             sb.AppendLine("Dry run: " + (s.DryRun ? "ON (nothing is written)" : "off"));
             sb.AppendLine("Version " + UpdateService.Current + " on .NET " + Environment.Version + ", " + (Environment.Is64BitProcess ? "64-bit" : "32-bit"));
+            sb.AppendLine(CrashReport.Summary(14));
             sb.AppendLine("Power mode: " + e.Mode + ", state: " + e.Power.Current + ", reason: " + e.Power.Reason);
             sb.AppendLine("Game: " + (e.Game ?? "none") + ", heavy work: " + (e.Heavy ?? "none") + ", charger: " + e.ChargerNow.Text);
             sb.AppendLine("Energy saver automation: " + (s.UseEnergySaver ? e.Power.EnergySaverStatus + (e.Busy != null ? " - held off by " + e.Busy : "") : "off")
