@@ -57,6 +57,7 @@ namespace RogControl.Services
 
             var clocks = e.Cpu.Cores.Where(x => !double.IsNaN(x.Mhz)).Select(x => x.Mhz).ToList();
             var topo = CpuTopology.Cores;
+            sb.AppendLine("CPU sensors: " + SensorService.Layout);
             sb.AppendLine("CPU topology: " + topo.Count + " cores, " + topo.Sum(x => x.Threads.Count) + " threads, " + CpuTopology.Ccds.Count + " L3 group(s)" + (CpuTopology.FromWindows ? "" : " (estimated)"));
             sb.AppendLine("CPU package power: " + (double.IsNaN(e.Cpu.PackageW) ? "n/a" : e.Cpu.PackageW.ToString("0") + " W") + ", GPU power: " + (double.IsNaN(e.GpuPowerW) ? "n/a" : e.GpuPowerW.ToString("0") + " W") + (double.IsNaN(e.GpuLimitW) ? "" : " (limit " + e.GpuLimitW.ToString("0") + " W)"));
             var smu = RyzenSmu.Shared;

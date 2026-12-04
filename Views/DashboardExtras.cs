@@ -413,7 +413,8 @@ namespace RogControl
                 var clocks = c.Cores.Where(x => !double.IsNaN(x.Mhz)).Select(x => x.Mhz).ToList();
                 string avg = clocks.Count == 0 ? "n/a" : (clocks.Average() / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " GHz";
                 string es = _e.EnergySaverOn == null ? "unknown" : _e.EnergySaverOn.Value ? "on" : "off";
-                _summary.Text = "Load " + Pct(c.TotalLoad) + "      Average clock " + avg + "      Hottest sensor " + Deg(c.MaxTemp);
+                var topoNow = CpuTopology.Cores;
+                _summary.Text = topoNow.Count + " cores / " + topoNow.Sum(x => x.Threads.Count) + " threads      Load " + Pct(c.TotalLoad) + "      Average clock " + avg + "      Hottest sensor " + Deg(c.MaxTemp);
                 string others = string.Join("   ", c.Temps.Select(t => t.Key + " " + t.Value.ToString("0", CultureInfo.InvariantCulture) + " °C"));
                 _extra.Text = "Windows energy saver: " + es + "      VRR: " + _e.Vrr.Status + (others.Length > 0 ? "      " + others : "")
                     + (c.Temps.Count == 0 && double.IsNaN(c.MaxTemp) ? "      No CPU temperature sensors reported (PawnIO missing or not running as administrator?)" : "");
@@ -440,7 +441,10 @@ namespace RogControl
                 int n = c.Cores.Count;
                 bool threads = tc > 0;
                 _threadCard.Visibility = threads ? Visibility.Visible : Visibility.Collapsed;
-                _coreHead.Text = "Physical cores (" + n + ")";
+                int winCores = CpuTopology.Cores.Count;
+                _coreHead.Text = !CpuTopology.FromWindows || n == winCores
+                    ? "Physical cores (" + n + ")"
+                    : "Core sensors (" + n + ") - Windows reports " + winCores + " physical cores";
                 _threadHead.Text = "Threads (" + (n * Math.Max(1, tc)) + ")";
                 _coreHint.Text = tc > 1
                     ? "One tile per physical core with the average load of its " + tc + " threads. 'Threads' lists the Windows CPU numbers that run on this core."

@@ -190,8 +190,8 @@ namespace RogControl.Services
                 if (threads != Environment.ProcessorCount) return W(t + ", but Windows reports " + Environment.ProcessorCount + " logical processors", "The thread-to-core labels on the Dashboard may be off");
                 if (!CpuTopology.FromWindows) return W(t + " (estimated: Windows did not report the topology)", "The thread-to-core labels on the Dashboard are a guess");
                 int sensors = _e.Cpu.Cores.Count;
-                if (sensors > 0 && sensors != topo.Count) return W(t + ", but the sensors report " + sensors + " cores", "The Dashboard falls back to numbering threads in order");
-                return P(t + (sensors > 0 ? ", matches the " + sensors + " core sensors" : ""));
+                if (sensors > 0 && sensors != topo.Count) return W(t + "; sensors: " + SensorService.Layout, "The Dashboard shows the cores as the sensors report them");
+                return P(t + "; sensors: " + SensorService.Layout);
             }));
             l.Add(Check(SEN, "CPU package power", () =>
                 double.IsNaN(_e.Cpu.PackageW) ? W("No package power sensor", "The Dashboard shows n/a for CPU power; PawnIO may be missing") : P(_e.Cpu.PackageW.ToString("0") + " W")));
