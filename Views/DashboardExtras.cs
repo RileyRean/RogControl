@@ -42,7 +42,7 @@ namespace RogControl
                     panel.Children.RemoveAt(at);
                     panel.Children.Insert(at, new CoresView(w.Engine));
                     var head = at > 0 ? panel.Children[at - 1] as TextBlock : null;
-                    if (head != null) head.Text = "CPU cores";
+                    if (head != null) head.Text = "CPU cores and threads";
                 }
             }
             catch (Exception ex) { Log.Error("Installing the dashboard extras failed: " + ex); }
@@ -77,7 +77,8 @@ namespace RogControl
         }
     }
 
-    // One tile per physical core: a coloured bar for every logical core (thread), the clock and the temperature.
+    // Two sections: one tile per physical core (average load, clock, temperature, which CPU numbers belong to it)
+    // and one tile per thread (logical processor) that says which core it belongs to.
     public class CoresView : Border
     {
         class Bar
@@ -87,10 +88,10 @@ namespace RogControl
             public TextBlock Pct;
         }
 
-        class Tile
+        class CoreTile
         {
             public TextBlock Clock, Temp;
-            public List<Bar> Bars = new List<Bar>();
+            public Bar Bar;
         }
 
         static readonly Brush Grey = UiExtras.Br("#A8A8A8");
@@ -101,9 +102,14 @@ namespace RogControl
         readonly Engine _e;
         readonly TextBlock _summary = new TextBlock { FontSize = 15, TextWrapping = TextWrapping.Wrap };
         readonly TextBlock _extra = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
-        readonly TextBlock _hint = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 8, 0, 0) };
-        readonly UniformGrid _grid = new UniformGrid { Margin = new Thickness(-3, 4, -3, 0) };
-        readonly List<Tile> _tiles = new List<Tile>();
+        readonly TextBlock _coreHead = new TextBlock { Text = "Physical cores", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 0) };
+        readonly TextBlock _coreHint = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
+        readonly UniformGrid _coreGrid = new UniformGrid { Margin = new Thickness(-3, 4, -3, 0) };
+        readonly TextBlock _threadHead = new TextBlock { Text = "Threads (logical processors)", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 0) };
+        readonly TextBlock _threadHint = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
+        readonly UniformGrid _threadGrid = new UniformGrid { Margin = new Thickness(-3, 4, -3, 0) };
+        readonly List<CoreTile> _coreTiles = new List<CoreTile>();
+        readonly List<Bar> _threadBars = new List<Bar>();
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         string _sig = "";
 
@@ -114,8 +120,12 @@ namespace RogControl
             var stack = new StackPanel();
             stack.Children.Add(_summary);
             stack.Children.Add(_extra);
-            stack.Children.Add(_hint);
-            stack.Children.Add(_grid);
+            stack.Children.Add(_coreHead);
+            stack.Children.Add(_coreHint);
+            stack.Children.Add(_coreGrid);
+            stack.Children.Add(_threadHead);
+            stack.Children.Add(_threadHint);
+            stack.Children.Add(_threadGrid);
             Child = stack;
             _timer.Tick += (s, a) => UpdateView(false);
             _timer.Start();
@@ -125,15 +135,9 @@ namespace RogControl
         static string Pct(double v) { return double.IsNaN(v) ? "n/a" : v.ToString("0", CultureInfo.InvariantCulture) + "%"; }
         static string Deg(double v) { return double.IsNaN(v) ? "n/a" : v.ToString("0", CultureInfo.InvariantCulture) + " \u00B0C"; }
 
-        static Grid MakeBar(string label, out Bar bar)
+        static Border MakeTrack(Bar bar)
         {
-            bar = new Bar();
-            var row = new Grid { Margin = new Thickness(0, 4, 0, 0) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
-            var lab = new TextBlock { Text = label, Foreground = Grey, VerticalAlignment = VerticalAlignment.Center };
-            var track = new Border { Background = UiExtras.Br("#333333"), CornerRadius = new CornerRadius(4), Height = 10, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            var track = new Border { Background = UiExtras.Br("#333333"), CornerRadius = new CornerRadius(4), Height = 10, VerticalAlignment = VerticalAlignment.Center };
             var inner = new Grid();
             bar.Fill = new ColumnDefinition { Width = new GridLength(0.001, GridUnitType.Star) };
             bar.Rest = new ColumnDefinition { Width = new GridLength(100, GridUnitType.Star) };
@@ -142,13 +146,7 @@ namespace RogControl
             bar.FillBox = new Border { CornerRadius = new CornerRadius(4), Background = Cool };
             inner.Children.Add(bar.FillBox);
             track.Child = inner;
-            bar.Pct = new TextBlock { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontFamily = new FontFamily("Consolas") };
-            Grid.SetColumn(track, 1);
-            Grid.SetColumn(bar.Pct, 2);
-            row.Children.Add(lab);
-            row.Children.Add(track);
-            row.Children.Add(bar.Pct);
-            return row;
+            return track;
         }
 
         static void SetBar(Bar b, double v)
@@ -167,46 +165,103 @@ namespace RogControl
             b.Pct.Text = v.ToString("0", CultureInfo.InvariantCulture) + "%";
         }
 
+        static Border Box(UIElement child, double pad)
+        {
+            return new Border
+            {
+                Background = UiExtras.Br("#1E1E1E"),
+                BorderBrush = UiExtras.Br("#303030"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(pad + 2, pad, pad + 2, pad),
+                Margin = new Thickness(3),
+                Child = child
+            };
+        }
+
+        // Tile of one physical core.
+        CoreTile MakeCoreTile(CoreReading core, int firstCpu, int perCore, out Border box)
+        {
+            var t = new CoreTile { Bar = new Bar() };
+            var stack = new StackPanel();
+            var head = new Grid();
+            head.ColumnDefinitions.Add(new ColumnDefinition());
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var name = new TextBlock { Text = "Core " + core.Index, FontWeight = FontWeights.SemiBold };
+            t.Clock = new TextBlock { Foreground = Grey };
+            Grid.SetColumn(t.Clock, 1);
+            head.Children.Add(name);
+            head.Children.Add(t.Clock);
+            stack.Children.Add(head);
+
+            var row = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
+            var track = MakeTrack(t.Bar);
+            track.Margin = new Thickness(0, 0, 8, 0);
+            t.Bar.Pct = new TextBlock { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontFamily = new FontFamily("Consolas") };
+            Grid.SetColumn(t.Bar.Pct, 1);
+            row.Children.Add(track);
+            row.Children.Add(t.Bar.Pct);
+            stack.Children.Add(row);
+
+            string cpus = string.Join(" + ", Enumerable.Range(firstCpu, perCore).Select(n => "CPU " + n));
+            stack.Children.Add(new TextBlock { Text = cpus, Foreground = Grey, FontSize = 11, Margin = new Thickness(0, 4, 0, 0) });
+            t.Temp = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 2, 0, 0) };
+            stack.Children.Add(t.Temp);
+            box = Box(stack, 8);
+            return t;
+        }
+
+        // Tile of one thread; says which core it belongs to.
+        Border MakeThreadTile(int cpu, int coreIndex, int thread, out Bar bar)
+        {
+            bar = new Bar();
+            var stack = new StackPanel();
+            var head = new Grid();
+            head.ColumnDefinitions.Add(new ColumnDefinition());
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var name = new TextBlock { Text = "CPU " + cpu, FontWeight = FontWeights.SemiBold };
+            bar.Pct = new TextBlock { FontFamily = new FontFamily("Consolas") };
+            Grid.SetColumn(bar.Pct, 1);
+            head.Children.Add(name);
+            head.Children.Add(bar.Pct);
+            stack.Children.Add(head);
+            var track = MakeTrack(bar);
+            track.Margin = new Thickness(0, 5, 0, 0);
+            stack.Children.Add(track);
+            stack.Children.Add(new TextBlock { Text = "Core " + coreIndex + " \u00B7 T" + thread, Foreground = Grey, FontSize = 11, Margin = new Thickness(0, 4, 0, 0) });
+            return Box(stack, 6);
+        }
+
         void Rebuild(CpuReading c, int tc)
         {
-            _grid.Children.Clear();
-            _tiles.Clear();
-            _grid.Columns = c.Cores.Count <= 4 ? Math.Max(1, c.Cores.Count) : 4;
-            foreach (var core in c.Cores)
+            _coreGrid.Children.Clear();
+            _threadGrid.Children.Clear();
+            _coreTiles.Clear();
+            _threadBars.Clear();
+            int perCore = Math.Max(1, tc);
+            _coreGrid.Columns = c.Cores.Count <= 4 ? Math.Max(1, c.Cores.Count) : 4;
+            for (int i = 0; i < c.Cores.Count; i++)
             {
-                var t = new Tile();
-                var stack = new StackPanel();
-                var head = new Grid();
-                head.ColumnDefinitions.Add(new ColumnDefinition());
-                head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                var name = new TextBlock { Text = "Core " + core.Index, FontWeight = FontWeights.SemiBold };
-                t.Clock = new TextBlock { Foreground = Grey };
-                Grid.SetColumn(t.Clock, 1);
-                head.Children.Add(name);
-                head.Children.Add(t.Clock);
-                stack.Children.Add(head);
-                int bars = Math.Max(1, tc);
-                for (int i = 1; i <= bars; i++)
+                Border box;
+                var t = MakeCoreTile(c.Cores[i], i * perCore, tc > 0 ? perCore : 1, out box);
+                _coreGrid.Children.Add(box);
+                _coreTiles.Add(t);
+            }
+            if (tc > 0)
+            {
+                int total = c.Cores.Count * perCore;
+                _threadGrid.Columns = total <= 8 ? Math.Max(1, total) : 8;
+                for (int i = 0; i < c.Cores.Count; i++)
                 {
-                    Bar bar;
-                    var row = MakeBar(tc == 0 ? "Load" : "T" + i, out bar);
-                    t.Bars.Add(bar);
-                    stack.Children.Add(row);
+                    for (int k = 0; k < perCore; k++)
+                    {
+                        Bar bar;
+                        _threadGrid.Children.Add(MakeThreadTile(i * perCore + k, c.Cores[i].Index, k + 1, out bar));
+                        _threadBars.Add(bar);
+                    }
                 }
-                t.Temp = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 4, 0, 0) };
-                stack.Children.Add(t.Temp);
-                var box = new Border
-                {
-                    Background = UiExtras.Br("#1E1E1E"),
-                    BorderBrush = UiExtras.Br("#303030"),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(5),
-                    Padding = new Thickness(10, 8, 10, 8),
-                    Margin = new Thickness(3),
-                    Child = stack
-                };
-                _grid.Children.Add(box);
-                _tiles.Add(t);
             }
         }
 
@@ -227,32 +282,47 @@ namespace RogControl
 
                 if (c.Cores.Count == 0)
                 {
-                    _grid.Children.Clear();
-                    _tiles.Clear();
+                    _coreGrid.Children.Clear();
+                    _threadGrid.Children.Clear();
+                    _coreTiles.Clear();
+                    _threadBars.Clear();
                     _sig = "";
-                    _hint.Text = "No per-core sensors reported.";
+                    _coreHint.Text = "No per-core sensors reported.";
+                    _threadHead.Visibility = Visibility.Collapsed;
+                    _threadHint.Visibility = Visibility.Collapsed;
                     return;
                 }
                 int tc = c.Cores.Max(x => x.ThreadLoads.Count);
                 string sig = c.Cores.Count + ":" + tc + ":" + c.Cores[0].Index;
                 if (sig != _sig) { Rebuild(c, tc); _sig = sig; }
-                _hint.Text = tc > 1 ? "Each tile is one physical core. Its bars are the logical cores (threads) T1, T2 and so on." : "Each tile is one core.";
 
-                for (int i = 0; i < c.Cores.Count && i < _tiles.Count; i++)
+                bool threads = tc > 0;
+                _threadHead.Visibility = threads ? Visibility.Visible : Visibility.Collapsed;
+                _threadHint.Visibility = threads ? Visibility.Visible : Visibility.Collapsed;
+                _coreHint.Text = tc > 1 ? "Each tile is one physical core with the average of its " + tc + " threads. The CPU numbers under the bar are its threads." : "Each tile is one core.";
+                _threadHint.Text = "Each tile is one thread (logical processor), numbered like Windows does. The small text says which core it belongs to.";
+
+                for (int i = 0; i < c.Cores.Count && i < _coreTiles.Count; i++)
                 {
                     var core = c.Cores[i];
-                    var t = _tiles[i];
+                    var t = _coreTiles[i];
                     t.Clock.Text = double.IsNaN(core.Mhz) ? "" : (core.Mhz / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " GHz";
                     string temp = double.IsNaN(core.Temp) ? "" : core.Temp.ToString("0", CultureInfo.InvariantCulture) + " \u00B0C";
                     t.Temp.Text = temp;
                     t.Temp.Visibility = temp.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
-                    if (tc == 0) SetBar(t.Bars[0], core.Load);
-                    else
+                    SetBar(t.Bar, core.Load);
+                }
+                if (threads)
+                {
+                    int perCore = Math.Max(1, tc);
+                    for (int i = 0; i < c.Cores.Count; i++)
                     {
-                        for (int k = 0; k < t.Bars.Count; k++)
+                        for (int k = 0; k < perCore; k++)
                         {
+                            int at = i * perCore + k;
+                            if (at >= _threadBars.Count) break;
                             double v;
-                            SetBar(t.Bars[k], core.ThreadLoads.TryGetValue(k + 1, out v) ? v : double.NaN);
+                            SetBar(_threadBars[at], c.Cores[i].ThreadLoads.TryGetValue(k + 1, out v) ? v : double.NaN);
                         }
                     }
                 }

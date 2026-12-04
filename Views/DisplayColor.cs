@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using RogControl.Services;
@@ -173,7 +174,7 @@ namespace RogControl
             stack.Children.Add(new TextBlock { Text = "Display colour", FontSize = 15, FontWeight = FontWeights.SemiBold });
             stack.Children.Add(new TextBlock
             {
-                Text = "Brightness, contrast and gamma for all colours together and for red, green and blue separately. It changes the Windows gamma ramp of the main screen, so it works the same on AMD and NVIDIA graphics. It cannot change the panel's colour gamut. A colour calibration profile loader or a fullscreen game can reset it; RogControl re-applies it every 30 seconds and puts the normal colours back when it exits. If Windows refuses a setting, it is too far from normal. Nothing is applied while dry run is on.",
+                Text = "Brightness, contrast and gamma for all colours together and for red, green and blue separately. Drag a slider or type a number in its box and press Enter. It changes the Windows gamma ramp of the main screen, so it works the same on AMD and NVIDIA graphics. It cannot change the panel's colour gamut. A colour calibration profile loader or a fullscreen game can reset it; RogControl re-applies it every 30 seconds and puts the normal colours back when it exits. If Windows refuses a setting, it is too far from normal. Nothing is applied while dry run is on.",
                 Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 6)
             });
 
@@ -197,10 +198,8 @@ namespace RogControl
             var reset = new Button { Content = "Reset all colour values", HorizontalAlignment = HorizontalAlignment.Left };
             reset.Click += (s, a) =>
             {
-                _loading = true;
                 V.Defaults();
                 foreach (var r in _refreshers) r();
-                _loading = false;
                 DisplayColorService.Save();
                 ApplyNow();
             };
@@ -222,28 +221,59 @@ namespace RogControl
             return p;
         }
 
+        // Slider plus a box you can type into. A typed value is clamped to the slider range and may have decimals.
         void AddSlider(Panel host, string title, double min, double max, double tick, int decimals, double[] arr, int idx)
         {
             var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(78) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
             var label = new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center };
-            var slider = new Slider { Minimum = min, Maximum = max, TickFrequency = tick, IsSnapToTickEnabled = true, Value = Math.Max(min, Math.Min(max, arr[idx])), VerticalAlignment = VerticalAlignment.Center };
-            var value = new TextBlock { TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+            var slider = new Slider { Minimum = min, Maximum = max, Value = Math.Max(min, Math.Min(max, arr[idx])), VerticalAlignment = VerticalAlignment.Center };
+            var value = new TextBox { Width = 54, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(2, 1, 4, 1) };
+            value.ToolTip = "Type a value from " + min.ToString(CultureInfo.InvariantCulture) + " to " + max.ToString(CultureInfo.InvariantCulture) + " and press Enter";
             string format = decimals == 0 ? "0" : "0.00";
             Action show = () => value.Text = arr[idx].ToString(format, CultureInfo.InvariantCulture);
             show();
-            slider.ValueChanged += (s, a) =>
+
+            Action<double> set = v =>
             {
-                if (_loading) return;
-                arr[idx] = slider.Value;
+                v = Math.Max(min, Math.Min(max, v));
+                arr[idx] = v;
                 show();
                 DisplayColorService.Save();
                 _debounce.Stop();
                 _debounce.Start();
             };
-            _refreshers.Add(() => { slider.Value = Math.Max(min, Math.Min(max, arr[idx])); show(); });
+            slider.ValueChanged += (s, a) =>
+            {
+                if (_loading) return;
+                set(Math.Round(slider.Value / tick) * tick);
+            };
+            Action commit = () =>
+            {
+                double v;
+                if (!double.TryParse(value.Text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v)) { show(); return; }
+                v = Math.Max(min, Math.Min(max, v));
+                _loading = true;
+                slider.Value = v;
+                _loading = false;
+                set(v);
+            };
+            value.LostFocus += (s, a) => commit();
+            value.KeyDown += (s, a) =>
+            {
+                if (a.Key != Key.Enter) return;
+                commit();
+                Keyboard.ClearFocus();
+            };
+            _refreshers.Add(() =>
+            {
+                _loading = true;
+                slider.Value = Math.Max(min, Math.Min(max, arr[idx]));
+                _loading = false;
+                show();
+            });
             Grid.SetColumn(slider, 1);
             Grid.SetColumn(value, 2);
             row.Children.Add(label);
