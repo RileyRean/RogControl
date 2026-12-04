@@ -101,6 +101,14 @@ namespace RogControl.Models
         public string SteamPath { get; set; } = @"C:\Program Files (x86)\Steam";
         public List<string> ExtraGameFolders { get; set; } = new List<string> { @"C:\Program Files\Epic Games", @"C:\GOG Games", @"C:\XboxGames" };
         public List<string> ManualProcesses { get; set; } = new List<string>();
+        // Heavy work: benchmarks, rendering, encoding and stress tests. While one runs it counts like a game for the power
+        // profile and energy saver (not for the gaming refresh rate). A name ending in * matches every process starting with it.
+        public bool HeavyAppDetection { get; set; } = true;
+        public List<string> HeavyProcesses { get; set; } = DefaultHeavy();
+        // Energy saver also goes off during sustained load (smoothed over about half a minute), for work no list knows.
+        public bool EnergySaverOffOnLoad { get; set; } = true;
+        public int EnergySaverCpuLoad { get; set; } = 50;
+        public int EnergySaverGpuLoad { get; set; } = 50;
         public List<string> IgnoredProcesses { get; set; } = new List<string> { "wallpaper32", "wallpaper64", "webwallpaper32", "wallpaperservice32", "ui32", "UnityCrashHandler64", "UnityCrashHandler32", "CrashReportClient" };
 
         public bool ChargeLimitEnabled { get; set; } = true;
@@ -153,12 +161,23 @@ namespace RogControl.Models
             if (ExtraGameFolders == null) ExtraGameFolders = new List<string>();
             if (ManualProcesses == null) ManualProcesses = new List<string>();
             if (IgnoredProcesses == null) IgnoredProcesses = new List<string>();
+            if (HeavyProcesses == null) HeavyProcesses = new List<string>();
             if (SavedColors == null) SavedColors = new List<string>();
             if (CpuFanCurve == null || CpuFanCurve.Count < 2) CpuFanCurve = DefaultCurve();
             if (GpuFanCurve == null || GpuFanCurve.Count < 2) GpuFanCurve = DefaultCurve();
             if (MidFanCurve == null || MidFanCurve.Count < 2) MidFanCurve = DefaultCurve();
             if (SteamPath == null) SteamPath = "";
             if (ActiveProfile == null) ActiveProfile = "";
+        }
+
+        public static List<string> DefaultHeavy()
+        {
+            return new List<string>
+            {
+                "Cinebench*", "3DMark*", "PCMark*", "Geekbench*", "Superposition", "Heaven", "Valley", "FurMark*", "OCCT", "prime95",
+                "aida64", "y-cruncher", "CoronaBenchmark", "blender", "HandBrake", "HandBrakeCLI", "ffmpeg", "Resolve",
+                "Adobe Premiere Pro", "AfterFX", "Adobe Media Encoder", "Topaz Video AI", "obs64"
+            };
         }
 
         public static List<FanPoint> DefaultCurve()

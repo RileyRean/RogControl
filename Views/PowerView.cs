@@ -59,6 +59,8 @@ namespace RogControl
         readonly CheckBox _chkEnergy = Chk("Windows energy saver: keep it on whenever no game runs, and off while a game runs");
         readonly TextBox _tbEsDelay = Num();
         readonly CheckBox _chkEsSilent = Chk("...but only in Silent (off in Balanced and Turbo)", 24);
+        readonly CheckBox _chkEsLoad = Chk("Also keep it off during heavy work: the benchmark, rendering and encoding apps listed in the Games card, or sustained load above", 24);
+        readonly TextBox _tbEsCpu = Num(), _tbEsGpu = Num();
         readonly CheckBox _chkVisual = Chk("Together with energy saver turn off transparency and animation effects (your own settings come back when energy saver goes off)", 24);
 
         readonly CheckBox _chkAuto = Chk("Enable automatic power manager (Auto mode)");
@@ -86,6 +88,8 @@ namespace RogControl
         readonly TextBox _tbFolders = new TextBox { Height = 70, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         readonly TextBox _tbManual = new TextBox { Height = 60, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         readonly TextBox _tbIgnore = new TextBox { Height = 70, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        readonly CheckBox _chkHeavy = Chk("Detect heavy work: benchmarks, rendering, encoding and stress tests (list below)");
+        readonly TextBox _tbHeavy = new TextBox { Height = 110, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         readonly TextBox _tbInstalled = new TextBox { Height = 140, IsReadOnly = true, TextWrapping = TextWrapping.NoWrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
         public PowerView(MainWindow w)
@@ -302,7 +306,8 @@ namespace RogControl
                 string cpu = double.IsNaN(e.Power.CpuAverage) ? "n/a" : e.Power.CpuAverage.ToString("0") + "%";
                 _live.Text = "Running now: " + PowerManager.Label(e.Power.Current) + (e.Settings.DryRun ? "   (DRY RUN - nothing is written)" : "") + Environment.NewLine
                     + "Why: " + e.PowerReason + Environment.NewLine
-                    + "CPU load (smoothed) " + cpu + "    GPU " + (e.GpuOk ? e.GpuUtil + "%" : "n/a") + "    Game: " + (e.Game ?? "none");
+                    + "CPU load (smoothed) " + cpu + "    GPU " + (e.GpuOk ? e.GpuUtil + "%" : "n/a") + "    Game: " + (e.Game ?? "none") + "    Heavy work: " + (e.Heavy ?? "none")
+                    + (e.Settings.UseEnergySaver ? Environment.NewLine + "Energy saver: " + e.Power.EnergySaverStatus : "");
             }
             catch { }
         }
@@ -335,8 +340,12 @@ namespace RogControl
             esRow.Margin = new Thickness(24, 3, 0, 3);
             body.Children.Add(esRow);
             body.Children.Add(_chkEsSilent);
+            body.Children.Add(_chkEsLoad);
+            var loadRow = Row("CPU (%)", _tbEsCpu, new TextBlock { Text = "or GPU (%)", Margin = new Thickness(4, 5, 10, 0) }, _tbEsGpu);
+            loadRow.Margin = new Thickness(48, 3, 0, 3);
+            body.Children.Add(loadRow);
             body.Children.Add(_chkVisual);
-            body.Children.Add(Note("Energy saver is set two ways: the power plan's energy saver threshold goes to 100% (Windows then keeps energy saver on all the time, plugged in and on battery) and the Energy saver switch in Quick Settings is turned on at once. While a game runs the threshold is 0% and the switch is off. If you switch energy saver by hand, RogControl leaves it until the next game starts or ends. Plugged in, energy saver needs Windows 11 24H2 or later."));
+            body.Children.Add(Note("Energy saver is set two ways: the power plan's energy saver threshold goes to 100% (Windows then keeps energy saver on all the time, plugged in and on battery) and the Energy saver switch in Quick Settings is turned on at once. While a game runs the threshold is 0% and the switch is off. Heavy work (the listed apps, or load above the values for about half a minute) counts like a game here, and also for Auto (Turbo). If you switch energy saver by hand, RogControl leaves it until the next change. Plugged in, energy saver needs Windows 11 24H2 or later."));
 
             Action load = () =>
             {
@@ -349,6 +358,9 @@ namespace RogControl
                 _chkFw.IsChecked = s.FirmwareModeEnabled; _chkEnergy.IsChecked = s.UseEnergySaver;
                 _chkVisual.IsChecked = s.SaverVisualEffects;
                 _chkEsSilent.IsChecked = s.EnergySaverOnlyInSilent;
+                _chkEsLoad.IsChecked = s.EnergySaverOffOnLoad;
+                _tbEsCpu.Text = s.EnergySaverCpuLoad.ToString(CultureInfo.InvariantCulture);
+                _tbEsGpu.Text = s.EnergySaverGpuLoad.ToString(CultureInfo.InvariantCulture);
                 _tbEsDelay.Text = s.EnergySaverDelayMinutes.ToString(CultureInfo.InvariantCulture);
             };
             Action save = () =>
@@ -362,6 +374,9 @@ namespace RogControl
                 s.FirmwareModeEnabled = _chkFw.IsChecked == true; s.UseEnergySaver = _chkEnergy.IsChecked == true;
                 s.SaverVisualEffects = _chkVisual.IsChecked == true;
                 s.EnergySaverOnlyInSilent = _chkEsSilent.IsChecked == true;
+                s.EnergySaverOffOnLoad = _chkEsLoad.IsChecked == true;
+                s.EnergySaverCpuLoad = PI(_tbEsCpu, 50, 5, 100);
+                s.EnergySaverGpuLoad = PI(_tbEsGpu, 50, 5, 100);
                 s.EnergySaverDelayMinutes = Math.Min(120, PD(_tbEsDelay, 2));
             };
             return Card("Power profiles (Silent, Balanced, Turbo)", "What each power profile sets. Saved app profiles (all settings) are in the General tab. Nothing is written while DRY RUN is on.", body, save, load);
@@ -462,6 +477,13 @@ namespace RogControl
             body.Children.Add(_tbManual);
             body.Children.Add(new TextBlock { Text = "Ignored processes (never count as a game, for example Wallpaper Engine)", Margin = new Thickness(0, 10, 0, 3) });
             body.Children.Add(_tbIgnore);
+            body.Children.Add(new TextBlock { Text = "Heavy work (one process name per line, without .exe; a name ending in * matches every name that starts with it)", Margin = new Thickness(0, 10, 0, 3), TextWrapping = TextWrapping.Wrap });
+            body.Children.Add(_chkHeavy);
+            body.Children.Add(_tbHeavy);
+            body.Children.Add(Note("While one of these runs, Auto uses Turbo and energy saver stays off, like for a game. The gaming refresh rate is not used for them."));
+            var resetHeavy = new Button { Content = "Default heavy-work list", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 4) };
+            resetHeavy.Click += (s, a) => _tbHeavy.Text = string.Join(Environment.NewLine, AppSettings.DefaultHeavy());
+            body.Children.Add(resetHeavy);
             var rescan = new Button { Content = "Rescan Steam games", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 4) };
             rescan.Click += (s, a) => { _e.Games.Configure(_e.Settings); ShowInstalled(); };
             body.Children.Add(rescan);
@@ -474,6 +496,8 @@ namespace RogControl
                 _tbFolders.Text = string.Join(Environment.NewLine, s.ExtraGameFolders);
                 _tbManual.Text = string.Join(Environment.NewLine, s.ManualProcesses);
                 _tbIgnore.Text = string.Join(Environment.NewLine, s.IgnoredProcesses);
+                _chkHeavy.IsChecked = s.HeavyAppDetection;
+                _tbHeavy.Text = string.Join(Environment.NewLine, s.HeavyProcesses);
                 ShowInstalled();
             };
             Action save = () =>
@@ -481,8 +505,10 @@ namespace RogControl
                 var s = _e.Settings;
                 s.SteamPath = _tbSteam.Text.Trim();
                 s.ExtraGameFolders = Lines(_tbFolders); s.ManualProcesses = Lines(_tbManual); s.IgnoredProcesses = Lines(_tbIgnore);
+                s.HeavyAppDetection = _chkHeavy.IsChecked == true;
+                s.HeavyProcesses = Lines(_tbHeavy);
             };
-            return Card("Games", "Where to look for games. A game in the manual list always counts as a game while its process runs.", body, save, load);
+            return Card("Games and heavy work", "Where to look for games. A game in the manual list always counts as a game while its process runs.", body, save, load);
         }
 
         void ShowInstalled()

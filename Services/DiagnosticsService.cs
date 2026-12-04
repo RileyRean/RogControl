@@ -36,7 +36,9 @@ namespace RogControl.Services
             sb.AppendLine("Dry run: " + (s.DryRun ? "ON (nothing is written)" : "off"));
             sb.AppendLine("Version " + UpdateService.Current + " on .NET " + Environment.Version + ", " + (Environment.Is64BitProcess ? "64-bit" : "32-bit"));
             sb.AppendLine("Power mode: " + e.Mode + ", state: " + e.Power.Current + ", reason: " + e.Power.Reason);
-            sb.AppendLine("Game: " + (e.Game ?? "none") + ", charger: " + e.ChargerNow.Text);
+            sb.AppendLine("Game: " + (e.Game ?? "none") + ", heavy work: " + (e.Heavy ?? "none") + ", charger: " + e.ChargerNow.Text);
+            sb.AppendLine("Energy saver automation: " + (s.UseEnergySaver ? e.Power.EnergySaverStatus + (e.Busy != null ? " - held off by " + e.Busy : "") : "off")
+                + "; smoothed load CPU " + (double.IsNaN(e.Power.CpuAverage) ? "n/a" : e.Power.CpuAverage.ToString("0") + "%") + ", GPU " + (double.IsNaN(e.Power.GpuAverage) ? "n/a" : e.Power.GpuAverage.ToString("0") + "%"));
             sb.AppendLine("RogControl saver limits: CPU cap " + (s.SaverCpuCap ? "ON (" + s.SaverMaxCpuPercent + "%)" : "off") + ", saver boost mode " + s.SaverBoostMode + ", never limit in games: " + s.NoCapInGame);
             sb.AppendLine();
 

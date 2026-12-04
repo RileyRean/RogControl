@@ -15,6 +15,10 @@ namespace RogControl.Services
         List<string> _roots = new List<string>();
         HashSet<string> _manual = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         HashSet<string> _ignore = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        List<string> _heavy = new List<string>();
+        bool _games = true, _heavyOn = true;
+        // Heavy work found by the last scan ("a, b"), or null.
+        public string HeavyRunning;
         readonly Dictionary<int, string> _cache = new Dictionary<int, string>();
         public List<string> Installed = new List<string>();
 
@@ -62,6 +66,9 @@ namespace RogControl.Services
             Installed = installed.Distinct().OrderBy(x => x).ToList();
             _manual = new HashSet<string>(s.ManualProcesses.Select(Clean).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
             _ignore = new HashSet<string>(s.IgnoredProcesses.Select(Clean).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
+            _heavy = (s.HeavyProcesses ?? new List<string>()).Select(Clean).Where(x => x.Length > 0).ToList();
+            _games = s.GameDetectionEnabled;
+            _heavyOn = s.HeavyAppDetection;
             _cache.Clear();
             Log.Info("Game folders watched: " + (_roots.Count == 0 ? "none" : string.Join(" | ", _roots)) + "; Steam games installed: " + Installed.Count);
         }
@@ -79,10 +86,18 @@ namespace RogControl.Services
             list.Add(p);
         }
 
-        // Returns all running detected games as "a, b", or null if none.
+        static bool Matches(string pattern, string name)
+        {
+            return pattern.EndsWith("*")
+                ? name.StartsWith(pattern.Substring(0, pattern.Length - 1), StringComparison.OrdinalIgnoreCase)
+                : string.Equals(pattern, name, StringComparison.OrdinalIgnoreCase);
+        }
+
+        // Returns all running detected games as "a, b", or null if none. Heavy work is put in HeavyRunning by the same scan.
         public string FindRunning()
         {
             var found = new List<string>();
+            var heavy = new List<string>();
             var seen = new HashSet<int>();
             foreach (var p in Process.GetProcesses())
             {
@@ -93,6 +108,8 @@ namespace RogControl.Services
                     string name;
                     try { name = p.ProcessName; } catch { continue; }
                     if (_ignore.Contains(name)) continue;
+                    if (_heavyOn && _heavy.Any(h => Matches(h, name))) { if (!heavy.Contains(name)) heavy.Add(name); continue; }
+                    if (!_games) continue;
                     if (_manual.Contains(name)) { if (!found.Contains(name)) found.Add(name); continue; }
                     string path;
                     if (!_cache.TryGetValue(pid, out path)) { path = GetPath(pid); _cache[pid] = path; }
@@ -102,6 +119,7 @@ namespace RogControl.Services
                 }
             }
             foreach (var k in _cache.Keys.Where(k => !seen.Contains(k)).ToList()) _cache.Remove(k);
+            HeavyRunning = heavy.Count == 0 ? null : string.Join(", ", heavy);
             return found.Count == 0 ? null : string.Join(", ", found);
         }
 

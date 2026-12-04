@@ -26,7 +26,7 @@ namespace RogControl.Services
         public bool DgpuOff;
         public bool GameRunning;
         public double CpuLoad = double.NaN;
-        double _cpuAvg = double.NaN;
+        double _cpuAvg = double.NaN, _gpuAvg = double.NaN;
         bool _pending;
         PState _pendingState;
         DateTime _since;
@@ -38,6 +38,27 @@ namespace RogControl.Services
         bool? _veLast;
 
         public double CpuAverage { get { return _cpuAvg; } }
+        public double GpuAverage { get { return _gpuAvg; } }
+
+        // Smoothed loads, once per tick (about half a minute to settle at the default poll of 3 s).
+        public void UpdateLoad(double cpu, double gpu, bool gpuOff)
+        {
+            if (!double.IsNaN(cpu)) _cpuAvg = double.IsNaN(_cpuAvg) ? cpu : _cpuAvg * 0.7 + cpu * 0.3;
+            if (gpuOff) _gpuAvg = 0;
+            else if (!double.IsNaN(gpu)) _gpuAvg = double.IsNaN(_gpuAvg) ? gpu : _gpuAvg * 0.7 + gpu * 0.3;
+        }
+
+        // Sustained CPU or GPU load that should keep energy saver off (benchmarks, rendering, encoding nobody listed), or null.
+        public string LoadBusy(AppSettings s)
+        {
+            if (!s.EnergySaverOffOnLoad) return null;
+            int c = Math.Max(5, Math.Min(100, s.EnergySaverCpuLoad)), g = Math.Max(5, Math.Min(100, s.EnergySaverGpuLoad));
+            // Once energy saver is off for load, the load has to drop 10 points below the threshold before the delay starts (no flapping).
+            if (_esLast == false) { c = Math.Max(5, c - 10); g = Math.Max(5, g - 10); }
+            if (!double.IsNaN(_cpuAvg) && _cpuAvg >= c) return "CPU load " + _cpuAvg.ToString("0") + "%";
+            if (!double.IsNaN(_gpuAvg) && _gpuAvg >= g) return "GPU load " + _gpuAvg.ToString("0") + "%";
+            return null;
+        }
 
         public static string Label(PState st)
         {
@@ -72,7 +93,6 @@ namespace RogControl.Services
 
         public bool Decide(AppSettings s, UserMode mode, bool onAc, bool battPresent, int gpuUtil, string game, string lowCharger, out PState target)
         {
-            if (!double.IsNaN(CpuLoad)) _cpuAvg = double.IsNaN(_cpuAvg) ? CpuLoad : _cpuAvg * 0.7 + CpuLoad * 0.3;
             PState want;
             string why;
             double delayMin = 0;
@@ -91,7 +111,7 @@ namespace RogControl.Services
                 bool busy = game != null || gpuBusy || cpuBusy;
                 PState idle = string.Equals(s.AutoIdleProfile, "balanced", StringComparison.OrdinalIgnoreCase) ? PState.Balanced : PState.Saver;
                 want = busy ? PState.Performance : idle;
-                if (game != null) why = "game running: " + game;
+                if (game != null) why = game;
                 else if (gpuBusy) why = "GPU " + gpuUtil + "% > " + thr + "%";
                 else if (cpuBusy) why = "CPU " + _cpuAvg.ToString("0") + "% > " + cthr.ToString("0") + "%";
                 else why = "GPU " + gpuUtil + "% and CPU " + (double.IsNaN(_cpuAvg) ? "n/a" : _cpuAvg.ToString("0") + "%") + " below the thresholds, no game";
@@ -213,7 +233,8 @@ namespace RogControl.Services
         static int[] ReadIdx(string scheme, string sub, string setting) { return PowerNative.Read(scheme, sub, setting); }
 
         // ---------- Windows energy saver ----------
-        // Energy saver comes on when no game has run for EnergySaverDelayMinutes and goes off as soon as a game starts.
+        // Energy saver comes on when nothing busy (game, heavy work from the list, sustained CPU or GPU load) has run for
+        // EnergySaverDelayMinutes and goes off as soon as something busy starts.
         // Two things are set, so it stays on by itself: the energy saver threshold of the power plan (100% = Windows keeps
         // energy saver on all the time, the 'always use energy saver' behaviour; 0% while a game runs) and the Energy saver
         // switch in Quick Settings (pressed the way G-Helper does it), which takes effect at once, also while plugged in.
@@ -223,21 +244,21 @@ namespace RogControl.Services
         public string EnergySaverStatus = "";
 
         // null = no change wanted yet (still within the delay after a game, or after start).
-        bool? EnergySaverWanted(AppSettings s, bool gaming)
+        bool? EnergySaverWanted(AppSettings s, string busy)
         {
-            if (gaming) { _noGameSince = DateTime.MinValue; return false; }
+            if (busy != null) { _noGameSince = DateTime.MinValue; return false; }
             if (_noGameSince == DateTime.MinValue) _noGameSince = DateTime.UtcNow;
             if (s.EnergySaverOnlyInSilent && Current != PState.Saver) return false;
             double left = Math.Max(0, s.EnergySaverDelayMinutes) - (DateTime.UtcNow - _noGameSince).TotalMinutes;
             if (left > 0)
             {
-                EnergySaverStatus = "comes on in " + left.ToString("0.0") + " min (no game running)";
+                EnergySaverStatus = "comes on in " + left.ToString("0.0") + " min (no game, heavy work or load)";
                 return null;
             }
             return true;
         }
 
-        public void EnergySaverTick(AppSettings s, bool gaming, bool dry)
+        public void EnergySaverTick(AppSettings s, string busy, bool dry)
         {
             if (!s.UseEnergySaver)
             {
@@ -246,9 +267,9 @@ namespace RogControl.Services
                 _esLast = null;
                 return;
             }
-            bool? want = EnergySaverWanted(s, gaming);
+            bool? want = EnergySaverWanted(s, busy);
             if (want == null) return;
-            string why = want.Value ? "no game running" : gaming ? "game running" : "not in Silent";
+            string why = want.Value ? "no game, heavy work or load" : busy ?? "not in Silent";
             EnergySaverStatus = (want.Value ? "on" : "off") + " (" + why + ")";
             if (_esLast == want.Value) return;
             _esLast = want.Value;
