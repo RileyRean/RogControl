@@ -61,6 +61,8 @@ namespace RogControl.Services
             }
             Games.Configure(Settings);
             // Read the crash-guard marker before anything can apply (and so overwrite) it.
+            // Transparency and animations left off by a crash or a killed process: put the user's values back.
+            if (VisualEffects.ReducedByUs) Log.Info("Transparency and animations were still off from the last session: " + VisualEffects.Restore());
             if (TuningGuard.SuspectedCrash) Log.Info("Undervolt and power limits stay off until the crash guard is cleared in the General tab");
             Acpi.TryOpen();
             BoostGuard.SnapshotIfNeeded();
@@ -90,6 +92,7 @@ namespace RogControl.Services
 
         public void ReapplyAll()
         {
+            Power.EnergySaverAgain();
             Charge.Reset();
             Display.Reset();
             Power.Current = PState.Unknown;
@@ -215,12 +218,15 @@ namespace RogControl.Services
                 }
             }
 
+            // Energy saver first: it locks the Windows power mode, so it must be off before a switch to Turbo for a game.
+            await Task.Run(() => Power.EnergySaverTick(s, gaming, dry));
+
             if (gaming != Power.GameRunning)
             {
                 Power.GameRunning = gaming;
-                if (s.PowerManagerEnabled && (s.NoCapInGame || s.UseEnergySaver || s.EcoInSaver) && Power.Current == PState.Saver)
+                if (s.PowerManagerEnabled && (s.NoCapInGame || s.EcoInSaver) && Power.Current == PState.Saver)
                 {
-                    Log.Info(gaming ? "Game started while in Silent: " + (s.NoCapInGame ? "performance settings used" : "energy saver off") : "Game ended while in Silent: Silent settings restored");
+                    Log.Info(gaming ? "Game started while in Silent: " + (s.NoCapInGame ? "performance settings used" : "NVIDIA GPU on") : "Game ended while in Silent: Silent settings restored");
                     await Task.Run(() => Power.Apply(Power.Current, s, dry, Acpi, true));
                 }
             }
@@ -274,6 +280,7 @@ namespace RogControl.Services
             try { SystemEvents.PowerModeChanged -= OnPowerMode; } catch { }
             try { Fans.Restore(Acpi, Settings.DryRun); } catch { }
             try { Power.RestoreEnergySaver(Settings, Settings.DryRun); } catch { }
+            try { if (VisualEffects.ReducedByUs) Log.Info(Power.VisualEffectsRestore()); } catch { }
             try { Power.RestoreCpu(Settings, Settings.DryRun); } catch { }
             try { Power.RestoreGpu(Settings.DryRun, Acpi); } catch { }
             try { if (Settings.DisplayEnabled) Display.RestoreMax(Settings.DryRun); } catch { }

@@ -56,7 +56,10 @@ namespace RogControl
         readonly CheckBox _chkOverlay = Chk("Switch the Windows power mode with the profile (Best power efficiency / Balanced / Best performance)");
         readonly CheckBox _chkBoostOv = Chk("Also write boost and CPU limits into the Windows power mode itself (needed when the power mode overrides the plan)");
         readonly CheckBox _chkFw = Chk("Also set the ASUS firmware performance mode (Silent / Balanced / Turbo, same endpoint as G-Helper, experimental)");
-        readonly CheckBox _chkEnergy = Chk("Windows Energy saver: turn it on in Silent while no game runs (the Quick Settings button), off in Balanced, in Turbo and while a game runs");
+        readonly CheckBox _chkEnergy = Chk("Windows energy saver: keep it on whenever no game runs, and off while a game runs");
+        readonly TextBox _tbEsDelay = Num();
+        readonly CheckBox _chkEsSilent = Chk("...but only in Silent (off in Balanced and Turbo)", 24);
+        readonly CheckBox _chkVisual = Chk("Together with energy saver turn off transparency and animation effects (your own settings come back when energy saver goes off)", 24);
 
         readonly CheckBox _chkAuto = Chk("Enable automatic power manager (Auto mode)");
         readonly ComboBox _cmbIdle = Combo(new[] { "Silent (saves power)", "Balanced" });
@@ -328,6 +331,12 @@ namespace RogControl
             body.Children.Add(_chkBoostOv);
             body.Children.Add(_chkFw);
             body.Children.Add(_chkEnergy);
+            var esRow = Row("Turn it on this many minutes after a game ends (also after RogControl starts)", _tbEsDelay);
+            esRow.Margin = new Thickness(24, 3, 0, 3);
+            body.Children.Add(esRow);
+            body.Children.Add(_chkEsSilent);
+            body.Children.Add(_chkVisual);
+            body.Children.Add(Note("Energy saver is set two ways: the power plan's energy saver threshold goes to 100% (Windows then keeps energy saver on all the time, plugged in and on battery) and the Energy saver switch in Quick Settings is turned on at once. While a game runs the threshold is 0% and the switch is off. If you switch energy saver by hand, RogControl leaves it until the next game starts or ends. Plugged in, energy saver needs Windows 11 24H2 or later."));
 
             Action load = () =>
             {
@@ -338,6 +347,9 @@ namespace RogControl
                 SetOv(_oSaver, s.SaverOverlay); SetOv(_oBal, s.BalancedOverlay); SetOv(_oPerf, s.PerformanceOverlay);
                 _chkOverlay.IsChecked = s.UseOverlay; _chkBoostOv.IsChecked = s.WriteBoostToOverlay;
                 _chkFw.IsChecked = s.FirmwareModeEnabled; _chkEnergy.IsChecked = s.UseEnergySaver;
+                _chkVisual.IsChecked = s.SaverVisualEffects;
+                _chkEsSilent.IsChecked = s.EnergySaverOnlyInSilent;
+                _tbEsDelay.Text = s.EnergySaverDelayMinutes.ToString(CultureInfo.InvariantCulture);
             };
             Action save = () =>
             {
@@ -348,6 +360,9 @@ namespace RogControl
                 s.SaverOverlay = GetOv(_oSaver); s.BalancedOverlay = GetOv(_oBal); s.PerformanceOverlay = GetOv(_oPerf);
                 s.UseOverlay = _chkOverlay.IsChecked == true; s.WriteBoostToOverlay = _chkBoostOv.IsChecked == true;
                 s.FirmwareModeEnabled = _chkFw.IsChecked == true; s.UseEnergySaver = _chkEnergy.IsChecked == true;
+                s.SaverVisualEffects = _chkVisual.IsChecked == true;
+                s.EnergySaverOnlyInSilent = _chkEsSilent.IsChecked == true;
+                s.EnergySaverDelayMinutes = Math.Min(120, PD(_tbEsDelay, 2));
             };
             return Card("Power profiles (Silent, Balanced, Turbo)", "What each power profile sets. Saved app profiles (all settings) are in the General tab. Nothing is written while DRY RUN is on.", body, save, load);
         }

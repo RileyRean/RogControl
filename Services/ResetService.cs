@@ -27,6 +27,7 @@ namespace RogControl.Services
             }
             var lines = new List<string>();
             lines.Add(e.Power.EnergySaverOffIfOurs());
+            lines.Add(e.Power.VisualEffectsRestore());
             lines.Add(BoostGuard.RestoreNow());
 
             bool es = Pc("/setacvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD 0");

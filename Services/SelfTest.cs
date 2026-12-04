@@ -225,7 +225,7 @@ namespace RogControl.Services
                 bool? on = PowerNative.EnergySaverOn();
                 var th = PowerNative.Read("SCHEME_CURRENT", "SUB_ENERGYSAVER", "ESBATTTHRESHOLD");
                 string t = "Energy saver is " + (on == null ? "unknown" : on.Value ? "on" : "off") + ", threshold " + DiagnosticsService.Fmt(th) + " (plugged in/battery)"
-                    + (s.UseEnergySaver ? ", RogControl switches it with the profile" : ", RogControl leaves it alone");
+                    + (s.UseEnergySaver ? ", RogControl: " + _e.Power.EnergySaverStatus : ", RogControl leaves it alone");
                 if (on == null) return W(t, "Windows does not report the energy saver state");
                 if (s.UseEnergySaver && !PowerNative.EnergySaverWorksOnAc) return W(t, "Before Windows 11 24H2 energy saver only works on battery");
                 return P(t);

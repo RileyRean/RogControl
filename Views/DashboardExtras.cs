@@ -416,7 +416,7 @@ namespace RogControl
                 var topoNow = CpuTopology.Cores;
                 _summary.Text = topoNow.Count + " cores / " + topoNow.Sum(x => x.Threads.Count) + " threads      Load " + Pct(c.TotalLoad) + "      Average clock " + avg + "      Hottest sensor " + Deg(c.MaxTemp);
                 string others = string.Join("   ", c.Temps.Select(t => t.Key + " " + t.Value.ToString("0", CultureInfo.InvariantCulture) + " °C"));
-                _extra.Text = "Windows energy saver: " + es + "      VRR: " + _e.Vrr.Status + (others.Length > 0 ? "      " + others : "")
+                _extra.Text = "Windows energy saver: " + es + (_e.Settings.UseEnergySaver && _e.Power.EnergySaverStatus.Length > 0 ? " (RogControl: " + _e.Power.EnergySaverStatus + ")" : "") + "      VRR: " + _e.Vrr.Status + (others.Length > 0 ? "      " + others : "")
                     + (c.Temps.Count == 0 && double.IsNaN(c.MaxTemp) ? "      No CPU temperature sensors reported (PawnIO missing or not running as administrator?)" : "");
 
                 if (c.Cores.Count == 0)

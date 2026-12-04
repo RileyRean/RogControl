@@ -49,6 +49,12 @@ namespace RogControl.Models
         public string BalancedOverlay { get; set; } = "OVERLAY_SCHEME_NONE";
         public string PerformanceOverlay { get; set; } = "OVERLAY_SCHEME_MAX";
         public bool UseEnergySaver { get; set; } = true;
+        // Windows energy saver: on when no game has run for EnergySaverDelayMinutes, off while a game runs.
+        // EnergySaverOnlyInSilent limits it to the Silent profile (the behaviour of version 18).
+        public bool EnergySaverOnlyInSilent { get; set; } = false;
+        public double EnergySaverDelayMinutes { get; set; } = 2;
+        // Together with energy saver: also turn off transparency and animation effects; the user's own values come back afterwards.
+        public bool SaverVisualEffects { get; set; } = true;
 
         public bool SaverCpuCap { get; set; } = false;
         public bool NoCapInGame { get; set; } = true;

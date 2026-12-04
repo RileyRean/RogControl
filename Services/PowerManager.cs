@@ -34,6 +34,8 @@ namespace RogControl.Services
         // Energy saver button: the state RogControl last asked for (null = not yet) and whether RogControl turned it on.
         bool? _esLast;
         bool _esByUs;
+        // Transparency and animations: the state RogControl last asked for (true = reduced).
+        bool? _veLast;
 
         public double CpuAverage { get { return _cpuAvg; } }
 
@@ -165,29 +167,17 @@ namespace RogControl.Services
             string text = "boost " + (p.WriteBoost ? p.Boost.ToString() : "unchanged")
                 + (s.SaverCpuCap ? ", max CPU " + p.Max + "%, energy preference " + p.Epp : "")
                 + (useOverlay ? ", power mode " + overlay : "")
-                + (s.UseEnergySaver ? ", energy saver " + (p.Es == 100 && !GameRunning ? "on" : "off") : "")
                 + (s.FirmwareModeEnabled ? ", firmware " + FwName(fw) : "")
                 + (guard ? " [game guard: performance settings used]" : "");
-            // Energy saver follows the profile: on in Silent while no game runs, off in Balanced, Turbo and while a game runs.
-            bool esWant = p.Es == 100 && !GameRunning;
+            // Energy saver is not part of the profile: EnergySaverTick switches it by game state (Engine calls it first in every tick).
             if (dry)
             {
                 if (!recheck) Log.Info("[DRYRUN] Would switch to " + Label(st) + " (" + text + ") - " + Reason);
-                EnergySaverStep(s, esWant, true, recheck);
                 ApplyGpu(st, s, dry, acpi, recheck);
                 return;
             }
 
-            // Windows locks the power mode while energy saver is on, so it is switched off before the power mode changes.
-            if (!esWant) EnergySaverStep(s, false, false, recheck);
             ApplyFirmware(fw, s, acpi);
-            if (s.UseEnergySaver)
-            {
-                // Same rule as the button, so Windows does not switch energy saver back on by itself during a game.
-                int es = esWant ? 100 : 0;
-                Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + es);
-                Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + es);
-            }
             var schemes = new List<string> { "SCHEME_CURRENT" };
             string ovScheme = null;
             if (useOverlay && s.WriteBoostToOverlay && overlay.StartsWith("OVERLAY_SCHEME_", StringComparison.OrdinalIgnoreCase))
@@ -213,7 +203,6 @@ namespace RogControl.Services
                 int c = Proc.Run("powercfg", "/overlaysetactive " + overlay, out o);
                 if (c != 0) Log.Warn("powercfg /overlaysetactive " + overlay + " failed (" + c + "): " + o);
             }
-            if (esWant) EnergySaverStep(s, true, false, recheck);
             Log.Info((recheck ? "Re-checked and re-applied " : "Switched to ") + Label(st) + " (" + text + ") - " + Reason);
             Verify(s, p, ovScheme, recheck);
             ApplyGpu(st, s, dry, acpi, recheck);
@@ -223,30 +212,77 @@ namespace RogControl.Services
 
         static int[] ReadIdx(string scheme, string sub, string setting) { return PowerNative.Read(scheme, sub, setting); }
 
-        // Presses the Windows Energy saver button (the one in Quick Settings), like G-Helper does.
-        // It only acts when the wanted state changes or the profile is switched, so turning it on or off by hand
-        // in Windows is respected until the next change (game start or end, profile switch).
-        void EnergySaverStep(AppSettings s, bool want, bool dry, bool recheck)
+        // ---------- Windows energy saver ----------
+        // Energy saver comes on when no game has run for EnergySaverDelayMinutes and goes off as soon as a game starts.
+        // Two things are set, so it stays on by itself: the energy saver threshold of the power plan (100% = Windows keeps
+        // energy saver on all the time, the 'always use energy saver' behaviour; 0% while a game runs) and the Energy saver
+        // switch in Quick Settings (pressed the way G-Helper does it), which takes effect at once, also while plugged in.
+        // Transparency and animations follow it (SaverVisualEffects). It only acts when the wanted state changes, so switching
+        // energy saver by hand is respected until the next game starts or ends.
+        DateTime _noGameSince = DateTime.UtcNow;
+        public string EnergySaverStatus = "";
+
+        // null = no change wanted yet (still within the delay after a game, or after start).
+        bool? EnergySaverWanted(AppSettings s, bool gaming)
         {
-            if (!s.UseEnergySaver) return;
-            if (recheck && _esLast == want) return;
-            _esLast = want;
-            bool? now = PowerNative.EnergySaverOn();
-            if (now == want) { if (!want) _esByUs = false; return; }
-            string what = want ? "on (Silent, no game running)" : "off (" + (GameRunning ? "game running" : "Balanced or Turbo") + ")";
-            if (dry) { Log.Info("[DRYRUN] Would turn Windows energy saver " + what); return; }
-            int r;
-            try { r = PowerNative.SetEnergySaver(want); }
-            catch (Exception ex) { Log.Warn("Energy saver could not be switched: " + ex.Message); return; }
-            System.Threading.Thread.Sleep(400);
-            bool? after = PowerNative.EnergySaverOn();
-            _esByUs = want && r == 0;
-            if (r != 0) Log.Warn("Windows did not accept the energy saver switch (status 0x" + r.ToString("X8") + ")");
-            else if (after.HasValue && after.Value != want)
-                Log.Warn("Energy saver was switched " + (want ? "on" : "off") + " but Windows still reports it " + (after.Value ? "on" : "off")
-                    + (want && !PowerNative.EnergySaverWorksOnAc ? ". Before Windows 11 24H2 energy saver only works on battery." : "."));
-            else Log.Info("Windows energy saver turned " + what);
+            if (gaming) { _noGameSince = DateTime.MinValue; return false; }
+            if (_noGameSince == DateTime.MinValue) _noGameSince = DateTime.UtcNow;
+            if (s.EnergySaverOnlyInSilent && Current != PState.Saver) return false;
+            double left = Math.Max(0, s.EnergySaverDelayMinutes) - (DateTime.UtcNow - _noGameSince).TotalMinutes;
+            if (left > 0)
+            {
+                EnergySaverStatus = "comes on in " + left.ToString("0.0") + " min (no game running)";
+                return null;
+            }
+            return true;
         }
+
+        public void EnergySaverTick(AppSettings s, bool gaming, bool dry)
+        {
+            if (!s.UseEnergySaver)
+            {
+                EnergySaverStatus = "not managed by RogControl";
+                if (_veLast == true || (VisualEffects.ReducedByUs && !dry)) VisualStep(s, false, dry);
+                _esLast = null;
+                return;
+            }
+            bool? want = EnergySaverWanted(s, gaming);
+            if (want == null) return;
+            string why = want.Value ? "no game running" : gaming ? "game running" : "not in Silent";
+            EnergySaverStatus = (want.Value ? "on" : "off") + " (" + why + ")";
+            if (_esLast == want.Value) return;
+            _esLast = want.Value;
+            if (dry)
+            {
+                Log.Info("[DRYRUN] Would turn Windows energy saver " + (want.Value ? "on" : "off") + " (" + why + ")" + (s.SaverVisualEffects ? " with transparency and animations " + (want.Value ? "off" : "back") : ""));
+                return;
+            }
+            // Threshold first: 100 keeps energy saver on all the time (plugged in and on battery), 0 keeps it off.
+            int th = want.Value ? 100 : 0;
+            Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + th);
+            Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + th);
+            Run("powercfg", "/setactive SCHEME_CURRENT");
+            bool? now = PowerNative.EnergySaverOn();
+            if (now != want.Value)
+            {
+                int r;
+                try { r = PowerNative.SetEnergySaver(want.Value); }
+                catch (Exception ex) { Log.Warn("Energy saver could not be switched: " + ex.Message); r = -1; }
+                System.Threading.Thread.Sleep(400);
+                now = PowerNative.EnergySaverOn();
+                if (r != 0) Log.Warn("Windows did not accept the energy saver switch (status 0x" + r.ToString("X8") + ")");
+                _esByUs = want.Value && r == 0;
+            }
+            else if (!want.Value) _esByUs = false;
+            if (now.HasValue && now.Value != want.Value)
+                Log.Warn("Energy saver should be " + (want.Value ? "on" : "off") + " but Windows reports it " + (now.Value ? "on" : "off")
+                    + (want.Value && !PowerNative.EnergySaverWorksOnAc ? ". Before Windows 11 24H2 energy saver only works on battery." : "."));
+            else Log.Info("Windows energy saver " + (want.Value ? "on" : "off") + " (" + why + "; threshold " + th + "%)");
+            VisualStep(s, want.Value, false);
+        }
+
+        // After a resume, a dry-run change or a profile load: set energy saver again at the next tick.
+        public void EnergySaverAgain() { _esLast = null; }
 
         // Text for the 'Check boost in Windows' button: boost values (plugged in/battery) in the plan and in every power-mode overlay.
         public string BoostReadback()
@@ -282,9 +318,6 @@ namespace RogControl.Services
                 parts.Add("energy saver threshold " + Fmt(e));
                 string text = "Readback (plugged in/battery) - " + string.Join("; ", parts);
                 if (recheck) Log.Debug(text); else Log.Info(text);
-                int esWanted = p.Es == 100 && !GameRunning ? 100 : 0;
-                if (s.UseEnergySaver && e != null && (e[0] != esWanted || e[1] != esWanted))
-                    Log.Warn("Energy saver threshold readback " + Fmt(e) + " differs from the requested " + esWanted + " - Windows or another program did not accept it.");
             }
             catch (Exception ex) { Log.Warn("Readback failed: " + ex.Message); }
         }
@@ -313,6 +346,25 @@ namespace RogControl.Services
             DgpuOff = false;
         }
 
+        // Transparency and animation effects follow energy saver. Switching them back on by hand in Windows Settings is
+        // respected until the next change.
+        void VisualStep(AppSettings s, bool reduce, bool dry)
+        {
+            if (!s.SaverVisualEffects || !s.UseEnergySaver) reduce = false;
+            if (_veLast == reduce && !(!reduce && VisualEffects.ReducedByUs)) return;
+            _veLast = reduce;
+            if (dry) { Log.Info("[DRYRUN] Would turn transparency and animation effects " + (reduce ? "off (energy saver)" : "back to your own values")); return; }
+            string r = reduce ? VisualEffects.Reduce() : VisualEffects.Restore();
+            if (reduce || !r.StartsWith("not changed")) Log.Info("Transparency and animations " + r);
+        }
+
+        // Used by 'Hand control back to Windows' and at exit.
+        public string VisualEffectsRestore()
+        {
+            _veLast = null;
+            return "Transparency and animations: " + VisualEffects.Restore();
+        }
+
         // Used by 'Hand control back to Windows': energy saver off if RogControl switched it on (it also locks the power mode).
         public string EnergySaverOffIfOurs()
         {
@@ -325,7 +377,7 @@ namespace RogControl.Services
 
         public void RestoreEnergySaver(AppSettings s, bool dry)
         {
-            if (dry || !s.UseEnergySaver || Current == PState.Unknown) return;
+            if (dry || !s.UseEnergySaver || _esLast == null) return;
             if (_esByUs && PowerNative.EnergySaverOn() == true)
             {
                 try { PowerNative.SetEnergySaver(false); Log.Info("Energy saver turned off at exit (RogControl had turned it on)"); } catch { }

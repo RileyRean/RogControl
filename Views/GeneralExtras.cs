@@ -71,7 +71,7 @@ namespace RogControl
             row.Children.Add(factory);
             var stack = new StackPanel();
             stack.Children.Add(new TextBlock { Text = "Hand control back to Windows", FontSize = 15, FontWeight = FontWeights.SemiBold });
-            stack.Children.Add(GeneralExtras.Note("First button: switches RogControl's automation off (power manager, refresh rate, fan control, charge limit, Eco, VRR) and puts Windows values back: CPU boost (the values saved at start, otherwise Enabled), Energy saver (battery 20%, plugged in never), maximum processor state 100%, power mode Balanced, refresh rate maximum, charge limit 100%, NVIDIA GPU on, fans back to firmware. Your RogControl settings are switched off, not deleted; tick them again on the Power tab (restart RogControl so the tab shows the new state). Automatic power limits are switched off (values already sent stay until a restart) and a Curve Optimizer undervolt is set back to 0 if you used it. The ASUS firmware performance mode and keyboard lighting are not touched. Second button: Windows' own reset of all power plans; custom power plans are lost."));
+            stack.Children.Add(GeneralExtras.Note("First button: switches RogControl's automation off (power manager, energy saver, refresh rate, fan control, charge limit, Eco, VRR) and puts Windows values back: CPU boost (the values saved at start, otherwise Enabled), energy saver off if RogControl turned it on and its threshold back to battery 20% / plugged in never, transparency and animations back to your values, maximum processor state 100%, power mode Balanced, refresh rate maximum, charge limit 100%, NVIDIA GPU on, fans back to firmware. Your RogControl settings are switched off, not deleted; tick them again on the Power tab (restart RogControl so the tab shows the new state). Automatic power limits are switched off (values already sent stay until a restart) and a Curve Optimizer undervolt is set back to 0 if you used it. The ASUS firmware performance mode and keyboard lighting are not touched. Second button: Windows' own reset of all power plans; custom power plans are lost."));
             stack.Children.Add(row);
             stack.Children.Add(_status);
             Child = stack;
@@ -88,7 +88,7 @@ namespace RogControl
             if (!s.DryRun)
             {
                 s.PowerManagerEnabled = false; s.DisplayEnabled = false; s.FanLinkEnabled = false; s.FanWritesEnabled = false;
-                s.EcoInSaver = false; s.SaverCpuCap = false; s.VrrEnsure = false; s.UvApplyOnStart = false;
+                s.EcoInSaver = false; s.SaverCpuCap = false; s.VrrEnsure = false; s.UvApplyOnStart = false; s.UseEnergySaver = false;
                 s.ChargeLimitEnabled = false; s.FirmwareModeEnabled = false;
                 PowerLimitStore.Data.Enabled = false;
                 PowerLimitStore.Save();
