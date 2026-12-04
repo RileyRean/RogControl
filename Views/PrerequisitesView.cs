@@ -13,7 +13,7 @@ namespace RogControl
     {
         readonly MainWindow _w;
         readonly TextBlock _state = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
-        readonly CheckBox _auto = new CheckBox { Content = "Check the prerequisites for updates once a day when RogControl starts", Margin = new Thickness(0, 8, 0, 0) };
+        readonly CheckBox _auto = new CheckBox { Content = "Look for updates of the prerequisites once a day and install them at the next start", Margin = new Thickness(0, 8, 0, 0) };
         readonly TextBlock _status = new TextBlock { Foreground = UiExtras.Br("#A8A8A8"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
 
         public PrerequisitesCard(MainWindow w)
@@ -22,12 +22,23 @@ namespace RogControl
             GeneralExtras.Style(this);
             var stack = new StackPanel();
             stack.Children.Add(new TextBlock { Text = "Prerequisites (winget)", FontSize = 15, FontWeight = FontWeights.SemiBold });
-            stack.Children.Add(GeneralExtras.Note("RogControl.exe is a small starter. Before it starts the app it installs what is missing with winget - the .NET " + Environment.Version.Major + " Desktop Runtime and the PawnIO driver - and, once a day, installs their updates. It does this before the app runs, so no file or driver is in use. An app update that needs a newer .NET gets it the same way. Dry run does not apply here, because this installs software and changes no laptop setting. If winget is missing, install 'App Installer' from the Microsoft Store."));
+            stack.Children.Add(GeneralExtras.Note("RogControl.exe is a small starter. Before it starts the app it installs what is missing with winget - the .NET " + Environment.Version.Major + " Desktop Runtime and the PawnIO driver. Once a day, while RogControl runs, it asks winget whether there are updates (nothing is installed then); updates it finds are installed by the starter at the next start, before the app runs, so no file or driver is in use and no start is held up. An app update that needs a newer .NET gets it the same way. Dry run does not apply here, because this installs software and changes no laptop setting. If winget is missing, install 'App Installer' from the Microsoft Store."));
             stack.Children.Add(_state);
             stack.Children.Add(_auto);
-            var now = new Button { Content = "Check and update now (restarts RogControl)", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
+            var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var look = new Button { Content = "Look for updates now" };
+            look.Click += async (s, a) =>
+            {
+                look.IsEnabled = false;
+                _status.Text = "Asking winget...";
+                try { _status.Text = await System.Threading.Tasks.Task.Run(() => PrerequisiteService.Check()); }
+                finally { look.IsEnabled = true; Load(); }
+            };
+            var now = new Button { Content = "Install updates now (restarts RogControl)" };
             now.Click += (s, a) => CheckNow();
-            stack.Children.Add(now);
+            row.Children.Add(look);
+            row.Children.Add(now);
+            stack.Children.Add(row);
             stack.Children.Add(_status);
             Child = stack;
 
@@ -42,21 +53,17 @@ namespace RogControl
             Load();
         }
 
-        // The starter writes what it found to prerequisites.txt (checked=..., then id=version lines).
+        // prerequisites.txt: written by the starter (versions after installing) and by the app's daily check (pending updates).
         static string StateText()
         {
-            try
-            {
-                string f = System.IO.Path.Combine(Log.Dir, "prerequisites.txt");
-                if (!File.Exists(f)) return "Not checked for updates yet.";
-                var lines = File.ReadAllLines(f);
-                string when = lines.Where(l => l.StartsWith("checked=")).Select(l => l.Substring(8)).FirstOrDefault() ?? "";
-                DateTime t;
-                string at = DateTime.TryParse(when, null, System.Globalization.DateTimeStyles.RoundtripKind, out t) ? t.ToString("yyyy-MM-dd HH:mm") : "unknown";
-                var items = lines.Where(l => !l.StartsWith("checked=") && l.Contains("=")).Select(l => l.Replace("=", " "));
-                return "Last update check " + at + ": " + string.Join(", ", items) + ".";
-            }
-            catch (Exception ex) { return "Could not read the last check: " + ex.Message; }
+            var d = PrerequisiteService.ReadState();
+            if (d.Count == 0) return "Not checked for updates yet.";
+            DateTime t = PrerequisiteService.LastCheck();
+            var versions = PrerequisiteService.Ids.Where(id => d.ContainsKey(id)).Select(id => id + " " + d[id]);
+            var pending = PrerequisiteService.Pending();
+            return "Last update check " + (t == DateTime.MinValue ? "unknown" : t.ToString("yyyy-MM-dd HH:mm")) + "."
+                + (versions.Any() ? " Installed by the starter: " + string.Join(", ", versions) + "." : "")
+                + (pending.Count > 0 ? " Updates waiting for the next start: " + string.Join(", ", pending) + "." : " No updates waiting.");
         }
 
         void Load()

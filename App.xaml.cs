@@ -33,6 +33,7 @@ namespace RogControl
             DisplayColorExtras.Install(_win);
             LimitsExtras.Install(_win);
             Updater.Start();
+            PrerequisiteService.Start(_win.Engine);
             if (_win.Engine.Settings.StartWithWindows) System.Threading.Tasks.Task.Run(() => StartupService.EnsureTarget());
             // Without this, hiding the window to the tray on close would block Windows logoff and shutdown.
             // The crash-guard marker is removed at once, because Windows may end the process before OnExit has finished.
@@ -44,6 +45,7 @@ namespace RogControl
         protected override void OnExit(ExitEventArgs e)
         {
             if (Updater != null) Updater.Dispose();
+            PrerequisiteService.Stop();
             if (_tray != null) _tray.Dispose();
             if (_win != null) _win.Engine.Shutdown();
             base.OnExit(e);

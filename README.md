@@ -6,8 +6,8 @@ RogControl is a small Windows tray app for the **ASUS ROG Strix G16 (G614PW)**. 
 
 ## Requirements
 - Windows 10 or 11 with **winget** (the 'App Installer' from the Microsoft Store, built into Windows 11). The app asks for administrator rights.
-- The **.NET 10 Desktop Runtime** and the **PawnIO driver** are installed for you: `RogControl.exe` is a small starter (on .NET Framework 4.8, which every Windows already has) that installs what is missing with winget before it starts the app, and checks them for updates once a day. To install them yourself: `winget install Microsoft.DotNet.DesktopRuntime.10` and `winget install namazso.PawnIO`. Building needs the .NET 10 SDK.
-- **PawnIO driver** (https://pawnio.eu). Without it there is no CPU temperature (so linked fans stay off), no Curve Optimizer and no SMU power limits.
+- The **.NET 10 Desktop Runtime** and the **PawnIO driver** are installed for you: `RogControl.exe` is a small starter (on .NET Framework 4.8, which every Windows already has) that installs what is missing with winget before it starts the app. While RogControl runs it asks winget once a day whether there are updates; the starter installs them at the next start, so no start is held up. To install them yourself: `winget install Microsoft.DotNet.DesktopRuntime.10` and `winget install namazso.PawnIO`. Building needs the .NET 10 SDK.
+- Without **PawnIO** (https://pawnio.eu) there is no CPU temperature (so linked fans stay off), no Curve Optimizer and no SMU power limits.
 - An NVIDIA driver for GPU load and temperature.
 - MyASUS / ASUS System Control Interface for charge limit and fan features. Armoury Crate can fight RogControl over power mode, fans and charge limit, so close it or turn off its charge control while you test.
 
@@ -15,7 +15,7 @@ RogControl is a small Windows tray app for the **ASUS ROG Strix G16 (G614PW)**. 
 1. Download `RogControl.zip` from the Releases page, unzip it to a folder you keep, and start `RogControl.exe` (not `RogControl.App.exe`). The first start installs the .NET 10 Desktop Runtime and PawnIO with winget if they are missing; a small window shows what is being installed.
 2. In the General tab, enter the repository (`RileyRean/RogControl`) and a read-only access token (the repository is private), choose how often to check, and press **Save update settings**.
 3. **Check now** looks at the latest release. **Install update** downloads it, checks the checksum, closes RogControl, keeps your old version in `<folder>.previous`, copies the new files and starts it again through `RogControl.exe`, which first installs anything the new version needs (for example a newer .NET). Nothing is downloaded or installed while dry run is on.
-4. **Prerequisites** (General tab) shows the .NET and PawnIO versions and the last winget check; **Check and update now** restarts RogControl through the starter and installs their updates. Dry run does not apply to prerequisites, because they change no laptop setting.
+4. **Prerequisites** (General tab) shows the .NET and PawnIO versions, the last winget check and updates waiting for the next start. **Look for updates now** asks winget at once; **Install updates now** restarts RogControl through the starter and installs them. Dry run does not apply to prerequisites, because they change no laptop setting.
 
 **Updating from version 18 or older (.NET 8):** use Install update as usual. The old updater starts `RogControl.exe`, which is now the starter, so the .NET 10 Desktop Runtime is installed with winget before the new version starts. If winget cannot install it, the starter says so and shows the command to run; the previous version stays in `<folder>.previous`.
 
@@ -30,7 +30,7 @@ Sections for temperatures and load, fans, power/battery/screen, and CPU cores. C
 Save all settings (power, fans, battery, display, keyboard, undervolt, power limits, display colour) as a named profile in the General tab, and switch profiles there, at the top of the Dashboard or in the tray menu. Dry run, the undervolt risk box, start with Windows and the update settings are never changed by a profile, and the update token is not stored in profile files.
 
 ### Power tab
-Four buttons: **Auto, Silent, Balanced, Turbo**. Auto switches by itself: battery or a weak charger means Silent, a detected game or sustained load means Turbo, otherwise your idle profile. A profile sets CPU boost, the Windows power mode and optionally the ASUS firmware mode (experimental, off by default). With **Windows energy saver** ticked, energy saver is on whenever nothing heavy runs: a few minutes (default 2) after a game or heavy work ends, and after RogControl starts. It goes off as soon as a game starts, a benchmark, rendering, encoding or stress-test app from the heavy-work list runs (Cinebench, 3DMark, Blender, HandBrake, DaVinci Resolve, Premiere, OCCT, Prime95 and more; editable, `*` matches the start of a name), or the smoothed CPU or GPU load stays above 50% (adjustable). Heavy work also makes Auto use Turbo, like a game, but keeps the normal refresh rate. RogControl sets the power plan's energy saver threshold to 100% (Windows then keeps energy saver on all the time, plugged in and on battery; 0% while gaming) and turns on the Energy saver switch in Quick Settings at once. Optionally it also turns off transparency and animation effects and gives your own values back afterwards. 'Only in Silent' restricts it to the Silent profile. Switching energy saver by hand is respected until the next game starts or ends. Plugged in this needs Windows 11 24H2 or later. While a game runs, Silent uses the Turbo settings (unless you turn that off), and Eco mode keeps the NVIDIA GPU on. RogControl remembers your original boost values and restores them when it exits.
+Four buttons: **Auto, Silent, Balanced, Turbo**. Auto switches by itself: battery or a weak charger means Silent, a detected game or sustained load means Turbo, otherwise your idle profile. A profile sets CPU boost, the Windows power mode and optionally the ASUS firmware mode (experimental, off by default). With **Windows energy saver** ticked, energy saver is on whenever nothing heavy runs: a few minutes (default 2) after a game or heavy work ends, and after RogControl starts. It goes off as soon as a game starts, a benchmark, rendering, encoding or stress-test app from the heavy-work list runs (Cinebench, 3DMark, Blender, HandBrake, DaVinci Resolve, Premiere, OCCT, Prime95 and more; editable, `*` matches the start of a name), or the smoothed CPU or GPU load stays above 50% (adjustable). It is also off whenever Auto (or you) chose Turbo, because energy saver would hold the power mode at Best power efficiency. Heavy work also makes Auto use Turbo, like a game, but keeps the normal refresh rate. RogControl sets the power plan's energy saver threshold to 100% (Windows then keeps energy saver on all the time, plugged in and on battery; 0% while gaming) and turns on the Energy saver switch in Quick Settings at once. Optionally it also turns off transparency and animation effects and gives your own values back afterwards. 'Only in Silent' restricts it to the Silent profile. Switching energy saver by hand is respected until the next game starts or ends. Plugged in this needs Windows 11 24H2 or later. While a game runs, Silent uses the Turbo settings (unless you turn that off), and Eco mode keeps the NVIDIA GPU on. RogControl remembers your original boost values and restores them when it exits.
 
 ### Battery
 Health, capacity and cycle count, plus a charge limit written the same way G-Helper does it. With the limit switched off, RogControl leaves the firmware value alone (a limit set in MyASUS stays), except that it lifts a limit it set itself earlier in the session. A battery write self-test must pass first unless you bypass it. A low-wattage charger is detected from the battery driver, the ASUS USB-C flag, or battery drain while plugged in.
@@ -58,10 +58,10 @@ Performance guard, GPU polling and verbose log, plus the **Curve Optimizer** und
 The Self-test tab checks administrator rights, sensors (CPU, GPU, package power, core and thread layout), CPU power settings, the Windows power mode, energy saver, the AMD SMU, the undervolt safety settings, games, battery, ASUS endpoints, fan curves, keyboard, the settings file, profiles and conflicting apps. The battery and fan write tests write to the firmware even in dry run, after asking.
 
 ### Diagnostics
-The Diagnostics tab and tray menu produce a report: power plan, CPU limits, ASUS programs and services, and findings. There is also a live list of warnings and errors, and the log at `%APPDATA%\RogControl\log.txt`.
+The Diagnostics tab and tray menu produce a report: version and .NET, crashes of the last 14 days, power plan, CPU limits, energy saver, power limits, SMU and undervolt state, ASUS programs and services, and findings. There is also a live list of warnings and errors, and the log at `%APPDATA%\RogControl\log.txt`.
 
 ## First run
-1. Install PawnIO, keep DRY RUN on, and watch the Log tab for `[DRYRUN]` lines.
+1. Start `RogControl.exe` (it installs PawnIO and .NET if needed), keep DRY RUN on, and watch the Log tab for `[DRYRUN]` lines.
 2. Turn DRY RUN off, press **Check boost in Windows** on the Power tab, and read the values.
 3. Test the charge limit. Test fan writes last, with a stress test running and temperatures in view.
 4. Undervolt: start with -5 to -10 all cores, run a stress test and normal use for a day, then go lower in small steps. Only turn on **Apply at start** once a value has been stable.
@@ -80,7 +80,7 @@ Install the .NET 10 SDK. Open `RogControl.csproj` (the app) in Visual Studio 202
 
 ## Publishing a release
 The GitHub Actions workflow **Build and release** builds the framework-dependent x64 app (.NET 10) and the starter into one zip, writes its SHA-256 checksum and attaches both to a release.
-- Open **Actions, Build and release, Run workflow** and type a tag such as `v15.0.0`. The release is created if it does not exist.
+- Open **Actions, Build and release, Run workflow** and type a tag newer than the latest release, such as `v21.0.0`. The release is created if it does not exist.
 - Or publish a release by hand on GitHub; the workflow then attaches the files.
 The tag becomes the app version, and the updater only installs a tag newer than the installed version.
 
@@ -90,7 +90,9 @@ The tag becomes the app version, and the updater only installs a tag newer than 
 - Saved boost values: `boost-original.json` next to the settings
 - Crash guard: `tuning-active.txt` next to the settings while tuning is active, and `tuning-crash.txt` after a suspected crash until you confirm in the General tab
 - Profiles: `profiles\*.json` next to the settings
-- Last prerequisite check: `prerequisites.txt` next to the settings; the starter writes its lines into `log.txt` as `Starter:`
+- RogControl crash details: `crash-*.txt` next to the settings (the last 10)
+- Your own transparency and animation settings while energy saver has them off: `visual-effects-original.json` next to the settings
+- Last prerequisite check and updates waiting for the next start: `prerequisites.txt` next to the settings; the starter writes its lines into `log.txt` as `Starter:`
 - Previous version after an update: `<program folder>.previous`
 
 Build output (`bin/`, `obj/`) must not be committed.

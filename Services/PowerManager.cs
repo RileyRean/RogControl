@@ -18,14 +18,14 @@ namespace RogControl.Services
             public int Fw;
             public int Max;
             public int Epp;
-            public int Es;
         }
 
         public PState Current = PState.Unknown;
         public DateTime AppliedAt = DateTime.MinValue;
         public bool DgpuOff;
         public bool GameRunning;
-        public double CpuLoad = double.NaN;
+        // The power mode could not be set because energy saver was on; it is set again once energy saver is off.
+        public bool OverlayPending;
         double _cpuAvg = double.NaN, _gpuAvg = double.NaN;
         bool _pending;
         PState _pendingState;
@@ -73,17 +73,17 @@ namespace RogControl.Services
             if (st == PState.Saver)
             {
                 p.WriteBoost = s.SaverBoostWrite; p.Boost = s.SaverBoostMode; p.Overlay = s.SaverOverlay; p.Fw = 2;
-                p.Max = s.SaverMaxCpuPercent; p.Epp = s.SaverEpp; p.Es = 100;
+                p.Max = s.SaverMaxCpuPercent; p.Epp = s.SaverEpp;
             }
             else if (st == PState.Balanced)
             {
                 p.WriteBoost = s.BalancedBoostWrite; p.Boost = s.BalancedBoostMode; p.Overlay = s.BalancedOverlay; p.Fw = 0;
-                p.Max = s.PerformanceMaxCpuPercent; p.Epp = s.PerformanceEpp; p.Es = 0;
+                p.Max = s.PerformanceMaxCpuPercent; p.Epp = s.PerformanceEpp;
             }
             else
             {
                 p.WriteBoost = s.PerformanceBoostWrite; p.Boost = s.PerformanceBoostMode; p.Overlay = s.PerformanceOverlay; p.Fw = 1;
-                p.Max = s.PerformanceMaxCpuPercent; p.Epp = s.PerformanceEpp; p.Es = 0;
+                p.Max = s.PerformanceMaxCpuPercent; p.Epp = s.PerformanceEpp;
             }
             p.Boost = Math.Max(0, Math.Min(6, p.Boost));
             p.Max = Math.Max(5, Math.Min(100, p.Max));
@@ -215,8 +215,12 @@ namespace RogControl.Services
                 if (s.SaverCpuCap) SetCpuCap(sch, p.Max, p.Epp);
             }
             Run("powercfg", "/setactive SCHEME_CURRENT");
+            OverlayPending = false;
             if (useOverlay && PowerNative.EnergySaverOn() == true)
-                Log.Debug("Power mode not set: Windows locks it while energy saver is on (as G-Helper does, it is skipped)");
+            {
+                OverlayPending = true;
+                Log.Debug("Power mode not set: Windows locks it while energy saver is on (as G-Helper does, it is skipped and set again once energy saver is off)");
+            }
             else if (useOverlay)
             {
                 string o;

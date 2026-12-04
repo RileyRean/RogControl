@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 
 namespace RogControl.Services
 {
@@ -33,30 +34,48 @@ namespace RogControl.Services
             catch { return new List<string>(); }
         }
 
+        // Events as "time  source id: message". Read as XML, because the text form of wevtutil is translated into the
+        // Windows display language (field names included), which would break parsing on a non-English Windows.
         static List<string> Query(string log, string filter, int count)
         {
             string o;
-            int c = Proc.Run("wevtutil", "qe " + log + " /q:\"" + filter + "\" /c:" + count + " /rd:true /f:text", out o, 15000);
+            int c = Proc.Run("wevtutil", "qe " + log + " /q:\"" + filter + "\" /c:" + count + " /rd:true /f:RenderedXml", out o, 15000);
             var list = new List<string>();
             if (c != 0 || string.IsNullOrWhiteSpace(o)) return list;
-            foreach (var block in Regex.Split(o, @"Event\[\d+\]:").Where(b => b.Trim().Length > 0))
+            try
             {
-                string date = Field(block, "Date"), id = Field(block, "Event ID"), src = Field(block, "Source");
-                string desc = "";
-                int d = block.IndexOf("Description:", StringComparison.OrdinalIgnoreCase);
-                if (d >= 0) desc = Regex.Replace(block.Substring(d + 12), @"\s+", " ").Trim();
-                if (desc.Length > 220) desc = desc.Substring(0, 220) + "...";
-                DateTime t;
-                string when = DateTime.TryParse(date, out t) ? t.ToString("yyyy-MM-dd HH:mm") : date;
-                list.Add(when + "  " + src + " " + id + ": " + desc);
+                var doc = XDocument.Parse("<Events>" + o + "</Events>");
+                foreach (var ev in doc.Root.Elements().Where(x => x.Name.LocalName == "Event"))
+                {
+                    var sys = ev.Elements().FirstOrDefault(x => x.Name.LocalName == "System");
+                    var info = ev.Elements().FirstOrDefault(x => x.Name.LocalName == "RenderingInfo");
+                    if (sys == null) continue;
+                    string src = Attr(sys, "Provider", "Name");
+                    string id = Child(sys, "EventID");
+                    string when = Attr(sys, "TimeCreated", "SystemTime");
+                    DateTime t;
+                    if (DateTime.TryParse(when, null, System.Globalization.DateTimeStyles.RoundtripKind, out t)) when = t.ToLocalTime().ToString("yyyy-MM-dd HH:mm");
+                    string msg = info != null ? Child(info, "Message") : "";
+                    msg = Regex.Replace(msg ?? "", @"\s+", " ").Trim();
+                    if (msg.Length > 220) msg = msg.Substring(0, 220) + "...";
+                    list.Add(when + "  " + src + " " + id + (msg.Length > 0 ? ": " + msg : ""));
+                }
             }
+            catch (Exception ex) { Log.Debug("Event log query could not be read: " + ex.Message); }
             return list;
         }
 
-        static string Field(string block, string name)
+        static string Child(XElement e, string name)
         {
-            var m = Regex.Match(block, @"^\s*" + Regex.Escape(name) + @":\s*(.*)$", RegexOptions.Multiline);
-            return m.Success ? m.Groups[1].Value.Trim() : "";
+            var c = e.Elements().FirstOrDefault(x => x.Name.LocalName == name);
+            return c != null ? c.Value : "";
+        }
+
+        static string Attr(XElement e, string child, string attr)
+        {
+            var c = e.Elements().FirstOrDefault(x => x.Name.LocalName == child);
+            var a = c != null ? c.Attribute(attr) : null;
+            return a != null ? a.Value : "";
         }
 
         // Unexpected shut downs (Kernel-Power 41, EventLog 6008) and blue screens (BugCheck 1001) of the last 'days' days.

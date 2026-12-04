@@ -17,7 +17,6 @@ namespace RogControl.Launcher
     {
         public string WingetId;
         public string Name;
-        public bool Required;          // without it the app cannot start at all
         public Func<string> Installed; // installed version text, or null when missing
     }
 
@@ -32,14 +31,12 @@ namespace RogControl.Launcher
         static string DataDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RogControl"); } }
         static string StatePath { get { return Path.Combine(DataDir, "prerequisites.txt"); } }
 
-        static readonly List<string> Report = new List<string>();
-
         static Prereq[] List()
         {
             return new[]
             {
-                new Prereq { WingetId = "Microsoft.DotNet.DesktopRuntime." + DotnetMajor, Name = ".NET " + DotnetMajor + " Desktop Runtime", Required = true, Installed = DesktopRuntime },
-                new Prereq { WingetId = "namazso.PawnIO", Name = "PawnIO driver (CPU sensors, undervolt)", Required = false, Installed = PawnIo }
+                new Prereq { WingetId = "Microsoft.DotNet.DesktopRuntime." + DotnetMajor, Name = ".NET " + DotnetMajor + " Desktop Runtime", Installed = DesktopRuntime },
+                new Prereq { WingetId = "namazso.PawnIO", Name = "PawnIO driver (CPU sensors, undervolt)", Installed = PawnIo }
             };
         }
 
@@ -225,33 +222,53 @@ namespace RogControl.Launcher
             catch { return true; }
         }
 
-        static DateTime LastCheck()
+        // prerequisites.txt: checked=<time>, pending=<ids>, <id>=<version>. The app looks for updates once a day while it runs
+        // and writes them as 'pending'; the starter installs them here, so a start is never held up by the daily check.
+        static Dictionary<string, string> State()
         {
+            var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                if (!File.Exists(StatePath)) return DateTime.MinValue;
-                foreach (var line in File.ReadAllLines(StatePath))
-                    if (line.StartsWith("checked="))
+                if (File.Exists(StatePath))
+                    foreach (var line in File.ReadAllLines(StatePath))
                     {
-                        DateTime t;
-                        if (DateTime.TryParse(line.Substring(8), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out t)) return t;
+                        int i = line.IndexOf('=');
+                        if (i > 0) d[line.Substring(0, i)] = line.Substring(i + 1);
                     }
             }
             catch { }
-            return DateTime.MinValue;
+            return d;
+        }
+
+        static DateTime LastCheck()
+        {
+            string v;
+            DateTime t;
+            return State().TryGetValue("checked", out v) && DateTime.TryParse(v, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind, out t) ? t : DateTime.MinValue;
+        }
+
+        static List<string> PendingIds()
+        {
+            string v;
+            return State().TryGetValue("pending", out v) ? v.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).ToList() : new List<string>();
         }
 
         static void EnsurePrerequisites(bool force)
         {
             var list = List();
             var missing = list.Where(p => p.Installed() == null).ToList();
-            bool checkUpdates = AutoUpdateOn() && (force || (DateTime.Now - LastCheck()).TotalHours >= 24);
-            if (missing.Count == 0 && !checkUpdates) return;
+            bool auto = AutoUpdateOn();
+            // Updates the app found (installed without asking winget again), or a full check when asked for or when the app
+            // has not checked for two weeks (for example because it never ran long enough).
+            var ids = PendingIds();
+            var pending = auto ? list.Where(p => p.Installed() != null && ids.Contains(p.WingetId, StringComparer.OrdinalIgnoreCase)).ToList() : new List<Prereq>();
+            bool fullCheck = force || (auto && (DateTime.Now - LastCheck()).TotalDays >= 14);
+            if (missing.Count == 0 && pending.Count == 0 && !fullCheck) return;
 
             var ui = new Progress();
             var work = new Thread(() =>
             {
-                try { Work(ui, list, missing, checkUpdates); }
+                try { Work(ui, list, missing, pending, fullCheck, force); }
                 catch (Exception ex) { Log("ERROR", "Prerequisite check failed: " + ex.Message); }
                 finally { ui.Done(); }
             }) { IsBackground = true };
@@ -260,7 +277,7 @@ namespace RogControl.Launcher
         }
 
         // Runs on a background thread; the window only becomes visible when something is installed.
-        static void Work(Progress ui, Prereq[] list, List<Prereq> missing, bool checkUpdates)
+        static void Work(Progress ui, Prereq[] list, List<Prereq> missing, List<Prereq> pending, bool fullCheck, bool force)
         {
             foreach (var p in missing)
             {
@@ -270,13 +287,18 @@ namespace RogControl.Launcher
                 string now = p.Installed();
                 Log(now != null ? "INFO" : "WARN", "Prerequisite " + p.Name + (now != null ? " installed (" + now + ")" : " NOT installed") + " - winget exit " + c + ": " + o);
             }
-            if (!checkUpdates) return;
+            if (pending.Count == 0 && !fullCheck) return;
             var updated = new List<string>();
             foreach (var p in list)
             {
                 if (p.Installed() == null) continue;
-                ui.Say("Checking " + p.Name + " for updates...", false);
-                if (!UpdateAvailable(p)) continue;
+                bool known = pending.Contains(p);
+                if (!known && !fullCheck) continue;
+                if (!known)
+                {
+                    ui.Say("Checking " + p.Name + " for updates...", force);
+                    if (!UpdateAvailable(p)) continue;
+                }
                 ui.Say("Updating " + p.Name + " with winget...", true);
                 string before = p.Installed(), o;
                 int c = Winget("upgrade --id " + p.WingetId + Common + " --silent --accept-package-agreements", 15 * 60000, out o);
@@ -285,6 +307,7 @@ namespace RogControl.Launcher
             }
             var sb = new StringBuilder();
             sb.AppendLine("checked=" + DateTime.Now.ToString("o"));
+            sb.AppendLine("pending=");
             foreach (var p in list) sb.AppendLine(p.WingetId + "=" + (p.Installed() ?? "missing"));
             try { Directory.CreateDirectory(DataDir); File.WriteAllText(StatePath, sb.ToString()); } catch { }
             Log("INFO", "Prerequisites checked with winget: " + (updated.Count == 0 ? "all up to date" : "updated " + string.Join(", ", updated)));
@@ -308,6 +331,9 @@ namespace RogControl.Launcher
     {
         readonly Label _text = new Label { AutoSize = false, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(14, 0, 14, 0) };
         volatile bool _done;
+
+        // Never takes the focus away from what the user is doing; it only becomes visible while something is installed.
+        protected override bool ShowWithoutActivation { get { return true; } }
 
         public Progress()
         {
@@ -333,7 +359,7 @@ namespace RogControl.Launcher
             BeginInvoke(new Action(() =>
             {
                 _text.Text = t + Environment.NewLine + "RogControl starts when this is done.";
-                if (show && Opacity < 1) { Opacity = 1; ShowInTaskbar = true; Activate(); }
+                if (show && Opacity < 1) { Opacity = 1; ShowInTaskbar = true; }
             }));
         }
 

@@ -367,6 +367,8 @@ namespace RogControl
             SettingsEvents.Replaced += () =>
             {
                 _on.IsChecked = PowerLimitStore.Data.Enabled;
+                _showSmu.IsChecked = PowerLimitStore.Data.ShowSmu;
+                _smuRows.Visibility = SmuActive ? Visibility.Visible : Visibility.Collapsed;
                 foreach (var f in _rowRefresh) f();
                 _applied = false;
             };

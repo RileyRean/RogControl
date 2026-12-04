@@ -40,6 +40,9 @@ namespace RogControl.Services
             sb.AppendLine("Game: " + (e.Game ?? "none") + ", heavy work: " + (e.Heavy ?? "none") + ", charger: " + e.ChargerNow.Text);
             sb.AppendLine("Energy saver automation: " + (s.UseEnergySaver ? e.Power.EnergySaverStatus + (e.Busy != null ? " - held off by " + e.Busy : "") : "off")
                 + "; smoothed load CPU " + (double.IsNaN(e.Power.CpuAverage) ? "n/a" : e.Power.CpuAverage.ToString("0") + "%") + ", GPU " + (double.IsNaN(e.Power.GpuAverage) ? "n/a" : e.Power.GpuAverage.ToString("0") + "%"));
+            var pl = PowerLimitStore.Data;
+            sb.AppendLine("Power limits: " + (pl.Enabled ? "on" : "off") + (pl.ShowSmu ? ", SMU limits shown" : "") + "; ticked: "
+                + (pl.Entries.Any(x => x.Value != null && x.Value.Use) ? string.Join(", ", pl.Entries.Where(x => x.Value != null && x.Value.Use).Select(x => x.Key + "=" + x.Value.Value)) : "none"));
             sb.AppendLine("RogControl saver limits: CPU cap " + (s.SaverCpuCap ? "ON (" + s.SaverMaxCpuPercent + "%)" : "off") + ", saver boost mode " + s.SaverBoostMode + ", never limit in games: " + s.NoCapInGame);
             sb.AppendLine();
 
@@ -112,9 +115,9 @@ namespace RogControl.Services
             if (max != null && (max[0] < 100 || max[1] < 100) && !saver)
                 findings.Add("Maximum processor state is below 100% (" + Fmt(max) + ") although RogControl is not in saver. Another program or a stale setting is limiting the CPU. Re-apply settings or check the ASUS software below.");
             if (max != null && (max[0] < 100 || max[1] < 100) && saver && e.Game != null)
-                findings.Add("A game is running while a CPU cap is active (" + Fmt(max) + "). Enable 'Never limit the CPU in saver while a game is running' on the Power and games tab.");
+                findings.Add("A game is running while a CPU cap is active (" + Fmt(max) + "). Tick 'Never limit the CPU in Silent while a game is running' on the Power tab (Automatic switching).");
             if (saver && e.Game != null)
-                findings.Add("RogControl is in saver while a game runs. Reason: " + e.Power.Reason + ". A wrongly detected low-wattage or USB-C charger can cause this.");
+                findings.Add("RogControl is in Silent while a game runs. Reason: " + e.Power.Reason + ". A wrongly detected low-wattage or USB-C charger can cause this.");
             if (boost != null && (boost[0] == 0 || boost[1] == 0) && !saver)
                 findings.Add("CPU boost mode is disabled (" + Fmt(boost) + ") although RogControl is not in saver.");
             if (procs.Keys.Any(k => k.ToLowerInvariant().Contains("armoury")))
@@ -125,6 +128,8 @@ namespace RogControl.Services
                 findings.Add("The charger counts as low-wattage, so saver is forced. If that is wrong, check the Charger value on the Dashboard or turn off the USB-C rule.");
             if (e.Power.DgpuOff)
                 findings.Add("The NVIDIA GPU is switched off (Eco mode).");
+            if (esOn == true && (e.Game != null || e.Heavy != null))
+                findings.Add("Windows energy saver is on while " + (e.Game != null ? "a game" : "heavy work") + " runs. It slows the CPU; turn it off in Quick Settings" + (s.UseEnergySaver ? " (RogControl switches it off at the next change)." : " or tick 'Windows energy saver' on the Power tab so RogControl manages it."));
             if (TuningGuard.SuspectedCrash)
                 findings.Add("The PC went down while undervolt or power limits were active. If it happens again, make the Curve Optimizer values less negative.");
             if (findings.Count == 0)

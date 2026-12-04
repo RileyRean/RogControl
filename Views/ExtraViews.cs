@@ -272,7 +272,7 @@ namespace RogControl
     public class AdvancedView : UserControl
     {
         readonly Engine _e;
-        readonly CheckBox _noCap = new CheckBox { Content = "Never limit the CPU in saver while a game is running (keeps boost and full speed in games, even on a weak charger)" };
+        readonly CheckBox _noCap = new CheckBox { Content = "Never limit the CPU in Silent while a game or heavy work runs (keeps boost and full speed, even on a weak charger)" };
         readonly TextBox _gpuPoll = new TextBox { Width = 70 };
         readonly CheckBox _verbose = new CheckBox { Content = "Verbose log (adds debug detail such as sensor and powercfg readbacks)" };
         readonly TextBlock _saved = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = UiExtras.Br("#A8A8A8"), Margin = new Thickness(6, 0, 0, 0) };

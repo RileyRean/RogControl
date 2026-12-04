@@ -133,6 +133,7 @@ namespace RogControl
                 // Updated in place: the Power limits tab holds on to these entries.
                 var cur = PowerLimitStore.Data;
                 cur.Enabled = d.PowerLimits.Enabled;
+                cur.ShowSmu = d.PowerLimits.ShowSmu;
                 var src = d.PowerLimits.Entries ?? new Dictionary<string, PlEntry>();
                 foreach (var kv in cur.Entries)
                     if (!src.ContainsKey(kv.Key)) kv.Value.Use = false;
