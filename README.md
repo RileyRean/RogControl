@@ -1,68 +1,75 @@
 # RogControl
 
-A tray app for the ASUS ROG Strix G16 (G614PW), written in C# / WPF on .NET 8. Power profiles, battery charging, fans, refresh rate and keyboard lighting in one dark-themed window.
+RogControl is a small Windows tray app for the **ASUS ROG Strix G16 (G614PW)**. It puts power profiles, battery charging, fans, refresh rate and keyboard lighting into one dark window, and hands control back to Windows whenever you ask. It is written in C# with WPF on .NET 8.
 
-> Personal project. Charge-limit, fan-write, HID keyboard, undervolt and updater code uses firmware, tool or network calls that are unverified on every model except the author's, and the latest changes have not been compiled or run by the assistant that wrote them. Dry run is ON by default.
-
-See CHANGELOG.md for what changed in each version.
+> This is a personal project. Features that talk to firmware, the keyboard, fans, an undervolt tool or the network are verified only on the author's laptop, and recent changes have not all been compiled or tested yet. **Dry run is on by default**: nothing is written until you switch it off.
 
 ## Requirements
-- Windows 10/11, .NET 8 SDK, Visual Studio 2022 with the .NET desktop workload. Run as Administrator (the app manifest requires it).
-- **PawnIO driver (required for CPU temperature)** - https://pawnio.eu. Without it there is no CPU temperature, so linked fans stay off.
-- NVIDIA driver (nvidia-smi) for GPU load and temperature.
-- MyASUS / ASUS System Control Interface for the charge limit and fan features. Turn off Armoury Crate / MyASUS charge control so it does not overwrite the limit.
-- Optional: a Curve Optimizer tool such as ryzenadj.exe for the undervolt option.
+- Windows 10 or 11 and the .NET 8 Desktop Runtime (the SDK if you build it yourself). The app asks for administrator rights.
+- **PawnIO driver** from https://pawnio.eu. Without it there is no CPU temperature, so linked fans stay off.
+- An NVIDIA driver for GPU load and temperature.
+- MyASUS / ASUS System Control Interface for charge limit and fan features. Armoury Crate can fight RogControl over power mode, fans and charge limit, so close it or turn off its charge control while you test.
+- Optional: a Curve Optimizer tool such as `ryzenadj.exe` for the undervolt option.
 
-## Features
+## Install and update
+1. Download `RogControl.zip` from the Releases page, unzip it to a folder you keep, and start `RogControl.exe`.
+2. In the General tab, enter the repository (`RileyRean/RogControl`) and a read-only access token (the repository is private), choose how often to check, and press **Save update settings**.
+3. **Check now** looks at the latest release. **Install update** downloads it, checks the checksum, closes RogControl, keeps your old version in `<folder>.previous`, copies the new files and starts it again. Nothing is downloaded or installed while dry run is on.
 
-### Power profiles (Power tab)
-- Four buttons: Auto, Silent, Balanced, Turbo. Auto switches by itself: battery or a low-wattage charger means Silent; a detected game, GPU load or sustained CPU load means Turbo; otherwise the idle profile (Silent or Balanced).
-- Each profile sets: CPU boost (don't change or 0-4), Windows power mode (Best power efficiency, Balanced, Higher performance, Best performance) and optionally the ASUS firmware performance mode (experimental, off by default). CPU boost and CPU limits are written into the active plan and into the Windows power mode itself.
-- Game guard: while a game runs, Silent uses the Turbo settings.
-- Buttons: Re-apply power now, Check boost in Windows (shows boost values of the plan and every power mode).
-- BoostGuard saves the original Windows boost values at start and restores them at exit. Tray item 'Reset CPU boost to Enabled' fixes a disabled boost immediately.
-- Turning DRY RUN off re-applies power immediately.
+The token is stored as plain text in `settings.json`, so use a token that can only read.
 
-### Battery and charger
-- Health, capacity, cycle count, calibration reminder. Charge limit written like G-Helper (device 0x00120057 plus the ASUS ChargingRate registry value, 40-100%), gated by a battery write self-test unless bypassed.
-- Low-wattage charger detection: battery driver wattage, USB-C flag from ASUS firmware, or battery drain while plugged in.
+## What it does
+
+### Dashboard
+Sections for temperatures and load, fans, power/battery/screen, and CPU cores. Each physical core is a row; its logical cores (threads) have their own columns next to load, clock and temperature. A fan card shows the effective temperature and what the fan control is doing.
+
+### Power tab
+Four buttons: **Auto, Silent, Balanced, Turbo**. Auto switches by itself: battery or a weak charger means Silent, a detected game or sustained load means Turbo, otherwise your idle profile. A profile sets CPU boost, the Windows power mode and optionally the ASUS firmware mode (experimental, off by default). While a game runs, Silent uses the Turbo settings. RogControl remembers your original boost values and restores them when it exits.
+
+### Battery
+Health, capacity and cycle count, plus a charge limit written the same way G-Helper does it. A battery write self-test must pass first unless you bypass it. A low-wattage charger is detected from the battery driver, the ASUS USB-C flag, or battery drain while plugged in.
 
 ### Fans (experimental)
-- CPU, GPU and optional mid fan follow max(CPU temp, GPU temp) with editable curves. Disabled by default and gated behind a self-test.
+CPU, GPU and optional mid fan follow max(CPU, GPU temperature) with curves you edit. Writing to firmware is off by default and gated behind a self-test. The **Fan response** card sets how many seconds the temperature is averaged (default 6, like G-Helper), how fast fans spin up and down, and the jump when temperature rises quickly. The safety temperature always forces 100%.
 
-### Display, VRR, keyboard
-- Refresh rate per situation. Advanced tab: keep the Windows variable refresh rate toggle on (only the Windows flag).
-- Keyboard lighting over HID with a colour picker: wheel, brightness slider, 16 presets, recent colours, hex box, live sending while dragging (not in dry run).
+### Display and keyboard
+Refresh rate per situation (normal, gaming, battery, weak charger). The Advanced tab can keep the Windows variable-refresh-rate switch on. Keyboard lighting has a colour wheel, brightness, presets and recent colours.
 
-### Dashboard, diagnostics, log
-- CPU card: load, average clock, per-core load and MHz, temperatures, Windows energy saver and VRR state.
-- Diagnostics tab and tray menu: report with the active power plan, CPU limits, ASUS programs and services, and findings; live list of warnings and errors; copy buttons.
-- Log in %APPDATA%\RogControl\log.txt (rotates at 5 MB). Verbose log on the Advanced tab.
+### Advanced
+Performance guard, verbose log, VRR, and a Curve Optimizer undervolt that runs a tool you pick. Only zero or negative offsets are accepted: digits get a minus sign automatically and positive values are blocked.
 
-### Undervolt (experimental)
-- Runs a tool you choose with {offset} / {hex}. Only zero or negative offsets are ever sent. Off by default, needs a risk checkbox, dry run only logs. No built-in SMU writer.
+### General
+- **Restore Windows values and stop automation** gives control back to Windows. **Reset Windows power plans** runs `powercfg /restoredefaultschemes`, which deletes custom plans.
+- Start with Windows, hide to tray, polling interval, re-check interval.
 
-### General tab: hand control back to Windows
-- 'Restore Windows values and stop automation' switches RogControl's automation off and puts Windows values back (boost, Energy saver, max CPU state, power mode Balanced, refresh rate maximum, charge limit 100%, NVIDIA GPU on, fans to firmware). 'Reset Windows power plans to factory defaults' runs powercfg /restoredefaultschemes (custom plans are lost). Dry run only lists the steps.
-
-### General tab: updates
-- Updates come from the latest GitHub Release of the configured repository (a tag like v10.0.1 with a RogControl .zip asset, ideally with RogControl.zip.sha256). Choose Off or an automatic check every N hours, days, weeks or months; optional automatic install; Check now and Install update buttons.
-- The repository is private, so a read-only fine-grained access token is needed (stored in settings.json as plain text).
-- Install: download, verify checksum, extract, then a cmd script waits for RogControl to exit, keeps the old version in <folder>.previous, copies the new files and restarts. Nothing is downloaded or installed in dry run.
-- Publishing a release: build in Release mode, zip the output folder as RogControl.zip (RogControl.exe at the top level), create a GitHub Release with a tag newer than the installed version and attach the zip.
-
-### App
-- Hide to tray on minimize and close; tray menu with modes, Re-apply, Reset CPU boost, Run diagnostics, Exit. Logoff and shutdown are not blocked.
-- Start with Windows, settings in %APPDATA%\RogControl\settings.json.
-
-## Build
-1. Open RogControl.csproj in Visual Studio (as Administrator).
-2. Restore packages and press F5, or run `dotnet run` in an elevated terminal.
+### Diagnostics
+The Diagnostics tab and tray menu produce a report: power plan, CPU limits, ASUS programs and services, and findings. There is also a live list of warnings and errors, and the log at `%APPDATA%\RogControl\log.txt`.
 
 ## First run
-1. Install PawnIO, keep DRY RUN on, and watch the Log tab for [DRYRUN] lines.
-2. Turn DRY RUN off (power re-applies at once), press Check boost in Windows on the Power tab and read the values.
-3. Test the charge limit, then fan writes last, with a stress test running and temperatures in view.
+1. Install PawnIO, keep DRY RUN on, and watch the Log tab for `[DRYRUN]` lines.
+2. Turn DRY RUN off, press **Check boost in Windows** on the Power tab, and read the values.
+3. Test the charge limit. Test fan writes last, with a stress test running and temperatures in view.
 
-## Repo hygiene
-Do not commit bin/ or obj/. They are listed in .gitignore but are still tracked: run `git rm -r --cached bin obj` once and commit.
+## Troubleshooting
+- **No CPU temperature:** PawnIO is missing or the app is not running as administrator.
+- **Firmware mode reads back a different number than requested:** Armoury Crate or another ASUS service is changing it. Close those programs and look at the log.
+- **Some powercfg values show n/a in Diagnostics:** turn on Verbose log, re-apply, and send the log lines that mention powercfg.
+- **Update failed, folder in use:** close RogControl completely, start it again from its folder, then press Install update. Versions after 14.0.0 no longer lock the update folder.
+- **Update failed, copy error:** look for `<folder>.update-failed.txt`; the previous version is in `<folder>.previous`.
+
+## Build
+Open `RogControl.csproj` in Visual Studio 2022 as Administrator and press F5, or run `dotnet run` in an elevated terminal.
+
+## Publishing a release
+The GitHub Actions workflow **Build and release** builds a framework-dependent x64 zip, writes its SHA-256 checksum and attaches both to a release.
+- Open **Actions, Build and release, Run workflow** and type a tag such as `v15.0.0`. The release is created if it does not exist.
+- Or publish a release by hand on GitHub; the workflow then attaches the files.
+The tag becomes the app version, and the updater only installs a tag newer than the installed version.
+
+## Where things live
+- Settings: `%APPDATA%\RogControl\settings.json`
+- Log: `%APPDATA%\RogControl\log.txt` (rotates at 5 MB)
+- Saved boost values: `boost-original.json` next to the settings
+- Previous version after an update: `<program folder>.previous`
+
+Build output (`bin/`, `obj/`) must not be committed.
