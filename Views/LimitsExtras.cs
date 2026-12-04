@@ -182,6 +182,8 @@ namespace RogControl
     public class PlFile
     {
         public bool Enabled { get; set; }
+        // Show (and send) the SMU limits even though the firmware has its own CPU limits (A0). Off by default, as in G-Helper.
+        public bool ShowSmu { get; set; }
         public Dictionary<string, PlEntry> Entries { get; set; } = new Dictionary<string, PlEntry>();
     }
 
@@ -243,12 +245,16 @@ namespace RogControl
 
         static readonly PlRow[] AcpiRows =
         {
-            new PlRow("A3", 0x001200A3, "CPU sustained power (SPL / PL1)", "W", 5, 150, 80, "The long-term CPU power limit."),
-            new PlRow("A0", 0x001200A0, "CPU slow boost (sPPT / PL2)", "W", 5, 150, 80, "Boost above the sustained limit for a few minutes."),
-            new PlRow("C1", 0x001200C1, "CPU fast boost (fPPT)", "W", 5, 150, 80, "Very short boost peaks."),
-            new PlRow("B0", 0x001200B0, "CPU power (2022 models)", "W", 5, 100, 80, "Used by 2022 models instead of the three limits above."),
-            new PlRow("B1", 0x001200B1, "Total power (2022 models)", "W", 5, 150, 80, "Total package power on 2022 models."),
+            // Ranges are G-Helper's (AsusACPI.cs MinTotal/MaxTotal 5..150, MaxCPU 100, CPU temp 75..97, GPU boost 5..25, GPU temp 75..87,
+            // GPU to CPU 0..10 in 5 W steps, cross loading 0..40). G-Helper raises some of them for 'G614' models because it takes them for
+            // Intel HX laptops (175 W, 103 C, 125 W); RogControl keeps the general values for this AMD laptop.
+            new PlRow("A3", 0x001200A3, "CPU sustained power (SPL / PL1)", "W", 5, 150, 80, "The long-term CPU power limit. Keep it at or below the slow boost."),
+            new PlRow("A0", 0x001200A0, "CPU slow boost (sPPT / PL2)", "W", 5, 150, 80, "Boost above the sustained limit for a few minutes. Keep it between the sustained limit and the fast boost."),
+            new PlRow("C1", 0x001200C1, "CPU fast boost (fPPT)", "W", 5, 150, 80, "Very short boost peaks. Keep it at or above the slow boost."),
+            // Only on laptops without an NVIDIA GPU (G-Helper writes it only for 'all AMD' models).
+            new PlRow("B0", 0x001200B0, "CPU power (all-AMD models)", "W", 5, 100, 80, "Used by laptops without an NVIDIA GPU instead of the fast boost."),
             new PlRow("9E", 0x0012009E, "CPU temperature limit", "°C", 75, 97, 95, "Temperature at which the CPU starts to hold back."),
+            // The real maximum is worked out at start like G-Helper does: the NVIDIA maximum power limit minus the base and minus 25 W of Dynamic Boost.
             new PlRow("98", 0x00120098, "NVIDIA GPU extra power (TGP above the base)", "W", 0, 75, 75, "Added to the fixed base power of the GPU (see 'Show what the firmware reports')."),
             new PlRow("C0", 0x001200C0, "NVIDIA GPU boost (Dynamic Boost)", "W", 5, 25, 25, "Extra power the GPU may borrow from the CPU budget."),
             new PlRow("C2", 0x001200C2, "NVIDIA GPU temperature target", "°C", 75, 87, 87, "Temperature at which the GPU starts to hold back."),
@@ -258,12 +264,14 @@ namespace RogControl
 
         static readonly PlRow[] SmuRows =
         {
-            new PlRow("SMU_Stapm", SmuLimit.Stapm, "Sustained power (STAPM)", "W", 15, 200, 80, "Average CPU power over a long time window."),
-            new PlRow("SMU_Fast", SmuLimit.Fast, "Fast power limit (PPT fast)", "W", 15, 200, 100, "Short boost power."),
-            new PlRow("SMU_Slow", SmuLimit.Slow, "Slow power limit (PPT slow)", "W", 15, 200, 90, "Boost power for a few minutes."),
-            new PlRow("SMU_Tctl", SmuLimit.Tctl, "CPU temperature limit (Tctl)", "°C", 60, 100, 95, "The CPU reduces clocks to stay below this temperature."),
-            new PlRow("SMU_Tdc", SmuLimit.Tdc, "Sustained current (TDC)", "A", 30, 200, 120, "Long-term current limit of the CPU voltage regulator."),
-            new PlRow("SMU_Edc", SmuLimit.Edc, "Peak current (EDC)", "A", 30, 250, 160, "Short peak current limit.")
+            // Upper ends are Universal x86 Tuning Utility's highest preset for Dragon Range and Fire Range ('Extreme': STAPM and slow 125 W,
+            // fast 145 W, Tctl 95 C, VRM current 240 A). Defaults are what the CPU reports now (PM table), otherwise UXTU's 'Performance' preset.
+            new PlRow("SMU_Stapm", SmuLimit.Stapm, "Sustained power (STAPM)", "W", 15, 125, 100, "Average CPU power over a long time window. Keep it at or below the slow limit."),
+            new PlRow("SMU_Slow", SmuLimit.Slow, "Slow power limit (PPT slow)", "W", 15, 125, 100, "Boost power for a few minutes. Keep it between STAPM and the fast limit."),
+            new PlRow("SMU_Fast", SmuLimit.Fast, "Fast power limit (PPT fast)", "W", 15, 145, 120, "Short boost power. Keep it at or above the slow limit."),
+            new PlRow("SMU_Tctl", SmuLimit.Tctl, "CPU temperature limit (Tctl)", "°C", 60, 95, 95, "The CPU reduces clocks to stay below this temperature."),
+            new PlRow("SMU_Tdc", SmuLimit.Tdc, "Sustained current (TDC)", "A", 150, 240, 240, "Long-term current limit of the CPU voltage regulator. A low value throttles the CPU."),
+            new PlRow("SMU_Edc", SmuLimit.Edc, "Peak current (EDC)", "A", 150, 240, 240, "Short peak current limit. A low value throttles the CPU.")
         };
 
         readonly MainWindow _w;
@@ -274,6 +282,12 @@ namespace RogControl
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         readonly List<PlRow> _shown = new List<PlRow>();
         readonly List<Action> _rowRefresh = new List<Action>();
+        readonly Dictionary<string, Slider> _sliders = new Dictionary<string, Slider>();
+        readonly Dictionary<string, TextBlock> _hints = new Dictionary<string, TextBlock>();
+        readonly StackPanel _smuRows = new StackPanel();
+        readonly CheckBox _showSmu = new CheckBox { Content = "Show and send the SMU limits anyway (advanced)", Margin = new Thickness(0, 6, 0, 0) };
+        bool _firmwareCpuLimits;
+        RyzenSmu.PmLimits _pm;
         DateTime _last = DateTime.MinValue;
         bool _applied, _busy;
 
@@ -305,20 +319,31 @@ namespace RogControl
             var acpi = w.Engine.Acpi;
             if (acpi.TryOpen())
             {
-                foreach (var r in AcpiRows)
+                bool hasGpuBoost = acpi.IsSupported(0x001200C0);
+                foreach (var proto in AcpiRows)
                 {
-                    if (!acpi.IsSupported(r.Id)) continue;
+                    if (!acpi.IsSupported(proto.Id)) continue;
+                    if (proto.Key == "B0" && hasGpuBoost) continue;
+                    var r = Copy(proto);
                     _acpiPanel.Children.Add(MakeRow(r));
                     _shown.Add(r);
                 }
+                _firmwareCpuLimits = acpi.IsSupported(0x001200A0);
             }
             if (_acpiPanel.Children.Count == 0) _acpiPanel.Children.Add(Note("The firmware did not answer any of these controls, or the ASUS driver could not be opened."));
 
             Children.Add(Head("AMD processor (SMU, like Universal x86 Tuning Utility) - EXPERIMENTAL"));
-            Children.Add(Note("Sent straight to the CPU's System Management Unit, below the ASUS firmware. The firmware or a mode change may override these, and some laptops lock them; the result of each write is shown below. Leave them unticked unless the firmware limits above are not enough."));
+            Children.Add(Note("Sent straight to the CPU's System Management Unit, below the ASUS firmware. G-Helper only uses these when the firmware has no CPU limits of its own; on this laptop the firmware limits above are the normal way, and both at once can fight each other. The ranges stop at Universal x86 Tuning Utility's highest preset for this CPU family."));
             Children.Add(_smuPanel);
             _smuPanel.Children.Add(Note("Checking the CPU..."));
-            Task.Run(() => RyzenSmu.Shared).ContinueWith(t => Dispatcher.BeginInvoke(new Action(BuildSmuRows)));
+            Task.Run(() =>
+            {
+                var smu = RyzenSmu.Shared;
+                var pm = smu.CanLimits ? smu.ReadPmLimits() : null;
+                int gpuMax = GpuMaxPowerW();
+                int baseW = _w.Engine.Acpi.IsOpen ? _w.Engine.Acpi.DeviceGet(GpuBase) : -1;
+                Dispatcher.BeginInvoke(new Action(() => { _pm = pm; FitGpuRow(gpuMax, baseW); BuildSmuRows(); }));
+            });
 
             var bar = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
             var now = new Button { Content = "Apply now" };
@@ -351,6 +376,48 @@ namespace RogControl
         static TextBlock Head(string t) { return new TextBlock { Text = t, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 2) }; }
         static TextBlock Note(string t) { return new TextBlock { Text = t, Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) }; }
 
+        static PlRow Copy(PlRow p)
+        {
+            var r = p.Smu.HasValue ? new PlRow(p.Key, p.Smu.Value, p.Title, p.Unit, p.Min, p.Max, p.Def, p.Hint) : new PlRow(p.Key, p.Id, p.Title, p.Unit, p.Min, p.Max, p.Def, p.Hint);
+            r.Step = p.Step;
+            return r;
+        }
+
+        // The NVIDIA driver's highest allowed power limit in watts (nvidia-smi power.max_limit, as G-Helper reads it), or -1.
+        static int GpuMaxPowerW()
+        {
+            try
+            {
+                string o;
+                if (Proc.Run("nvidia-smi", "--query-gpu=power.max_limit --format=csv,noheader,nounits", out o, 5000) != 0) return -1;
+                double v;
+                if (double.TryParse(o.Split('\n')[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) && v >= 50 && v <= 250) return (int)v;
+            }
+            catch { }
+            return -1;
+        }
+
+        // G-Helper (Fans.cs InitGPUPower): extra TGP range = NVIDIA maximum - base TGP - the 25 W of Dynamic Boost.
+        void FitGpuRow(int gpuMax, int baseW)
+        {
+            PlRow r;
+            lock (_shown) r = _shown.FirstOrDefault(x => x.Key == "98");
+            if (r == null || gpuMax <= 0 || baseW <= 0) return;
+            int max = Math.Max(0, gpuMax - baseW - 25);
+            r.Max = max;
+            r.Def = Math.Min(r.Def, max);
+            Slider sl;
+            if (_sliders.TryGetValue("98", out sl)) sl.Maximum = Math.Max(sl.Minimum, max);
+            TextBlock hint;
+            if (_hints.TryGetValue("98", out hint))
+                hint.Text = "Added to the fixed base power of " + baseW + " W. The NVIDIA driver allows at most " + gpuMax + " W, of which 25 W are Dynamic Boost, so 0 to " + max + " W here.";
+            PlEntry e;
+            if (PowerLimitStore.Data.Entries.TryGetValue("98", out e) && e.Value > max) { e.Value = max; PowerLimitStore.Save(); }
+            foreach (var f in _rowRefresh) f();
+        }
+
+        bool SmuActive { get { return !_firmwareCpuLimits || PowerLimitStore.Data.ShowSmu; } }
+
         void BuildSmuRows()
         {
             _smuPanel.Children.Clear();
@@ -361,12 +428,36 @@ namespace RogControl
                 return;
             }
             _smuPanel.Children.Add(Note("Found: " + smu.Describe() + "."));
-            foreach (var r in SmuRows)
+            _smuPanel.Children.Add(Note(_pm != null
+                ? "The CPU works with these limits now (read from its PM table, version 0x" + _pm.Version.ToString("X6") + "): STAPM " + _pm.Stapm.ToString("0") + " W, slow " + _pm.Slow.ToString("0") + " W, fast " + _pm.Fast.ToString("0") + " W, Tctl " + _pm.Tctl.ToString("0") + " \u00B0C."
+                : "The CPU's current limits could not be read from its PM table."));
+            foreach (var proto in SmuRows)
             {
-                if (!smu.Supports(r.Smu.Value)) continue;
-                _smuPanel.Children.Add(MakeRow(r));
+                if (!smu.Supports(proto.Smu.Value)) continue;
+                var r = Copy(proto);
+                if (_pm != null && !PowerLimitStore.Data.Entries.ContainsKey(r.Key))
+                {
+                    double now = r.Smu == SmuLimit.Stapm ? _pm.Stapm : r.Smu == SmuLimit.Slow ? _pm.Slow : r.Smu == SmuLimit.Fast ? _pm.Fast : r.Smu == SmuLimit.Tctl ? _pm.Tctl : double.NaN;
+                    if (!double.IsNaN(now) && now >= r.Min && now <= r.Max) r.Def = (int)Math.Round(now);
+                }
+                _smuRows.Children.Add(MakeRow(r));
                 lock (_shown) _shown.Add(r);
             }
+            if (_firmwareCpuLimits)
+            {
+                _smuPanel.Children.Add(Note("Hidden and not sent, because the firmware limits above already control the CPU power (G-Helper does the same)."));
+                _showSmu.IsChecked = PowerLimitStore.Data.ShowSmu;
+                _showSmu.Click += (s, a) =>
+                {
+                    PowerLimitStore.Data.ShowSmu = _showSmu.IsChecked == true;
+                    PowerLimitStore.Save();
+                    _smuRows.Visibility = PowerLimitStore.Data.ShowSmu ? Visibility.Visible : Visibility.Collapsed;
+                    _applied = false;
+                };
+                _smuPanel.Children.Add(_showSmu);
+            }
+            _smuRows.Visibility = SmuActive ? Visibility.Visible : Visibility.Collapsed;
+            _smuPanel.Children.Add(_smuRows);
         }
 
         static PlEntry Entry(PlRow r)
@@ -400,6 +491,7 @@ namespace RogControl
 
             var use = new CheckBox { Content = r.Title, IsChecked = e.Use, VerticalAlignment = VerticalAlignment.Center };
             var slider = new Slider { Minimum = r.Min, Maximum = r.Max, Value = e.Value, VerticalAlignment = VerticalAlignment.Center, TickFrequency = r.Step, IsSnapToTickEnabled = r.Step > 1 };
+            _sliders[r.Key] = slider;
             var box = new TextBox { Width = 54, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(2, 1, 4, 1), Text = e.Value.ToString(CultureInfo.InvariantCulture) };
             var unit = new TextBlock { Text = r.Unit, Foreground = Grey, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
             bool loading = false;
@@ -457,7 +549,9 @@ namespace RogControl
             row.Children.Add(box);
             row.Children.Add(unit);
             holder.Children.Add(row);
-            holder.Children.Add(new TextBlock { Text = r.Hint + " Range " + r.Min + " to " + r.Max + " " + r.Unit + ".", Foreground = Grey, FontSize = 11, Margin = new Thickness(22, 2, 0, 0) });
+            var hintBlock = new TextBlock { Text = r.Hint + " Range " + r.Min + " to " + r.Max + " " + r.Unit + ".", Foreground = Grey, FontSize = 11, Margin = new Thickness(22, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
+            _hints[r.Key] = hintBlock;
+            holder.Children.Add(hintBlock);
             return holder;
         }
 
@@ -466,6 +560,14 @@ namespace RogControl
         {
             List<PlRow> rows;
             lock (_shown) rows = _shown.ToList();
+            // SMU limits are only sent when they are shown (no firmware CPU limits, or 'show anyway' is ticked).
+            if (!SmuActive) rows = rows.Where(r => !r.Smu.HasValue).ToList();
+            string order = CheckOrder(rows);
+            if (order != null)
+            {
+                Log.Warn("Power limits not sent: " + order);
+                return "Nothing was sent: " + order;
+            }
             var acpi = _w.Engine.Acpi;
             var sb = new StringBuilder();
             int ticked = 0;
@@ -505,6 +607,27 @@ namespace RogControl
             if (ticked == 0) return "Nothing is ticked.";
             if (sent) TuningGuard.Arm();
             return sb.ToString();
+        }
+
+        // Sustained <= slow <= fast, among the ticked limits. A fast limit below the sustained one makes the CPU's power
+        // management contradict itself, so such a set is refused as a whole.
+        static string CheckOrder(List<PlRow> rows)
+        {
+            Func<string, int?> val = key =>
+            {
+                var r = rows.FirstOrDefault(x => x.Key == key);
+                PlEntry e;
+                if (r == null || !PowerLimitStore.Data.Entries.TryGetValue(key, out e) || !e.Use) return null;
+                return Snap(r, e.Value);
+            };
+            foreach (var chain in new[] { new[] { "A3", "A0", "C1" }, new[] { "SMU_Stapm", "SMU_Slow", "SMU_Fast" } })
+            {
+                var vals = chain.Select(k => new { k, v = val(k) }).Where(x => x.v.HasValue).ToList();
+                for (int i = 1; i < vals.Count; i++)
+                    if (vals[i].v < vals[i - 1].v)
+                        return "the limits must rise from sustained to slow to fast (" + string.Join(" <= ", vals.Select(x => x.k + " " + x.v + " W")) + ").";
+            }
+            return null;
         }
 
         string Report()

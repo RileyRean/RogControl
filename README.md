@@ -39,8 +39,8 @@ Health, capacity and cycle count, plus a charge limit written the same way G-Hel
 CPU, GPU and optional mid fan follow max(CPU, GPU temperature) with curves you edit. Writing to firmware is off by default and gated behind a self-test. The **Fan response** card sets how many seconds the temperature is averaged (default 6, like G-Helper), how fast fans spin up and down, and the jump when temperature rises quickly. The safety temperature always forces 100%.
 
 ### Power limits tab
-- **ASUS limits** (written through the ASUS ACPI interface, like G-Helper): CPU sustained, short-boost and fast-boost power in W, CPU temperature target, GPU Dynamic Boost and GPU TGP offset, GPU temperature target, and the CPU/GPU power sharing values.
-- **CPU SMU limits** (like Universal x86 Tuning Utility): STAPM, fast and slow power, Tctl temperature, TDC and EDC current. Only shown for the CPU families that have a known source.
+- **ASUS limits** (written through the ASUS ACPI interface, like G-Helper, with G-Helper's ranges): CPU sustained, slow-boost and fast-boost power (5–150 W), CPU temperature target (75–97 °C), GPU Dynamic Boost (5–25 W), the GPU's extra TGP (the range is worked out like G-Helper: the NVIDIA maximum minus the base TGP minus 25 W), GPU temperature target (75–87 °C) and the CPU/GPU power sharing values. Limits must rise from sustained to slow to fast, otherwise nothing is sent.
+- **CPU SMU limits** (like Universal x86 Tuning Utility): STAPM, slow and fast power, Tctl temperature, TDC and EDC current, capped at UXTU's highest preset for Fire Range (125 W sustained and slow, 145 W fast, 95 °C, 150–240 A). The card shows the limits the CPU works with right now, read from its PM table like G-Helper does. Because this laptop's firmware already controls the CPU power, the SMU limits are hidden and not sent unless you tick 'show anyway' (G-Helper also uses only one of the two).
 - Limits can be re-applied automatically; that waits for the start-up delay and stops after a suspected crash.
 
 ### Display and keyboard
@@ -68,6 +68,7 @@ The Diagnostics tab and tray menu produce a report: power plan, CPU limits, ASUS
 
 ## Troubleshooting
 - **No CPU temperature:** PawnIO is missing or the app is not running as administrator.
+- **Crashes:** run the Self-test or the Diagnostics report. Both list the PC's unexpected shut downs and blue screens (Windows System log) and RogControl's own crashes (Windows Application log and `crash-*.txt` next to the settings) of the last 14 days. An error in one part of the window no longer closes RogControl; it is logged and a crash file is written.
 - **Crash after an undervolt:** after the restart the crash guard shows a warning in the General tab and nothing is applied. Make the offsets less negative, then clear the warning.
 - **Firmware mode reads back a different number than requested:** Armoury Crate or another ASUS service is changing it. Close those programs and look at the log.
 - **Some powercfg values show n/a in Diagnostics:** turn on Verbose log, re-apply, and send the log lines that mention powercfg.

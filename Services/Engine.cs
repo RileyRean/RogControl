@@ -78,10 +78,17 @@ namespace RogControl.Services
         {
             if (_hooked) return;
             _hooked = true;
-            AppDomain.CurrentDomain.UnhandledException += (s, e) => Log.Error("Unhandled exception: " + e.ExceptionObject);
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => { Log.Error("Unhandled exception: " + e.ExceptionObject); CrashReport.Save("Unhandled exception (RogControl ends)", e.ExceptionObject); };
             TaskScheduler.UnobservedTaskException += (s, e) => { Log.Warn("Unobserved task exception: " + e.Exception); e.SetObserved(); };
             var app = System.Windows.Application.Current;
-            if (app != null) app.DispatcherUnhandledException += (s, e) => Log.Error("UI exception: " + e.Exception);
+            // A mistake in one card must not take the whole app (and its fan, charge and power control) down: log it, keep a
+            // crash file and carry on. Only out-of-memory and similar fatal errors still end the app.
+            if (app != null) app.DispatcherUnhandledException += (s, e) =>
+            {
+                Log.Error("UI exception: " + e.Exception);
+                CrashReport.Save("UI exception (RogControl kept running)", e.Exception);
+                if (!(e.Exception is OutOfMemoryException || e.Exception is StackOverflowException || e.Exception is AccessViolationException)) e.Handled = true;
+            };
         }
 
         void OnPowerMode(object sender, PowerModeChangedEventArgs e)

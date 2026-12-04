@@ -124,7 +124,7 @@ namespace RogControl
             p.Children.Add(_coreBox);
 
             var minRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-            minRow.Children.Add(new TextBlock { Text = "Lowest allowed offset (every value is clamped to this; default -40, never below -50)", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+            minRow.Children.Add(new TextBlock { Text = "Lowest allowed offset (every value is clamped to this; default -30, never below -50)", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
             minRow.Children.Add(_min);
             p.Children.Add(minRow);
             p.Children.Add(_warn);
@@ -234,14 +234,16 @@ namespace RogControl
             var s = _e.Settings;
             s.UvAck = _ack.IsChecked == true;
             s.UvPerCore = _modeCore.IsChecked == true;
-            s.UvMin = NegativeBox.Parse(_min.Text, -40);
+            s.UvMin = NegativeBox.Parse(_min.Text, -30);
             s.UvOffset = NegativeBox.Parse(_all.Text, 0);
             s.UvCoreOffsets = _cores.Select(t => NegativeBox.Parse(t.Text, 0)).ToList();
             s.UvApplyOnStart = _start.IsChecked == true;
             _e.SettingsChanged();
             var below = UndervoltService.Planned(s);
             bool clamped = s.UvPerCore ? s.UvCoreOffsets.Any(v => v < s.UvMin) : s.UvOffset < s.UvMin;
-            _warn.Text = clamped ? "Some values are below the lowest allowed offset (" + s.UvMin + ") and are sent as " + s.UvMin + "." : NegativeBox.Hint;
+            bool deep = below.Any(v => v < -30);
+            _warn.Text = clamped ? "Some values are below the lowest allowed offset (" + s.UvMin + ") and are sent as " + s.UvMin + "."
+                : deep ? "Values below -30 are deep for a laptop CPU: many crash or freeze there, often at idle or light load rather than under full load. Go down in small steps and test each one." : NegativeBox.Hint;
             _warn.Foreground = Amber;
             Log.Info("Curve Optimizer settings saved: " + (s.UvPerCore ? "per core " + string.Join(" ", below) : "all cores " + below.FirstOrDefault()) + ", lowest " + s.UvMin + ", apply at start " + s.UvApplyOnStart);
         }

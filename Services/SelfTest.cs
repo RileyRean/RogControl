@@ -247,6 +247,20 @@ namespace RogControl.Services
                 return P(t);
             }));
 
+            l.Add(Check(APP, "Crashes in the last 14 days", () =>
+            {
+                var pc = CrashReport.PcCrashes(14);
+                var app = CrashReport.AppCrashes(14);
+                var own = CrashReport.OwnCrashFiles(14);
+                string t = pc.Count + " PC crash or unexpected shut down, " + (app.Count + own.Count) + " RogControl crash record(s)" + (pc.Count > 0 ? "; last: " + pc[0] : app.Count > 0 ? "; last: " + app[0] : "");
+                if (pc.Count == 0 && app.Count == 0 && own.Count == 0) return P("None found");
+                string tuning = (s.UvAck && (s.UvApplyOnStart || _e.Undervolt.AppliedAt != DateTime.MinValue) ? "undervolt " + (s.UvPerCore ? "per core" : s.UvOffset.ToString()) + "; " : "")
+                    + (PowerLimitStore.Data.Enabled ? "power limits on" + (PowerLimitStore.Data.ShowSmu ? " incl. SMU limits" : "") : "");
+                return W(t, pc.Count > 0
+                    ? "If these came after tuning (" + (tuning.Length > 0 ? tuning : "nothing active now") + "), set the Curve Optimizer to 0 and switch power limits off, then turn them on one at a time. The full list is in the Diagnostics report."
+                    : "Run diagnostics and send the report; the crash files next to the settings hold the details");
+            }));
+
             l.Add(Check(GAM, "Steam folder and libraries", () =>
             {
                 if (!Directory.Exists(s.SteamPath)) return W("Steam folder not found: " + s.SteamPath, "Fix the Steam folder on the Power and games tab");
