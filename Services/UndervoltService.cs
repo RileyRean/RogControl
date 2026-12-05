@@ -7,17 +7,17 @@ using RogControl.Models;
 namespace RogControl.Services
 {
     // Curve Optimizer undervolt, sent straight to the AMD SMU (see RyzenSmu). No external tool is needed.
-    // Safety: only offsets of 0 or below are ever sent, never below UvMin (at most -50). The SMU forgets the values at a restart.
+    // Safety: only offsets of 0 or below are ever sent, never below UvMin and never below -50 (-100 with the extended range). The SMU forgets the values at a restart.
     public class UndervoltService
     {
         public const int MaxOffset = 0;
-        public const int Floor = -50;
+        // -50, or -100 with the extended range (AppSettings.UvFloor). Values below it are sent as the floor.
         public string Status = "not applied";
         public DateTime AppliedAt = DateTime.MinValue;
 
         string Set(string m) { Status = m; return m; }
 
-        static int Clamp(int v, AppSettings s) { return Math.Max(Math.Max(Floor, Math.Min(0, s.UvMin)), Math.Min(MaxOffset, v)); }
+        static int Clamp(int v, AppSettings s) { return Math.Max(Math.Max(s.UvFloor, Math.Min(0, s.UvMin)), Math.Min(MaxOffset, v)); }
 
         // The offset per physical core that the current settings ask for.
         public static List<int> Planned(AppSettings s)

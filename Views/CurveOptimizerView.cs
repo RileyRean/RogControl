@@ -17,15 +17,22 @@ namespace RogControl
     {
         public const string Hint = "Only NEGATIVE numbers are accepted (for example -15; 0 means no offset). A minus sign is added for you, and positive values are blocked because they would raise the voltage.";
 
-        // Always returns zero or a negative number in -50..0, whatever the text contains.
+        // The lowest value the boxes accept: -50, or -100 with the extended range (set by the card from the settings).
+        public static int Floor = -50;
+
+        // Always returns zero or a negative number in Floor..0, whatever the text contains.
         public static int Parse(string t, int def)
         {
             string digits = new string((t ?? "").Where(ch => ch >= '0' && ch <= '9').ToArray());
             if (digits.Length == 0) return def;
             int v;
-            if (!int.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) return def;
-            return v == 0 ? 0 : -Math.Min(50, v);
+            if (digits.Length > 4 || !int.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) return Floor;
+            return v == 0 ? 0 : -Math.Min(-Floor, v);
         }
+
+        static int MaxDigits { get { return (-Floor).ToString(CultureInfo.InvariantCulture).Length; } }
+
+        const int AppSettingsFloorHard = RogControl.Models.AppSettings.UvHardFloor;
 
         public static TextBox Make(int width, Action<string> warn)
         {
@@ -40,7 +47,12 @@ namespace RogControl
                 int len = Math.Min(t.SelectionLength, cur.Length - start);
                 string next = cur.Remove(start, len).Insert(start, a.Text);
                 string body = new string(next.Where(ch => ch >= '0' && ch <= '9').ToArray());
-                if (body.Length > 2) { warn("Blocked: the lowest possible value is -50."); return; }
+                int typed;
+                if (body.Length > MaxDigits || (int.TryParse(body, out typed) && typed > -Floor))
+                {
+                    warn("Blocked: the lowest possible value is " + Floor + (Floor > AppSettingsFloorHard ? " (tick 'Allow offsets below -50' to go lower)." : "."));
+                    return;
+                }
                 string neg = body.Length == 0 ? "-" : "-" + body;
                 t.Text = neg;
                 t.CaretIndex = neg.Length;
@@ -50,7 +62,8 @@ namespace RogControl
                 a.CancelCommand();
                 string txt = a.SourceDataObject.GetData(DataFormats.UnicodeText) as string;
                 string digits = new string((txt ?? "").Where(ch => ch >= '0' && ch <= '9').ToArray());
-                if (digits.Length == 0 || digits.Length > 2 || (txt ?? "").Trim().StartsWith("+")) { warn("Blocked: only negative numbers down to -50 are allowed."); return; }
+                int pasted;
+                if (digits.Length == 0 || digits.Length > MaxDigits || !int.TryParse(digits, out pasted) || pasted > -Floor || (txt ?? "").Trim().StartsWith("+")) { warn("Blocked: only negative numbers down to " + Floor + " are allowed."); return; }
                 t.Text = "-" + digits;
                 t.CaretIndex = t.Text.Length;
             });
@@ -77,6 +90,7 @@ namespace RogControl
         readonly UniformGrid _grid = new UniformGrid { Columns = 4, Margin = new Thickness(-3, 4, -3, 0) };
         readonly List<TextBox> _cores = new List<TextBox>();
         readonly TextBlock _warn = new TextBlock { Foreground = Amber, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        readonly CheckBox _extended = new CheckBox { Content = "Allow offsets below -50, down to -100 (beyond the usual Curve Optimizer range)", Margin = new Thickness(0, 6, 0, 0) };
         readonly CheckBox _start = new CheckBox { Content = "Apply automatically at start (after the start delay in the General tab) and after sleep", Margin = new Thickness(0, 10, 0, 0) };
         readonly TextBlock _status = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
         readonly Button _read = new Button { Content = "Read values from the CPU", IsEnabled = false };
@@ -124,9 +138,28 @@ namespace RogControl
             p.Children.Add(_coreBox);
 
             var minRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-            minRow.Children.Add(new TextBlock { Text = "Lowest allowed offset (every value is clamped to this; default -30, never below -50)", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
+            minRow.Children.Add(new TextBlock { Text = "Lowest allowed offset (every value is clamped to this; default -30, never below -50 unless the box below is ticked)", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
             minRow.Children.Add(_min);
             p.Children.Add(minRow);
+            p.Children.Add(_extended);
+            p.Children.Add(Note("-50 is the usual lowest Curve Optimizer value on Ryzen 9000 and where Universal x86 Tuning Utility stops (G-Helper stops at -40 by default). Lower values are sent as typed; the CPU may limit them itself, so use 'Read values from the CPU' to see what it took. Each step this low is a real crash risk: test with the crash guard on and without 'Apply automatically at start'."));
+            _extended.Click += (s, a) =>
+            {
+                if (_extended.IsChecked == true && MessageBox.Show("Allow Curve Optimizer offsets below -50, down to -100?" + Environment.NewLine + Environment.NewLine
+                    + "This is past the usual Curve Optimizer range for this CPU. Values this low often crash or freeze the PC, usually at idle or under light load. Go down in small steps and keep the crash guard on.",
+                    "Curve Optimizer", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+                {
+                    _extended.IsChecked = false;
+                    return;
+                }
+                var st = _e.Settings;
+                st.UvExtendedRange = _extended.IsChecked == true;
+                NegativeBox.Floor = st.UvFloor;
+                _e.SettingsChanged();
+                Log.Info("Curve Optimizer extended range " + (st.UvExtendedRange ? "ON (down to " + RogControl.Models.AppSettings.UvHardFloor + ")" : "off (down to -50)"));
+                _warn.Text = st.UvExtendedRange ? "Offsets down to " + st.UvFloor + " are accepted now. Values below -50 are sent as typed; check with 'Read values from the CPU'." : "Offsets below -50 are blocked again; lower values already typed are sent as -50.";
+                _warn.Foreground = Amber;
+            };
             p.Children.Add(_warn);
             p.Children.Add(_start);
 
@@ -216,6 +249,8 @@ namespace RogControl
         {
             var s = _e.Settings;
             _ack.IsChecked = s.UvAck;
+            _extended.IsChecked = s.UvExtendedRange;
+            NegativeBox.Floor = s.UvFloor;
             _modeAll.IsChecked = !s.UvPerCore;
             _modeCore.IsChecked = s.UvPerCore;
             _all.Text = s.UvOffset.ToString(CultureInfo.InvariantCulture);
@@ -240,9 +275,10 @@ namespace RogControl
             s.UvApplyOnStart = _start.IsChecked == true;
             _e.SettingsChanged();
             var below = UndervoltService.Planned(s);
-            bool clamped = s.UvPerCore ? s.UvCoreOffsets.Any(v => v < s.UvMin) : s.UvOffset < s.UvMin;
+            int limit = Math.Max(s.UvFloor, s.UvMin);
+            bool clamped = s.UvPerCore ? s.UvCoreOffsets.Any(v => v < limit) : s.UvOffset < limit;
             bool deep = below.Any(v => v < -30);
-            _warn.Text = clamped ? "Some values are below the lowest allowed offset (" + s.UvMin + ") and are sent as " + s.UvMin + "."
+            _warn.Text = clamped ? "Some values are below the lowest allowed offset (" + limit + ") and are sent as " + limit + "."
                 : deep ? "Values below -30 are deep for a laptop CPU: many crash or freeze there, often at idle or light load rather than under full load. Go down in small steps and test each one." : NegativeBox.Hint;
             _warn.Foreground = Amber;
             Log.Info("Curve Optimizer settings saved: " + (s.UvPerCore ? "per core " + string.Join(" ", below) : "all cores " + below.FirstOrDefault()) + ", lowest " + s.UvMin + ", apply at start " + s.UvApplyOnStart);

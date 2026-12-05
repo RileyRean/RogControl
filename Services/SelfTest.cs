@@ -263,7 +263,7 @@ namespace RogControl.Services
 
             l.Add(Check(GAM, "Steam folder and libraries", () =>
             {
-                if (!Directory.Exists(s.SteamPath)) return W("Steam folder not found: " + s.SteamPath, "Fix the Steam folder on the Power and games tab");
+                if (!Directory.Exists(s.SteamPath)) return W("Steam folder not found: " + s.SteamPath, "Fix the Steam folder on the Power tab (Games and heavy work)");
                 string vdf = System.IO.Path.Combine(s.SteamPath, "steamapps", "libraryfolders.vdf");
                 if (!File.Exists(vdf)) return W("libraryfolders.vdf not found", "Check the Steam folder path");
                 return P(_e.Games.RootCount + " folders watched, " + _e.Games.Installed.Count + " Steam games installed");
@@ -374,7 +374,7 @@ namespace RogControl.Services
             if (!a.TryOpen()) return new TestResult { Area = A, Name = N, Status = TestStatus.Fail, Detail = "ATKACPI not available", Hint = "Run as admin; install MyASUS / ASUS System Control Interface" };
             uint id;
             try { id = Convert.ToUInt32(s.AsusBatteryLimitDeviceId.Trim(), 16); }
-            catch { return new TestResult { Area = A, Name = N, Status = TestStatus.Fail, Detail = "Invalid device ID " + s.AsusBatteryLimitDeviceId, Hint = "Fix it on the Battery tab" }; }
+            catch { return new TestResult { Area = A, Name = N, Status = TestStatus.Fail, Detail = "Invalid device ID " + s.AsusBatteryLimitDeviceId, Hint = "Fix AsusBatteryLimitDeviceId in settings.json (G-Helper uses 0x00120057)" }; }
 
             int before = a.DeviceGet(id);
             bool readable = before >= 0 && before <= 100;

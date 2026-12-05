@@ -8,6 +8,13 @@ namespace RogControl.Services
     {
         // G-Helper uses this ASUS device for the battery charge limit.
         public const uint BatteryLimitDevice = 0x00120057;
+
+        // The device in settings.json (AsusBatteryLimitDeviceId), the same one the battery self-test checks; G-Helper's id otherwise.
+        public static uint DeviceOf(AppSettings s)
+        {
+            try { return Convert.ToUInt32((s.AsusBatteryLimitDeviceId ?? "").Trim(), 16); }
+            catch { return BatteryLimitDevice; }
+        }
         const string AsusOptKey = @"SOFTWARE\ASUS\ASUS System Control Interface\AsusOptimization\ASUS Keyboard Hotkeys";
         const string ChargingRateName = "ChargingRate";
 
@@ -99,12 +106,13 @@ namespace RogControl.Services
             pct = Clamp(pct);
             if (dry)
             {
-                if (!recheck) Log.Info("[DRYRUN] Would set ASUS battery limit to " + pct + "% (device 0x00120057) and write ChargingRate=" + pct);
+                if (!recheck) Log.Info("[DRYRUN] Would set ASUS battery limit to " + pct + "% (device 0x" + DeviceOf(s).ToString("X8") + ") and write ChargingRate=" + pct);
                 return true;
             }
             if (!acpi.TryOpen()) return false;
-            int res = acpi.DeviceSet(BatteryLimitDevice, pct);
-            int back = acpi.DeviceGet(BatteryLimitDevice);
+            uint dev = DeviceOf(s);
+            int res = acpi.DeviceSet(dev, pct);
+            int back = acpi.DeviceGet(dev);
             bool wmiOk = res == 1;
             bool regOk = WriteChargingRate(pct);
             if (!recheck || !wmiOk || !regOk)

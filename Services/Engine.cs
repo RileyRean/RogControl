@@ -64,9 +64,9 @@ namespace RogControl.Services
                 Log.Info("Settings upgraded to version 11: Silent no longer forces boost off, Turbo uses the Best performance power mode, boost is also written to the active power mode.");
             }
             Games.Configure(Settings);
-            // Read the crash-guard marker before anything can apply (and so overwrite) it.
             // Transparency and animations left off by a crash or a killed process: put the user's values back.
             if (VisualEffects.ReducedByUs) Log.Info("Transparency and animations were still off from the last session: " + VisualEffects.Restore());
+            // Read the crash-guard marker before anything can apply (and so overwrite) it.
             if (TuningGuard.SuspectedCrash) Log.Info("Undervolt and power limits stay off until the crash guard is cleared in the General tab");
             Acpi.TryOpen();
             BoostGuard.SnapshotIfNeeded();
@@ -94,6 +94,14 @@ namespace RogControl.Services
         void OnPowerMode(object sender, PowerModeChangedEventArgs e)
         {
             if (e.Mode != PowerModes.Resume) return;
+            // SystemEvents call this on their own thread; the tick runs on the UI thread, so the state is changed there.
+            var app = System.Windows.Application.Current;
+            if (app != null && !app.Dispatcher.CheckAccess()) { app.Dispatcher.BeginInvoke(new Action(() => OnResume())); return; }
+            OnResume();
+        }
+
+        void OnResume()
+        {
             Log.Info("Resumed from sleep - re-applying settings");
             _uvStartDone = false;
             ReapplyAll();
@@ -187,7 +195,6 @@ namespace RogControl.Services
             var gpu = Power.DgpuOff ? new GpuReading() : await Task.Run(() => Sensors.ReadGpuCached(gpuPoll));
             Cpu = await Task.Run(() => Sensors.ReadCpu());
             CpuTemp = Cpu.MaxTemp;
-            Power.CpuLoad = Cpu.TotalLoad;
             if (double.IsNaN(CpuTemp) && !_cpuWarned)
             {
                 _cpuWarned = true;
@@ -239,10 +246,22 @@ namespace RogControl.Services
             }
 
             Power.UpdateLoad(Cpu.TotalLoad, gpu.Ok ? gpu.Util : double.NaN, Power.DgpuOff);
+
+            // Decide the power profile first (nothing is written yet), so energy saver can be switched off before a switch to
+            // Turbo: Windows locks the power mode while energy saver is on.
+            PState target = Power.Current;
+            bool switchNow = false;
+            if (s.PowerManagerEnabled)
+            {
+                string lowCharger = s.SaverOnLowCharger && ChargerNow.IsLow ? ChargerNow.LowReason : null;
+                string app = gaming ? "game running: " + Game : Heavy != null ? "heavy work running: " + Heavy : null;
+                switchNow = Power.Decide(s, Mode, Battery.OnAc, Battery.Present, (int)Math.Round(double.IsNaN(Power.GpuAverage) ? GpuUtil : Power.GpuAverage), app, lowCharger, out target);
+            }
+            PState next = switchNow ? target : Power.Current;
             Busy = gaming ? "game running: " + Game
                 : Heavy != null ? "heavy work: " + Heavy
+                : s.PowerManagerEnabled && next == PState.Performance ? "Turbo (" + Power.Reason + ")"
                 : Power.LoadBusy(s);
-            // Energy saver first: it locks the Windows power mode, so it must be off before a switch to Turbo.
             await Task.Run(() => Power.EnergySaverTick(s, Busy, dry));
 
             if (busyApp != Power.GameRunning)
@@ -258,15 +277,13 @@ namespace RogControl.Services
 
             if (s.PowerManagerEnabled)
             {
-                PState target;
-                string lowCharger = s.SaverOnLowCharger && ChargerNow.IsLow ? ChargerNow.LowReason : null;
-                string app = gaming ? "game running: " + Game : Heavy != null ? "heavy work running: " + Heavy : null;
-                if (Power.Decide(s, Mode, Battery.OnAc, Battery.Present, GpuUtil, app, lowCharger, out target))
+                if (switchNow)
                 {
                     await Task.Run(() => Power.Apply(target, s, dry, Acpi));
                     Power.Commit(target);
                 }
-                else if (Power.RecheckDue(s)) await Task.Run(() => Power.Apply(Power.Current, s, dry, Acpi, true));
+                else if (Power.RecheckDue(s) || Power.OverlayPending && PowerNative.EnergySaverOn() != true)
+                    await Task.Run(() => Power.Apply(Power.Current, s, dry, Acpi, true));
                 PowerReason = Power.Reason;
             }
             else PowerReason = "Power manager disabled";

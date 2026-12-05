@@ -71,17 +71,22 @@ namespace RogControl.Models
         public bool VrrEnsure { get; set; } = false;
 
         // Curve Optimizer undervolt through the AMD SMU (built in, see Services/RyzenSmu.cs).
-        // Only zero or negative offsets are ever stored or sent; the upper limit is fixed at 0 and the lowest at -50.
+        // Only zero or negative offsets are ever stored or sent; the upper limit is fixed at 0. The lowest is -50 (the usual Curve
+        // Optimizer range on Ryzen 9000, where UXTU stops), or -100 when the user opts in with UvExtendedRange.
+        public const int UvHardFloor = -100;
+        public int UvFloor { get { return UvExtendedRange ? UvHardFloor : -50; } }
+        // Allows offsets below -50. A safety switch like UvAck: never taken from a profile.
+        public bool UvExtendedRange { get; set; } = false;
         int _uvOffset;
         int _uvMin = -30;
         List<int> _uvCores = new List<int>();
         public bool UvAck { get; set; } = false;
-        public int UvOffset { get { return _uvOffset; } set { _uvOffset = Math.Max(-50, Math.Min(0, value)); } }
-        public int UvMin { get { return _uvMin; } set { _uvMin = Math.Max(-50, Math.Min(0, value)); } }
+        public int UvOffset { get { return _uvOffset; } set { _uvOffset = Math.Max(UvHardFloor, Math.Min(0, value)); } }
+        public int UvMin { get { return _uvMin; } set { _uvMin = Math.Max(UvHardFloor, Math.Min(0, value)); } }
         public int UvMax { get { return 0; } set { } }
         // false: one offset for all cores (UvOffset). true: one offset per physical core (UvCoreOffsets, core 0 first).
         public bool UvPerCore { get; set; } = false;
-        public List<int> UvCoreOffsets { get { return _uvCores; } set { _uvCores = value ?? new List<int>(); for (int i = 0; i < _uvCores.Count; i++) _uvCores[i] = Math.Max(-50, Math.Min(0, _uvCores[i])); } }
+        public List<int> UvCoreOffsets { get { return _uvCores; } set { _uvCores = value ?? new List<int>(); for (int i = 0; i < _uvCores.Count; i++) _uvCores[i] = Math.Max(UvHardFloor, Math.Min(0, _uvCores[i])); } }
         public bool UvApplyOnStart { get; set; } = false;
         // Safety: minutes after Windows (or RogControl, whichever is later) has started before the undervolt and the power limits are applied
         // automatically. If a setting ever crashes the PC, it then crashes later than the boot, which leaves time to turn it off. 0 = at once.

@@ -504,6 +504,16 @@ namespace RogControl
             Engine.Charge.Reset();
             Engine.Display.Reset();
             Log.Info("Dry run " + (Engine.Settings.DryRun ? "ON" : "OFF"));
+            // The saved keyboard colour was held back during dry run; send it now.
+            if (!Engine.Settings.DryRun && Engine.Settings.KeyboardLightingEnabled)
+            {
+                var cur = Engine.Settings;
+                System.Threading.Tasks.Task.Run(() => _kb.Apply(cur)).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    txKbStatus.Text = t.Status == System.Threading.Tasks.TaskStatus.RanToCompletion ? t.Result : "Keyboard lighting failed: " + t.Exception?.GetBaseException().Message;
+                    Log.Info("Keyboard lighting sent after dry run was turned off: " + txKbStatus.Text);
+                })));
+            }
         }
 
         void Mode_Checked(object sender, RoutedEventArgs e)
@@ -541,10 +551,17 @@ namespace RogControl
         void BtnKbApply_Click(object sender, RoutedEventArgs e)
         {
             SaveKb(Engine.Settings);
+            ConfigService.Save(Engine.Settings);
             if (!Engine.Settings.KeyboardLightingEnabled) { txKbStatus.Text = "Keyboard lighting controls are disabled."; return; }
+            // Like every other write: nothing goes to the keyboard while dry run is on. The colour is saved and sent when dry run is turned off.
+            if (Engine.Settings.DryRun)
+            {
+                txKbStatus.Text = "Dry run is ON: the colour is saved but not sent. It is sent when you turn dry run off.";
+                Log.Info("[DRYRUN] Would apply keyboard lighting " + Engine.Settings.KeyboardLightingMode + " #" + Engine.Settings.KeyboardR.ToString("X2") + Engine.Settings.KeyboardG.ToString("X2") + Engine.Settings.KeyboardB.ToString("X2"));
+                return;
+            }
             txKbStatus.Text = _kb.Apply(Engine.Settings);
             Log.Info("Keyboard lighting apply: " + txKbStatus.Text);
-            ConfigService.Save(Engine.Settings);
         }
 
         void ShowInstalled()
