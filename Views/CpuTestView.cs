@@ -40,6 +40,7 @@ namespace RogControl
     {
         static readonly Brush Head = UiExtras.Br("#A8A8A8");
         static readonly Brush Line = UiExtras.Br("#2E2E2E");
+        static readonly FontFamily TextFont = new FontFamily("Segoe UI"), NumberFont = new FontFamily("Consolas");
         readonly int _cols;
         readonly List<TextBlock[]> _rows = new List<TextBlock[]>();
 
@@ -70,8 +71,7 @@ namespace RogControl
                 Children.Add(bg);
                 for (int c = 0; c < _cols; c++)
                 {
-                    cells[c] = new TextBlock { Margin = new Thickness(0, 2, 14, 2), FontFamily = c == 0 ? null : new FontFamily("Consolas"), TextWrapping = c == _cols - 1 ? TextWrapping.Wrap : TextWrapping.NoWrap };
-                    if (c == 0) cells[c].FontFamily = new FontFamily("Segoe UI");
+                    cells[c] = new TextBlock { Margin = new Thickness(0, 2, 14, 2), FontFamily = c == 0 ? TextFont : NumberFont, TextWrapping = c == _cols - 1 ? TextWrapping.Wrap : TextWrapping.NoWrap };
                     SetRow(cells[c], r);
                     SetColumn(cells[c], c);
                     Children.Add(cells[c]);
@@ -130,6 +130,9 @@ namespace RogControl
         readonly Button _start = new Button { Content = "Start" }, _stop = new Button { Content = "Stop" }, _continue = new Button { Content = "Continue" }, _use = new Button { Content = "Use these results" }, _clear = new Button { Content = "Clear" };
         readonly Button _scanBtn = new Button { Content = "Single-core boost test" }, _allBtn = new Button { Content = "All-core test" }, _stopTests = new Button { Content = "Stop" };
         int _logCount = -1;
+        string _logLast;
+        // When a message from a button was shown in the Curve Optimizer status line; the timer leaves it there for a while.
+        DateTime _tuneMsgAt = DateTime.MinValue;
 
         static TextBox Num() { return new TextBox { Width = 60, Margin = new Thickness(0, 2, 8, 2), TextAlignment = TextAlignment.Right, VerticalContentAlignment = VerticalAlignment.Center }; }
         static TextBlock Note(string t) { return new TextBlock { Text = t, Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) }; }
@@ -216,19 +219,19 @@ namespace RogControl
 
             _start.Click += (s, a) => StartTune();
             _stop.Click += (s, a) => CoreTuner.Stop();
-            _continue.Click += (s, a) => Show(_tuneStatus, CoreTuner.Continue());
+            _continue.Click += (s, a) => ShowTune(CoreTuner.Continue());
             _use.Click += (s, a) =>
             {
                 string r = CoreTuner.UseResults();
-                Show(_tuneStatus, r);
+                ShowTune(r);
                 SettingsEvents.RaiseReplaced();
             };
             _clear.Click += (s, a) =>
             {
                 if (MessageBox.Show("Clear the Curve Optimizer test results?", "CPU", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) CoreTuner.ClearTune();
             };
-            foreach (var tb in new[] { _tuneMin, _tuneStep, _tuneMargin, _tuneFloor }) tb.LostFocus += (s, a) => { SaveChoices(); UpdateTune(); };
-            foreach (var rb in new[] { _modeFind, _modeVerify, _fromZero, _fromSettings }) rb.Click += (s, a) => { SaveChoices(); UpdateTune(); };
+            foreach (var tb in new[] { _scanSec, _allSec, _tuneMin, _tuneStep, _tuneMargin, _tuneFloor, _ycPath }) tb.LostFocus += (s, a) => { SaveChoices(); UpdateTune(); };
+            foreach (var rb in new System.Windows.Controls.Primitives.ToggleButton[] { _modeFind, _modeVerify, _fromZero, _fromSettings, _refine, _loadBuiltin, _loadYc }) rb.Click += (s, a) => { SaveChoices(); UpdateTune(); };
 
             LoadChoices();
             SettingsEvents.Replaced += LoadChoices;
@@ -248,6 +251,7 @@ namespace RogControl
         }
 
         static void Show(TextBlock t, string msg) { if (msg != null) { t.Text = msg; t.Foreground = Amber; } }
+        void ShowTune(string msg) { if (msg != null) { Show(_tuneStatus, msg); _tuneMsgAt = DateTime.Now; } }
 
         static string Ghz(double mhz) { return double.IsNaN(mhz) ? "-" : (mhz / 1000).ToString("0.00", CultureInfo.InvariantCulture); }
         static string Deg(double v) { return double.IsNaN(v) ? "-" : v.ToString("0", CultureInfo.InvariantCulture) + " °C"; }
@@ -257,7 +261,7 @@ namespace RogControl
         static double D(TextBox t, double def, double min, double max)
         {
             double v;
-            if (!double.TryParse((t.Text ?? "").Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v)) v = def;
+            if (!double.TryParse((t.Text ?? "").Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v) || double.IsNaN(v)) v = def;
             return Math.Max(min, Math.Min(max, v));
         }
 
@@ -288,14 +292,20 @@ namespace RogControl
             s.CpuTuneMinutes = D(_tuneMin, 6, 0.5, 240);
             s.CpuTuneStep = (int)D(_tuneStep, 5, 1, 20);
             s.CpuTuneMargin = (int)D(_tuneMargin, 3, 0, 15);
-            s.CpuTuneFloor = -(int)Math.Abs(D(_tuneFloor, -30, s.UvFloor, 0));
-            s.CpuTuneFloor = Math.Max(s.UvFloor, s.CpuTuneFloor);
+            // '30' and '-30' both mean -30: make the value negative first, then keep it within the undervolt limit.
+            s.CpuTuneFloor = Math.Max(s.UvFloor, -(int)Math.Abs(D(_tuneFloor, -30, -1000, 1000)));
             s.CpuTuneRefine = _refine.IsChecked == true;
             s.CpuTuneVerifyOnly = _modeVerify.IsChecked == true;
             s.CpuTuneFromSettings = _fromSettings.IsChecked == true;
             s.CpuTuneLoad = _loadYc.IsChecked == true ? "ycruncher" : "builtin";
             s.YCruncherExe = (_ycPath.Text ?? "").Trim().Trim('"');
             ConfigService.Save(s);
+            // Show the values as stored (clamped), so the boxes match what the tests and the estimate use.
+            _scanSec.Text = s.CpuScanSecondsPerCore.ToString(CultureInfo.InvariantCulture);
+            _allSec.Text = s.CpuAllCoreSeconds.ToString(CultureInfo.InvariantCulture);
+            _tuneMin.Text = s.CpuTuneMinutes.ToString(CultureInfo.InvariantCulture);
+            _tuneStep.Text = s.CpuTuneStep.ToString(CultureInfo.InvariantCulture);
+            _tuneMargin.Text = s.CpuTuneMargin.ToString(CultureInfo.InvariantCulture);
             _tuneFloor.Text = s.CpuTuneFloor.ToString(CultureInfo.InvariantCulture);
         }
 
@@ -315,9 +325,9 @@ namespace RogControl
         {
             SaveChoices();
             var s = _e.Settings;
-            if (s.CpuTuneLoad == "ycruncher" && !File.Exists(s.YCruncherExe)) { Show(_tuneStatus, "Choose the y-cruncher binary first, or use the built-in load."); return; }
+            if (s.CpuTuneLoad == "ycruncher" && !File.Exists(s.YCruncherExe)) { ShowTune("Choose the y-cruncher binary first, or use the built-in load."); return; }
             string block = CoreTuner.CannotTune(s);
-            if (block != null) { Show(_tuneStatus, block); return; }
+            if (block != null) { ShowTune(block); return; }
             var r = CoreTuner.Results.Tune;
             if (r != null && !r.Finished && MessageBox.Show("An unfinished test exists. Start a new one and drop its results? (Continue keeps it.)", "CPU", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             int n = CpuTopology.Cores.Count;
@@ -335,7 +345,7 @@ namespace RogControl
                 Margin = s.CpuTuneMargin,
                 Floor = s.CpuTuneFloor
             };
-            Show(_tuneStatus, CoreTuner.StartTune(setup, s.CpuTuneFromSettings));
+            ShowTune(CoreTuner.StartTune(setup, s.CpuTuneFromSettings));
             UpdateTune();
         }
 
@@ -344,7 +354,7 @@ namespace RogControl
             var cores = CpuStats.Cores;
             var topo = CpuTopology.Cores;
             int big = CpuTopology.BigCacheCcd;
-            int samples = cores.Count > 0 ? cores.Max(c => c.MhzSamples) : 0;
+            int samples = cores.Count > 0 ? cores.Max(c => Math.Max(c.MhzSamples, c.LoadSamples)) : 0;
             _statHead.Text = "Since " + CpuStats.Since.ToString("HH:mm") + " (" + samples + " readings). Highest package power " + W(CpuStats.MaxPackageW) + ", hottest sensor " + Deg(CpuStats.MaxCpuTemp) + ".";
             var rows = new List<string[]>();
             foreach (var c in cores)
@@ -411,21 +421,28 @@ namespace RogControl
             _use.IsEnabled = !CoreTuner.Active && t != null && t.Cores.Any(c => c.Final.HasValue);
             _clear.IsEnabled = !CoreTuner.Active && t != null;
 
+            // The test's history is written by the test thread under this lock; copy it before reading.
+            List<string> history = null;
+            if (t != null) lock (CoreTuner.Results) history = t.History.ToList();
+
             var s = _e.Settings;
             int n = CpuTopology.Cores.Count;
-            int steps = s.CpuTuneVerifyOnly ? 1 : Math.Max(1, (int)Math.Ceiling(-s.CpuTuneFloor / (double)Math.Max(1, s.CpuTuneStep)));
+            int floor = Math.Max(s.UvFloor, Math.Min(0, s.CpuTuneFloor)); // as the test will use it
+            int steps = s.CpuTuneVerifyOnly ? 1 : Math.Max(1, (int)Math.Ceiling(-floor / (double)Math.Max(1, s.CpuTuneStep)));
             double hours = n * s.CpuTuneMinutes / 60.0;
             _estimate.Text = "One round over " + n + " cores takes about " + hours.ToString("0.0", CultureInfo.InvariantCulture) + " h"
-                + (s.CpuTuneVerifyOnly ? "." : "; going from 0 to " + s.CpuTuneFloor + " in steps of " + s.CpuTuneStep + " needs up to " + steps + " rounds (about " + (hours * steps).ToString("0", CultureInfo.InvariantCulture) + " h), plus single steps after failures. Cores that fail early drop out, so it is usually much shorter.")
+                + (s.CpuTuneVerifyOnly ? "." : "; going from " + (s.CpuTuneFromSettings ? "your settings" : "0") + " down to " + floor + " in steps of " + s.CpuTuneStep + " needs up to " + steps + " rounds (about " + (hours * steps).ToString("0", CultureInfo.InvariantCulture) + " h), plus single steps after failures. Cores that fail early drop out, so it is usually much shorter.")
                 + " The lowest value is limited to " + s.UvFloor + " (Advanced tab).";
 
             string why = CoreTuner.CannotTune(s);
-            if (tuning) { _tuneStatus.Text = CoreTuner.Status; _tuneStatus.Foreground = Brushes.White; }
+            if (!tuning && (DateTime.Now - _tuneMsgAt).TotalSeconds < 20) { } // keep the message a button just showed
+            else if (tuning) { _tuneStatus.Text = CoreTuner.Status; _tuneStatus.Foreground = Brushes.White; }
             else if (CoreTuner.Active) { _tuneStatus.Text = "A core test is running (above); start the Curve Optimizer test when it is done."; _tuneStatus.Foreground = Grey; }
             else if (t != null && t.WaitingAfterCrash) { _tuneStatus.Text = CoreTuner.Status.Length > 0 ? CoreTuner.Status : "Waiting after a crash: press Continue."; _tuneStatus.Foreground = Red; }
             else if (why != null && (t == null || t.Finished)) { _tuneStatus.Text = why; _tuneStatus.Foreground = Amber; }
-            else if (t != null && t.Finished) { _tuneStatus.Text = "Finished " + t.History.LastOrDefault(); _tuneStatus.Foreground = Brushes.White; }
+            else if (t != null && t.Finished) { _tuneStatus.Text = "Finished " + history.LastOrDefault(); _tuneStatus.Foreground = Brushes.White; }
             else if (t != null) { _tuneStatus.Text = "Stopped. Press Continue to go on where it stopped."; _tuneStatus.Foreground = Amber; }
+            else _tuneStatus.Text = "";
 
             var rows = new List<string[]>();
             if (t != null)
@@ -445,14 +462,17 @@ namespace RogControl
                         c.Last ?? ""
                     });
                 }
-                if (t.History.Count != _logCount)
+                // The history keeps the last 400 lines, so its count stops changing: compare the last line too.
+                string last = history.LastOrDefault();
+                if (history.Count != _logCount || !ReferenceEquals(last, _logLast))
                 {
-                    _logCount = t.History.Count;
-                    _tuneLog.Text = string.Join(Environment.NewLine, t.History);
+                    _logCount = history.Count;
+                    _logLast = last;
+                    _tuneLog.Text = string.Join(Environment.NewLine, history);
                     _tuneLog.ScrollToEnd();
                 }
             }
-            else if (_logCount != 0) { _logCount = 0; _tuneLog.Text = ""; }
+            else if (_logCount != 0) { _logCount = 0; _logLast = null; _tuneLog.Text = ""; }
             _tuneTable.SetRows(rows);
         }
     }

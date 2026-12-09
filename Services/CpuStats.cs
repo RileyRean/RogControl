@@ -151,7 +151,7 @@ namespace RogControl.Services
                         // LastLevelCacheIndex @16, NumaNodeIndex @17, EfficiencyClass @18, flags @19, SchedulingClass @20.
                         if (type == 0)
                         {
-                            int group = Marshal.ReadInt16(buf, off + 12);
+                            int group = (ushort)Marshal.ReadInt16(buf, off + 12);
                             int lp = Marshal.ReadByte(buf, off + 14);
                             int sc = Marshal.ReadByte(buf, off + 20);
                             d[group * 64 + lp] = sc;
@@ -209,8 +209,10 @@ namespace RogControl.Services
             {
                 var map = pass == "sched" ? SchedulingClass() : CppcMaxPercent();
                 if (map.Count == 0) continue;
-                var vals = topo.Select(t => new Rank { Core = t.Index, Value = t.Threads.Select(cpu => map.ContainsKey(cpu) ? map[cpu] : -1).DefaultIfEmpty(-1).Max() }).ToList();
-                if (vals.All(v => v.Value < 0) || vals.Select(v => v.Value).Distinct().Count() < 2) continue;
+                // Cores without a value (-1) are left out, so they neither count as a difference nor get a rank.
+                var vals = topo.Select(t => new Rank { Core = t.Index, Value = t.Threads.Select(cpu => map.ContainsKey(cpu) ? map[cpu] : -1).DefaultIfEmpty(-1).Max() })
+                    .Where(v => v.Value >= 0).ToList();
+                if (vals.Select(v => v.Value).Distinct().Count() < 2) continue;
                 int pos = 0, last = int.MinValue, shown = 0;
                 foreach (var r in vals.OrderByDescending(v => v.Value).ThenBy(v => v.Core))
                 {
