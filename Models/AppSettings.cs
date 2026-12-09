@@ -83,7 +83,6 @@ namespace RogControl.Models
         public bool UvAck { get; set; } = false;
         public int UvOffset { get { return _uvOffset; } set { _uvOffset = Math.Max(UvHardFloor, Math.Min(0, value)); } }
         public int UvMin { get { return _uvMin; } set { _uvMin = Math.Max(UvHardFloor, Math.Min(0, value)); } }
-        public int UvMax { get { return 0; } set { } }
         // false: one offset for all cores (UvOffset). true: one offset per physical core (UvCoreOffsets, core 0 first).
         public bool UvPerCore { get; set; } = false;
         public List<int> UvCoreOffsets { get { return _uvCores; } set { _uvCores = value ?? new List<int>(); for (int i = 0; i < _uvCores.Count; i++) _uvCores[i] = Math.Max(UvHardFloor, Math.Min(0, _uvCores[i])); } }

@@ -13,7 +13,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Replaces the old Power tab and tidies the Advanced tab. Added at startup so MainWindow.xaml stays untouched.
+    // Fills the Power tab (an empty TabItem in MainWindow.xaml) with the PowerView.
     public static class UiPatches
     {
         public static void Install(MainWindow w)
@@ -27,7 +27,7 @@ namespace RogControl
                     var ti = o as TabItem;
                     if (ti == null) continue;
                     string h = ti.Header as string;
-                    if (h == "Power and games") { ti.Header = "Power"; ti.Content = new PowerView(w); }
+                    if (h == "Power") ti.Content = new PowerView(w);
                 }
             }
             catch (Exception ex) { Log.Error("Installing the power view failed: " + ex); }
@@ -230,7 +230,6 @@ namespace RogControl
         {
             _e.SettingsChanged();
             _e.ReapplyPower();
-            _w.SyncOldPowerControls();
             _status.Text = what + " settings applied " + DateTime.Now.ToString("HH:mm:ss");
             Log.Info("Power: " + what + " settings saved and applied");
         }

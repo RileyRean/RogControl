@@ -187,32 +187,7 @@ namespace RogControl
         void LoadToUi()
         {
             chkDry.IsChecked = Engine.Settings.DryRun;
-            LoadPower(); LoadDisplay(); LoadBattery(); LoadFans(); LoadKb(); LoadGeneral();
-        }
-
-        void LoadPower()
-        {
-            var s = Engine.Settings;
-            chkPower.IsChecked = s.PowerManagerEnabled; chkSaverBatt.IsChecked = s.SaverOnBattery;
-            chkLowCharger.IsChecked = s.SaverOnLowCharger; tbLowW.Text = s.LowChargerWatts.ToString();
-            chkUsbC.IsChecked = s.UsbCCountsAsLow;
-            chkFallback.IsChecked = s.LowChargerFallback; chkFallbackGame.IsChecked = s.FallbackNotInGame;
-            chkEco.IsChecked = s.EcoInSaver;
-            chkGpuThr.IsChecked = s.UseGpuThreshold; chkGameDet.IsChecked = s.GameDetectionEnabled;
-            tbThr.Text = s.GpuThresholdPercent.ToString();
-            tbSaverDelay.Text = s.EnterSaverAfterMinutes.ToString(CultureInfo.InvariantCulture);
-            tbPerfDelay.Text = s.EnterPerformanceAfterMinutes.ToString(CultureInfo.InvariantCulture);
-            tbBoostSaver.Text = s.SaverBoostMode.ToString(); tbBoostPerf.Text = s.PerformanceBoostMode.ToString();
-            chkCpuCap.IsChecked = s.SaverCpuCap;
-            tbCapSaver.Text = s.SaverMaxCpuPercent.ToString(); tbEppSaver.Text = s.SaverEpp.ToString();
-            tbCapPerf.Text = s.PerformanceMaxCpuPercent.ToString(); tbEppPerf.Text = s.PerformanceEpp.ToString();
-            chkOverlay.IsChecked = s.UseOverlay; chkEnergy.IsChecked = s.UseEnergySaver;
-            tbOvSaver.Text = s.SaverOverlay; tbOvPerf.Text = s.PerformanceOverlay;
-            tbSteam.Text = s.SteamPath;
-            tbFolders.Text = string.Join(Environment.NewLine, s.ExtraGameFolders);
-            tbManual.Text = string.Join(Environment.NewLine, s.ManualProcesses);
-            tbIgnore.Text = string.Join(Environment.NewLine, s.IgnoredProcesses);
-            ShowInstalled();
+            LoadDisplay(); LoadBattery(); LoadFans(); LoadKb(); LoadGeneral();
         }
 
         void LoadDisplay()
@@ -277,13 +252,6 @@ namespace RogControl
             return Math.Max(min, Math.Min(max, v));
         }
 
-        static double D(TextBox t, double def)
-        {
-            double v;
-            if (!double.TryParse(t.Text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v)) return def;
-            return Math.Max(0, v);
-        }
-
         static List<string> Lines(TextBox t)
         {
             return t.Text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
@@ -323,26 +291,6 @@ namespace RogControl
         void SlKbBright_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
             if (txKbBrightVal != null) txKbBrightVal.Text = ((int)slKbBright.Value).ToString();
-        }
-
-        void SavePower(AppSettings s)
-        {
-            s.PowerManagerEnabled = chkPower.IsChecked == true; s.SaverOnBattery = chkSaverBatt.IsChecked == true;
-            s.SaverOnLowCharger = chkLowCharger.IsChecked == true; s.LowChargerWatts = I(tbLowW, 120, 10, 400);
-            s.UsbCCountsAsLow = chkUsbC.IsChecked == true;
-            s.LowChargerFallback = chkFallback.IsChecked == true; s.FallbackNotInGame = chkFallbackGame.IsChecked == true;
-            s.EcoInSaver = chkEco.IsChecked == true;
-            s.UseGpuThreshold = chkGpuThr.IsChecked == true; s.GameDetectionEnabled = chkGameDet.IsChecked == true;
-            s.GpuThresholdPercent = I(tbThr, 38, 1, 100);
-            s.EnterSaverAfterMinutes = D(tbSaverDelay, 2); s.EnterPerformanceAfterMinutes = D(tbPerfDelay, 0.2);
-            s.SaverBoostMode = I(tbBoostSaver, 0, 0, 4); s.PerformanceBoostMode = I(tbBoostPerf, 2, 0, 4);
-            s.SaverCpuCap = chkCpuCap.IsChecked == true;
-            s.SaverMaxCpuPercent = I(tbCapSaver, 60, 5, 100); s.SaverEpp = I(tbEppSaver, 100, 0, 100);
-            s.PerformanceMaxCpuPercent = I(tbCapPerf, 100, 5, 100); s.PerformanceEpp = I(tbEppPerf, 33, 0, 100);
-            s.UseOverlay = chkOverlay.IsChecked == true; s.UseEnergySaver = chkEnergy.IsChecked == true;
-            s.SaverOverlay = tbOvSaver.Text.Trim(); s.PerformanceOverlay = tbOvPerf.Text.Trim();
-            s.SteamPath = tbSteam.Text.Trim();
-            s.ExtraGameFolders = Lines(tbFolders); s.ManualProcesses = Lines(tbManual); s.IgnoredProcesses = Lines(tbIgnore);
         }
 
         void SaveDisplay(AppSettings s)
@@ -404,16 +352,9 @@ namespace RogControl
         void BtnSave_Click(object sender, RoutedEventArgs ev)
         {
             var s = Engine.Settings;
-            SavePower(s); SaveDisplay(s); SaveBattery(s); SaveFans(s); SaveKb(s); SaveGeneral(s);
+            SaveDisplay(s); SaveBattery(s); SaveFans(s); SaveKb(s); SaveGeneral(s);
             Engine.ReapplyPower();
             FinishSave("All", null, LoadToUi);
-        }
-
-        void BtnApplyPower_Click(object sender, RoutedEventArgs e)
-        {
-            SavePower(Engine.Settings);
-            Engine.ReapplyPower();
-            FinishSave("Power and games", txPowerSaved, LoadPower);
         }
 
         void BtnApplyDisplay_Click(object sender, RoutedEventArgs e)
@@ -539,12 +480,17 @@ namespace RogControl
             System.Windows.MessageBox.Show("Limit lifted to 100%.\n\nOptional: run on battery to ~20% first, then plug in and let it reach 100% without unplugging. The date is saved automatically when 100% is reached.\n\nThis recalibrates the battery gauge; it does not restore lost capacity.", "Calibration");
             var _ = TickAsync();
         }
-        void BtnRescan_Click(object sender, RoutedEventArgs e) { Engine.Games.Configure(Engine.Settings); ShowInstalled(); }
+        // The list of games found is shown on the Power tab (Games and heavy work).
+        void BtnRescan_Click(object sender, RoutedEventArgs e)
+        {
+            Engine.Games.Configure(Engine.Settings);
+            Log.Info("Game folders rescanned: " + Engine.Games.Installed.Count + " Steam games found");
+        }
 
         void BtnKbTest_Click(object sender, RoutedEventArgs e)
         {
             SaveKb(Engine.Settings);
-            txKbStatus.Text = _kb.Test(Engine.Settings);
+            txKbStatus.Text = _kb.Test();
             Log.Info("Keyboard lighting test: " + txKbStatus.Text);
         }
 
@@ -562,13 +508,6 @@ namespace RogControl
             }
             txKbStatus.Text = _kb.Apply(Engine.Settings);
             Log.Info("Keyboard lighting apply: " + txKbStatus.Text);
-        }
-
-        void ShowInstalled()
-        {
-            tbInstalled.Text = Engine.Games.Installed.Count == 0
-                ? "None found - check the Steam folder path"
-                : string.Join(Environment.NewLine, Engine.Games.Installed);
         }
     }
 }

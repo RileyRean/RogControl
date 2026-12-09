@@ -7,9 +7,9 @@ namespace RogControl
     {
         public KeyboardLightingService Kb { get { return _kb; } }
 
-        // The old Power tab controls are no longer shown, but "Save all" still reads them.
-        // Copying the current settings into them keeps Save all from restoring stale values.
-        public void SyncOldPowerControls() { LoadPower(); }
+        // Copies the current settings into the controls of the XAML tabs, so "Save all" never writes stale values back
+        // after code changed the settings (for example 'Hand control back to Windows').
+        public void ReloadXamlControls() { LoadToUi(); }
 
         // After all settings were replaced (profile loaded, reset): reload every control, the poll interval and the keyboard.
         public void ReloadAllSettings(string why)

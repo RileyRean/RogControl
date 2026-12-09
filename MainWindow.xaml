@@ -119,65 +119,8 @@
                     <TextBlock x:Name='txFan' Foreground='#A8A8A8' TextWrapping='Wrap'/>
                 </StackPanel></ScrollViewer>
             </TabItem>
-            <TabItem Header='Power and games'>
-                <DockPanel>
-                    <Border DockPanel.Dock='Bottom' Style='{StaticResource Bar}'>
-                        <StackPanel Orientation='Horizontal'>
-                            <Button Content='Apply power and games settings' Click='BtnApplyPower_Click'/>
-                            <TextBlock x:Name='txPowerSaved' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0'/>
-                        </StackPanel>
-                    </Border>
-                    <ScrollViewer VerticalScrollBarVisibility='Auto'><StackPanel Margin='18'>
-                        <CheckBox x:Name='chkPower' Content='Enable automatic power manager'/>
-                        <CheckBox x:Name='chkSaverBatt' Content='Always use saver while on battery'/>
-                        <CheckBox x:Name='chkLowCharger' Content='Also use saver when a low-wattage charger is connected'/>
-                        <StackPanel Orientation='Horizontal' Margin='24,2,0,4'>
-                            <TextBlock Text='A charger counts as low-wattage below (W)' Margin='0,5,10,0'/><TextBox x:Name='tbLowW' Width='70'/>
-                        </StackPanel>
-                        <CheckBox x:Name='chkUsbC' Content='A USB-C charger always counts as low-wattage (read from the ASUS firmware)' Margin='24,4,0,4'/>
-                        <CheckBox x:Name='chkFallback' Content='If Windows does not report the wattage, also detect a weak charger when the battery drains while plugged in' Margin='24,4,0,4'/>
-                        <CheckBox x:Name='chkFallbackGame' Content='...but never use that detection while a game is running' Margin='48,0,0,4'/>
-                        <CheckBox x:Name='chkGpuThr' Content='Treat GPU load above threshold as performance needed'/>
-                        <CheckBox x:Name='chkGameDet' Content='Detect games (Steam libraries, extra folders, manual list)'/>
-                        <Grid Margin='0,10,0,0'>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width='300'/><ColumnDefinition Width='90'/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-                            <TextBlock Text='GPU threshold (%)' Margin='0,5'/><TextBox x:Name='tbThr' Grid.Column='1' Margin='0,3'/>
-                            <TextBlock Grid.Row='1' Text='Go to saver after GPU idle (minutes)' Margin='0,5'/><TextBox x:Name='tbSaverDelay' Grid.Row='1' Grid.Column='1' Margin='0,3'/>
-                            <TextBlock Grid.Row='2' Text='Go to performance after load (minutes)' Margin='0,5'/><TextBox x:Name='tbPerfDelay' Grid.Row='2' Grid.Column='1' Margin='0,3'/>
-                            <TextBlock Grid.Row='3' Text='Saver CPU boost mode (0-4)' Margin='0,5'/><TextBox x:Name='tbBoostSaver' Grid.Row='3' Grid.Column='1' Margin='0,3'/>
-                            <TextBlock Grid.Row='4' Text='Performance CPU boost mode (0-4)' Margin='0,5'/><TextBox x:Name='tbBoostPerf' Grid.Row='4' Grid.Column='1' Margin='0,3'/>
-                        </Grid>
-                        <TextBlock Text='0 disabled, 1 enabled, 2 aggressive, 3 efficient enabled, 4 efficient aggressive' Foreground='#A8A8A8' Margin='0,2,0,8'/>
-                        <CheckBox x:Name='chkCpuCap' Content='Windows CPU limits: cap the maximum processor state and set the energy preference (does not touch CPU power limits)' Margin='0,8,0,4'/>
-                        <Grid Margin='24,0,0,0'>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width='300'/><ColumnDefinition Width='90'/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-                            <TextBlock Text='Saver: maximum processor state (%)' Margin='0,5'/><TextBox x:Name='tbCapSaver' Grid.Column='1' Margin='0,3'/>
-                            <TextBlock Grid.Row='1' Text='Saver: energy preference (100 = efficiency)' Margin='0,5'/><TextBox x:Name='tbEppSaver' Grid.Row='1' Grid.Column='1' Margin='0,3'/>
-                            <TextBlock Grid.Row='2' Text='Performance: maximum processor state (%)' Margin='0,5'/><TextBox x:Name='tbCapPerf' Grid.Row='2' Grid.Column='1' Margin='0,3'/>
-                            <TextBlock Grid.Row='3' Text='Performance: energy preference (0 = performance)' Margin='0,5'/><TextBox x:Name='tbEppPerf' Grid.Row='3' Grid.Column='1' Margin='0,3'/>
-                        </Grid>
-                        <CheckBox x:Name='chkOverlay' Content='Also switch Windows power mode overlay (powercfg /overlaysetactive)' Margin='0,10,0,0'/>
-                        <CheckBox x:Name='chkEnergy' Content='Windows Energy saver: on in saver mode, off while gaming'/>
-                        <CheckBox x:Name='chkEco' Content='In saver mode switch off the NVIDIA GPU (ASUS Eco mode: AMD graphics only)'/>
-                        <TextBlock Text='Eco turns the NVIDIA GPU back on when a game starts. A game that is already running keeps using AMD graphics until you restart it.' Foreground='#A8A8A8' Margin='0,2,0,6' TextWrapping='Wrap'/>
-                        <StackPanel Orientation='Horizontal' Margin='0,4'>
-                            <TextBlock Text='Saver overlay' Margin='0,5,8,0'/><TextBox x:Name='tbOvSaver' Width='200'/>
-                            <TextBlock Text='Performance overlay' Margin='16,5,8,0'/><TextBox x:Name='tbOvPerf' Width='200'/>
-                        </StackPanel>
-                        <TextBlock Text='Steam folder' Margin='0,14,0,3'/><TextBox x:Name='tbSteam'/>
-                        <TextBlock Text='Extra game folders (one per line - Epic, GOG, etc.)' Margin='0,10,0,3'/>
-                        <TextBox x:Name='tbFolders' Height='70' AcceptsReturn='True' VerticalScrollBarVisibility='Auto'/>
-                        <TextBlock Text='Manual game processes (one per line, without .exe)' Margin='0,10,0,3'/>
-                        <TextBox x:Name='tbManual' Height='60' AcceptsReturn='True' VerticalScrollBarVisibility='Auto'/>
-                        <TextBlock Text='Ignored processes (never count as a game, e.g. Wallpaper Engine)' Margin='0,10,0,3'/>
-                        <TextBox x:Name='tbIgnore' Height='70' AcceptsReturn='True' VerticalScrollBarVisibility='Auto'/>
-                        <TextBlock Text='Installed Steam games found (read-only)' Margin='0,14,0,3'/>
-                        <TextBox x:Name='tbInstalled' Height='160' IsReadOnly='True' TextWrapping='NoWrap' VerticalScrollBarVisibility='Auto'/>
-                    </StackPanel></ScrollViewer>
-                </DockPanel>
-            </TabItem>
+            <!-- Filled at startup with Views/PowerView.cs (UiPatches). -->
+            <TabItem Header='Power'/>
             <TabItem Header='Display'>
                 <DockPanel>
                     <Border DockPanel.Dock='Bottom' Style='{StaticResource Bar}'>

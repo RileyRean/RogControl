@@ -128,7 +128,7 @@ namespace RogControl.Services
             try
             {
                 if (_busy || !Due()) return;
-                var info = await CheckAsync(true);
+                var info = await CheckAsync();
                 if (info.Newer)
                 {
                     Log.Info("Update available: " + info.Tag);
@@ -144,7 +144,7 @@ namespace RogControl.Services
             return e.TryGetProperty(name, out v) && v.ValueKind == JsonValueKind.String ? v.GetString() : "";
         }
 
-        public async Task<UpdateInfo> CheckAsync(bool auto)
+        public async Task<UpdateInfo> CheckAsync()
         {
             var info = new UpdateInfo();
             if (!TryBusy()) { Set("Another update step is running."); return Latest ?? info; }

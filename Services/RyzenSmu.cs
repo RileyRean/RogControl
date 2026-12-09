@@ -6,6 +6,7 @@ using System.Text;
 using System.Threading;
 using Microsoft.Win32;
 using Microsoft.Win32.SafeHandles;
+using RogControl.Models;
 
 namespace RogControl.Services
 {
@@ -19,7 +20,8 @@ namespace RogControl.Services
         Busy = 0xFC,
         NotReady = 0x1000,
         NotSupported = 0x1001,
-        Timeout = 0x1002
+        Timeout = 0x1002,
+        Refused = 0x1003
     }
 
     // Groups of AMD processors that share SMU mailbox addresses and command numbers.
@@ -343,9 +345,23 @@ namespace RogControl.Services
             return (uint)(ccd * 8 + core) << 20;
         }
 
+        // Last line of defence before the hardware: a Curve Optimizer value above 0 means more voltage than stock, and is never
+        // sent, whatever the settings, profiles, tester or a damaged settings file ask for. Values below the hard floor are
+        // refused too, so the 20-bit form can never wrap round into a positive number.
+        public const int CurveMax = 0;
+        public static bool CurveAllowed(int counts) { return counts <= CurveMax && counts >= AppSettings.UvHardFloor; }
+
+        SmuResult RefuseCurve(string what, int counts)
+        {
+            Log.Warn("Refused to send Curve Optimizer " + what + " " + counts + ": only values from " + AppSettings.UvHardFloor + " to 0 are ever sent (never a positive value).");
+            return SmuResult.Refused;
+        }
+
         public SmuResult SetCurveAll(int counts)
         {
+            if (!CurveAllowed(counts)) return RefuseCurve("all cores", counts);
             uint v = EncodeAll(counts);
+            if (v != 0 && v < 0x80000) return RefuseCurve("all cores", counts);
             uint r;
             switch (Family)
             {
@@ -364,7 +380,11 @@ namespace RogControl.Services
         {
             // 20-bit two's complement, as UXTU (BuildCoperArg) and RyzenAdj encode it. The low 16 bits are the same as G-Helper's
             // 16-bit form, so the value is right whether the SMU reads 16 or 20 bits; the core mask starts at bit 20.
-            uint v = CoreMask(ccd, core) | ((uint)counts & 0xFFFFF);
+            if (!CurveAllowed(counts)) return RefuseCurve("core", counts);
+            uint field = (uint)counts & 0xFFFFF;
+            // Check the encoded field once more: 0, or a 20-bit negative number (bit 19 set). Anything else is never sent.
+            if (field != 0 && (field & 0x80000) == 0) return RefuseCurve("core", counts);
+            uint v = CoreMask(ccd, core) | field;
             uint r;
             switch (Family)
             {
@@ -496,6 +516,7 @@ namespace RogControl.Services
                 case SmuResult.NotReady: return "SMU not available";
                 case SmuResult.NotSupported: return "not supported on this CPU";
                 case SmuResult.Timeout: return "no answer (timeout)";
+                case SmuResult.Refused: return "refused by RogControl (only 0 or negative values are sent)";
                 default: return "answer 0x" + ((uint)r).ToString("X");
             }
         }

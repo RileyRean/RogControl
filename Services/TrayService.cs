@@ -51,10 +51,13 @@ namespace RogControl.Services
             var names = RogControl.ProfileStore.Names();
             if (names.Count == 0) { parent.DropDownItems.Add(new WinForms.ToolStripMenuItem("No profiles saved (General tab)") { Enabled = false }); return; }
             string active = _win.Engine.Settings.ActiveProfile ?? "";
+            var areas = RogControl.ProfileStore.ChangedAreas(_win.Engine.Settings);
+            bool changed = areas != null && areas.Count > 0;
             foreach (var n in names)
             {
                 string name = n;
-                var item = new WinForms.ToolStripMenuItem(name) { Checked = string.Equals(name, active, StringComparison.CurrentCultureIgnoreCase) };
+                bool isActive = string.Equals(name, active, StringComparison.CurrentCultureIgnoreCase);
+                var item = new WinForms.ToolStripMenuItem(name + (isActive && changed ? " (changed, not saved)" : "")) { Checked = isActive };
                 item.Click += (s, e) => UI(() => Log.Info(RogControl.ProfileStore.Load(name, _win)));
                 parent.DropDownItems.Add(item);
             }

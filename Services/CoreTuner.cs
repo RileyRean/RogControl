@@ -227,19 +227,6 @@ namespace RogControl.Services
             }
         }
 
-        // Waits for the next sensor reading of the Engine (one per poll) and returns it.
-        static CpuReading NextReading(CpuReading last, CancellationToken token)
-        {
-            for (int i = 0; i < 100; i++)
-            {
-                token.ThrowIfCancellationRequested();
-                var r = _e.Cpu;
-                if (r != null && !ReferenceEquals(r, last)) return r;
-                Thread.Sleep(100);
-            }
-            return _e.Cpu;
-        }
-
         static void Wait(double seconds, CancellationToken token, Func<string> check = null, Action<CpuReading> sample = null)
         {
             var end = DateTime.UtcNow.AddSeconds(seconds);

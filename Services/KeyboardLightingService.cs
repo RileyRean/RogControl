@@ -89,7 +89,7 @@ namespace RogControl.Services
             catch (Exception ex) { return "FAIL: " + ex.Message; }
         }
 
-        public string Test(AppSettings s)
+        public string Test()
         {
             try
             {

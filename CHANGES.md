@@ -41,6 +41,18 @@ None of the changes below has been run on a real laptop yet. The code has not be
 - Only processor hardware errors count (WHEA events 18 and 19). PCI Express errors from the GPU or SSD do not fail a core.
 - A core the test did not finish gets its last passed value plus the safety margin, like a finished core.
 
+### Never a positive Curve Optimizer value
+- Besides the limits in the settings, the tester and the Curve Optimizer card, the last step before the CPU now refuses any value above 0 (or below -100) and logs it. A positive value, which would raise the voltage, can never be sent, even from a damaged settings file.
+
+### Profiles show unsaved changes
+- When the settings differ from the active profile as saved, the Dashboard's profile bar and the Profiles card say "changed since saved" and name the areas (for example fans, power limits, undervolt). **Save changes** writes the current settings into that profile after a confirmation. In the tray menu the active profile shows "(changed, not saved)".
+- The CPU tab's test choices and view options do not count as changes.
+
+### Clean-up
+- The old hidden Power tab and the code that kept it in sync are gone. **Save all** no longer reads hidden power controls, so it cannot write stale power values back.
+- After **Hand control back to Windows**, the Display, Battery, Fans and General tabs show the new values at once, so **Save all** does not undo the hand-back.
+- Unused code removed (an unused settings value, helper methods and parameters). "Rescan game folders" on the General tab writes the number of games found to the log; the list itself is on the Power tab.
+
 ### Smaller fixes
 - The CPU tab's tables no longer risk a crash from the table font.
 - Typing 30 or -30 as the lowest value to try both mean -30.

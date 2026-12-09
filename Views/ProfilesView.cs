@@ -187,11 +187,138 @@ namespace RogControl
             catch (Exception ex) { return "Could not delete: " + ex.Message; }
         }
 
+        // ---------- changed since saved ----------
+        // Not compared: the values a profile never sets, plus the CPU tab's test choices and view options, which change
+        // while you use the app and would mark every profile as changed.
+        static bool NotCompared(string n)
+        {
+            return Kept.Contains(n) || n == "UpdateToken" || n == "DashThreadsByCore" || n == "YCruncherExe" || n.StartsWith("CpuScan", StringComparison.Ordinal)
+                || n.StartsWith("CpuAllCore", StringComparison.Ordinal) || n.StartsWith("CpuTune", StringComparison.Ordinal);
+        }
+
+        // The area a setting belongs to, as the user sees it in the tabs.
+        static string Area(string n)
+        {
+            if (n.StartsWith("Uv", StringComparison.Ordinal)) return "undervolt";
+            if (n.StartsWith("Fan", StringComparison.Ordinal) || n.StartsWith("MidFan", StringComparison.Ordinal) || n.EndsWith("FanCurve", StringComparison.Ordinal)) return "fans";
+            if (n.StartsWith("Keyboard", StringComparison.Ordinal) || n == "SavedColors") return "keyboard";
+            if (n.StartsWith("Charge", StringComparison.Ordinal) || n.StartsWith("Calibration", StringComparison.Ordinal) || n.StartsWith("PluggedMinutes", StringComparison.Ordinal) || n.StartsWith("AsusBattery", StringComparison.Ordinal)) return "battery";
+            if (n.StartsWith("Hz", StringComparison.Ordinal) || n.StartsWith("Display", StringComparison.Ordinal) || n.StartsWith("Vrr", StringComparison.Ordinal)) return "display";
+            if (n.StartsWith("EnergySaver", StringComparison.Ordinal) || n.StartsWith("UseEnergySaver", StringComparison.Ordinal) || n == "SaverVisualEffects") return "energy saver";
+            if (n == "SteamPath" || n == "ExtraGameFolders" || n == "ManualProcesses" || n == "IgnoredProcesses" || n.StartsWith("Heavy", StringComparison.Ordinal) || n == "GameDetectionEnabled") return "games and heavy work";
+            if (n == "PollSeconds" || n == "GpuPollSeconds" || n == "VerboseLog" || n == "CloseToTray" || n == "StartMinimized") return "general";
+            return "power";
+        }
+
+        static readonly object CacheLock = new object();
+        static string _cacheFile;
+        static DateTime _cacheTime;
+        static ProfileData _cache;
+
+        // The saved profile, read again only when its file changed.
+        static ProfileData ReadCached(string name)
+        {
+            string f = FileName(name);
+            lock (CacheLock)
+            {
+                try
+                {
+                    if (!File.Exists(f)) return null;
+                    var t = File.GetLastWriteTimeUtc(f);
+                    if (f == _cacheFile && t == _cacheTime) return _cache;
+                    var d = JsonSerializer.Deserialize<ProfileData>(File.ReadAllText(f));
+                    // As Load leaves them, so a profile is not "changed" right after loading it.
+                    if (d != null && d.Settings != null) d.Settings.Normalize();
+                    _cacheFile = f; _cacheTime = t; _cache = d;
+                    return d;
+                }
+                catch { return null; }
+            }
+        }
+
+        static bool Same(object a, object b) { return JsonSerializer.Serialize(a) == JsonSerializer.Serialize(b); }
+
+        // What differs between the current settings and the active profile as saved, as areas ("fans", "power limits").
+        // Null when no profile is active or its file cannot be read; empty when nothing changed.
+        public static List<string> ChangedAreas(AppSettings s)
+        {
+            string name = s == null ? "" : s.ActiveProfile ?? "";
+            if (name.Length == 0) return null;
+            var d = ReadCached(name);
+            if (d == null || d.Settings == null) return null;
+            var areas = new List<string>();
+            Action<string> add = a => { if (!areas.Contains(a)) areas.Add(a); };
+            foreach (var p in typeof(AppSettings).GetProperties())
+            {
+                if (!p.CanWrite || !p.CanRead || NotCompared(p.Name)) continue;
+                try { if (!Same(p.GetValue(s), p.GetValue(d.Settings))) add(Area(p.Name)); }
+                catch { }
+            }
+            if (d.PowerLimits != null && !SameLimits(PowerLimitStore.Data, d.PowerLimits)) add("power limits");
+            if (d.DisplayColor != null && !SameColour(DisplayColorService.Values, d.DisplayColor)) add("display colour");
+            return areas;
+        }
+
+        // Compared the way Load applies them: an entry the profile does not list counts as not used.
+        static bool SameLimits(PlFile cur, PlFile saved)
+        {
+            if (cur == null) return true;
+            if (cur.Enabled != saved.Enabled || cur.ShowSmu != saved.ShowSmu) return false;
+            var src = saved.Entries ?? new Dictionary<string, PlEntry>();
+            foreach (var kv in cur.Entries)
+            {
+                PlEntry pe;
+                if (!src.TryGetValue(kv.Key, out pe) || pe == null) { if (kv.Value.Use) return false; continue; }
+                if (pe.Use != kv.Value.Use || pe.Value != kv.Value.Value) return false;
+            }
+            foreach (var kv in src)
+                if (kv.Value != null && kv.Value.Use && !cur.Entries.ContainsKey(kv.Key)) return false;
+            return true;
+        }
+
+        static bool SameColour(ColorValues cur, ColorValues saved)
+        {
+            if (cur == null) return true;
+            var copy = JsonSerializer.Deserialize<ColorValues>(JsonSerializer.Serialize(saved));
+            copy.Fix();
+            return cur.Enabled == copy.Enabled && Same(cur.Brightness, copy.Brightness) && Same(cur.Contrast, copy.Contrast) && Same(cur.Gamma, copy.Gamma);
+        }
+
+        // One line for the UI, or "" when there is nothing to say.
+        public static string ChangedText(AppSettings s, List<string> areas)
+        {
+            if (areas == null || areas.Count == 0) return "";
+            return "Changed since '" + s.ActiveProfile + "' was saved: " + string.Join(", ", areas) + ".";
+        }
+
+        // Saves the current settings over the active profile after a confirmation. Returns null when cancelled.
+        public static string SaveActive(Engine e, List<string> areas)
+        {
+            string name = e.Settings.ActiveProfile ?? "";
+            if (name.Length == 0) return null;
+            string what = areas != null && areas.Count > 0 ? " (changed: " + string.Join(", ", areas) + ")" : "";
+            if (MessageBox.Show("Save the current settings" + what + " into the profile '" + name + "'? The profile's old values are replaced.",
+                "Save profile", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return null;
+            return Save(name, e);
+        }
+
         public static bool AskLoad(string name)
         {
             return MessageBox.Show("Load the profile '" + name + "'?" + Environment.NewLine + Environment.NewLine
                 + "All current settings are replaced by the profile (dry run, the undervolt risk box, start with Windows and the update settings stay as they are). Save the current settings as a profile first if you want to keep them.",
                 "Load profile", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes;
+        }
+    }
+
+    // Checks every 2 s, while the control is visible, whether the settings differ from the active profile as saved.
+    static class ProfileWatch
+    {
+        public static void Start(FrameworkElement owner, Action check)
+        {
+            var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            timer.Tick += (s, a) => { if (owner.IsVisible) check(); };
+            owner.IsVisibleChanged += (s, a) => { if (owner.IsVisible) { check(); timer.Start(); } else timer.Stop(); };
+            if (owner.IsVisible) timer.Start();
         }
     }
 
@@ -202,6 +329,10 @@ namespace RogControl
         readonly ComboBox _list = new ComboBox { MinWidth = 220, Margin = new Thickness(0, 2, 8, 2), VerticalAlignment = VerticalAlignment.Center };
         readonly TextBox _name = new TextBox { Width = 220, Margin = new Thickness(0, 2, 8, 2), VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         readonly TextBlock _status = Ui.Status();
+        readonly TextBlock _changed = new TextBlock { Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        readonly Button _saveChanges = new Button { Content = "Save changes into the profile" };
+        readonly FrameworkElement _changedRow;
+        List<string> _areas;
 
         public ProfileCard(MainWindow w)
         {
@@ -215,6 +346,7 @@ namespace RogControl
                 Ui.Note("Loading a profile replaces the current settings and applies them. Profiles can also be switched on the Dashboard and in the tray menu."),
                 Ui.Row(null, _list, load, del),
                 Ui.Row(null, _name, save),
+                _changedRow = Ui.Row(null, _changed, _saveChanges),
                 Ui.Advanced(Ui.Note("A profile stores all RogControl settings: power and games, fans, battery, display, keyboard, undervolt, power limits and display colour. Dry run, the undervolt risk box, start with Windows and the update settings are never changed by a profile."), "What a profile includes"),
                 _status);
 
@@ -239,9 +371,20 @@ namespace RogControl
                     && MessageBox.Show("A profile named '" + n + "' exists. Replace it with the current settings?", "Save profile", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
                 _status.Text = ProfileStore.Save(n, _w.Engine);
             };
+            _saveChanges.Click += (s, a) => { var r = ProfileStore.SaveActive(_w.Engine, _areas); if (r != null) { _status.Text = r; Check(); } };
             _list.SelectionChanged += (s, a) => { var n = _list.SelectedItem as string; if (n != null) _name.Text = n; };
-            ProfileStore.Changed += () => Dispatcher.BeginInvoke(new Action(Fill));
+            ProfileStore.Changed += () => Dispatcher.BeginInvoke(new Action(() => { Fill(); Check(); }));
             Fill();
+            Check();
+            ProfileWatch.Start(this, Check);
+        }
+
+        void Check()
+        {
+            var s = _w.Engine.Settings;
+            _areas = ProfileStore.ChangedAreas(s);
+            _changed.Text = ProfileStore.ChangedText(s, _areas) + (_areas != null && _areas.Count > 0 ? " Save to keep them in the profile." : "");
+            _changedRow.Visibility = _changed.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         void Fill()
@@ -262,6 +405,9 @@ namespace RogControl
         readonly MainWindow _w;
         readonly ComboBox _list = new ComboBox { MinWidth = 200, Margin = new Thickness(8, 0, 8, 0) };
         readonly TextBlock _status = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        readonly Button _saveChanges = new Button { Content = "Save changes", Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
+        string _note = "";
+        List<string> _areas;
         bool _filling;
 
         public ProfileBar(MainWindow w)
@@ -273,8 +419,10 @@ namespace RogControl
             var label = new TextBlock { Text = "Profile", FontWeight = FontWeights.SemiBold, Foreground = Ui.Text, VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(label, Dock.Left);
             DockPanel.SetDock(_list, Dock.Left);
+            DockPanel.SetDock(_saveChanges, Dock.Right);
             row.Children.Add(label);
             row.Children.Add(_list);
+            row.Children.Add(_saveChanges);
             row.Children.Add(_status);
             Child = row;
 
@@ -286,8 +434,32 @@ namespace RogControl
                 if (!ProfileStore.AskLoad(n)) { Fill(); return; }
                 _status.Text = ProfileStore.Load(n, _w);
             };
-            ProfileStore.Changed += () => Dispatcher.BeginInvoke(new Action(Fill));
+            _saveChanges.Click += (s, a) => { var r = ProfileStore.SaveActive(_w.Engine, _areas); if (r != null) { _status.Text = r; Check(); } };
+            ProfileStore.Changed += () => Dispatcher.BeginInvoke(new Action(() => { Fill(); Check(); }));
             Fill();
+            Check();
+            ProfileWatch.Start(this, Check);
+        }
+
+        // Shows "changed since saved" (and the Save changes button) while the settings differ from the active profile.
+        void Check()
+        {
+            var s = _w.Engine.Settings;
+            _areas = ProfileStore.ChangedAreas(s);
+            bool changed = _areas != null && _areas.Count > 0;
+            _saveChanges.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
+            if (changed)
+            {
+                _status.Text = "Changed since saved: " + string.Join(", ", _areas);
+                _status.Foreground = Ui.Warn;
+                _status.ToolTip = ProfileStore.ChangedText(s, _areas);
+            }
+            else if (_status.Foreground == Ui.Warn)
+            {
+                _status.Text = _note;
+                _status.Foreground = Ui.Muted;
+                _status.ToolTip = null;
+            }
         }
 
         void Fill()
@@ -301,7 +473,10 @@ namespace RogControl
                 var hit = _list.Items.Cast<string>().FirstOrDefault(n => string.Equals(n, active, StringComparison.CurrentCultureIgnoreCase));
                 _list.SelectedItem = hit;
                 _list.IsEnabled = _list.Items.Count > 0;
-                _status.Text = _list.Items.Count == 0 ? "No profiles saved yet (General tab)." : hit == null ? "Current settings are not a saved profile." : "";
+                _note = _list.Items.Count == 0 ? "No profiles saved yet (General tab)." : hit == null ? "Current settings are not a saved profile." : "";
+                _status.Text = _note;
+                _status.Foreground = Ui.Muted;
+                _status.ToolTip = null;
             }
             finally { _filling = false; }
         }
