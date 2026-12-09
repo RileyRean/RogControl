@@ -13,6 +13,9 @@ namespace RogControl.Services
         public const int MaxOffset = 0;
         // -50, or -100 with the extended range (AppSettings.UvFloor). Values below it are sent as the floor.
         public string Status = "not applied";
+        // The values the user's own settings last put on the CPU in this session (null = none). The Curve Optimizer tester
+        // puts these back when it ends, so a reset to 0 before the test stays 0 afterwards.
+        public static List<int> UserVector;
         public DateTime AppliedAt = DateTime.MinValue;
 
         string Set(string m) { Status = m; return m; }
@@ -75,6 +78,7 @@ namespace RogControl.Services
                 sb.Append("Per core " + string.Join(" ", plan) + ": " + (bad.Count == 0 ? "all accepted." : string.Join("; ", bad) + "."));
             }
             AppliedAt = DateTime.Now;
+            if (ok) UserVector = perCore || zero ? plan.ToList() : cores.Select(c => plan.FirstOrDefault()).ToList();
             if (ok && !zero && plan.Any(v => v != 0)) TuningGuard.Arm();
             string msg = sb + " " + DateTime.Now.ToString("HH:mm:ss") + ". The SMU forgets the values at a restart.";
             if (ok) Log.Info("Curve Optimizer set: " + sb);

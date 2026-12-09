@@ -31,6 +31,8 @@ namespace RogControl.Services
         public int Tests { get; set; }
         public string Last { get; set; } = "";
         public int? FailedAt { get; set; }
+        // Reached the lowest value to try without any error: this core may go lower (see ExtendBelow).
+        public bool ReachedFloor { get; set; }
     }
 
     public class TuneSession
@@ -200,6 +202,15 @@ namespace RogControl.Services
         public static void Stop()
         {
             if (_cts != null) _cts.Cancel();
+        }
+
+        // Windows is shutting down: stop, and clear the step record at once (Windows may end the app before the job does),
+        // so a normal shut down during a step is not taken for a crash at the next start.
+        public static void SessionEnding()
+        {
+            Stop();
+            var t = Results.Tune;
+            if (t != null && t.RunningCore.HasValue) { t.RunningCore = null; Save(); }
         }
 
         // Called at exit: stops a running job and waits a little for it to put the values back.
@@ -423,7 +434,8 @@ namespace RogControl.Services
         static void RestoreUserValues()
         {
             var s = _e.Settings;
-            var vals = _e.Undervolt.AppliedAt != DateTime.MinValue && s.UvAck ? UndervoltService.Planned(s) : CpuTopology.Cores.Select(c => 0).ToList();
+            var user = UndervoltService.UserVector;
+            var vals = user != null && user.Count == CpuTopology.Cores.Count && s.UvAck ? user.ToList() : CpuTopology.Cores.Select(c => 0).ToList();
             // A sensor tool holding the PCI bus makes a write fail as busy; the values under test must not stay active.
             string r = null;
             for (int i = 0; i < 4; i++)
@@ -468,7 +480,7 @@ namespace RogControl.Services
                             if (t.Mode == "verify") value = c.Stable;
                             else
                             {
-                                if (c.Stable <= t.Floor) { c.Done = true; c.Final = c.Stable; c.Last = "reached the lowest value to try (" + t.Floor + ") without an error"; Save(); continue; }
+                                if (c.Stable <= t.Floor) { c.Done = true; c.Final = c.Stable; c.ReachedFloor = true; c.Last = "reached the lowest value to try (" + t.Floor + ") without an error - can be tested lower"; Save(); continue; }
                                 value = Math.Max(t.Floor, c.Stable - Math.Max(1, c.Step));
                             }
                             string err = TestOne(t, c, value, cpuOf[c.Core], token);
@@ -540,12 +552,14 @@ namespace RogControl.Services
             finally { load.Dispose(); }
         }
 
-        // WHEA hardware errors (corrected ones too, like CoreCycler) logged since the step started.
+        // WHEA processor errors logged since the step started: 18 (fatal machine check) and 19 (corrected machine check, which
+        // CoreCycler also counts). Other WHEA events, such as 17 for corrected PCI Express errors of the GPU or SSD, say
+        // nothing about the core under test.
         static string WheaSince(DateTime sinceUtc)
         {
             long ms = (long)Math.Max(1000, (DateTime.UtcNow - sinceUtc).TotalMilliseconds + 2000);
             string o;
-            int c = Proc.Run("wevtutil", "qe System /q:\"*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger'] and TimeCreated[timediff(@SystemTime) <= " + ms + "]]]\" /c:5 /rd:true /f:xml", out o, 15000);
+            int c = Proc.Run("wevtutil", "qe System /q:\"*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger'] and (EventID=18 or EventID=19) and TimeCreated[timediff(@SystemTime) <= " + ms + "]]]\" /c:5 /rd:true /f:xml", out o, 15000);
             if (c != 0 || string.IsNullOrWhiteSpace(o) || o.IndexOf("<Event", StringComparison.Ordinal) < 0) return null;
             var m = System.Text.RegularExpressions.Regex.Match(o, @"<EventID[^>]*>(\d+)</EventID>");
             return "Windows logged a WHEA hardware error" + (m.Success ? " (event " + m.Groups[1].Value + ")" : "");
@@ -561,7 +575,8 @@ namespace RogControl.Services
             int used = 0;
             foreach (var c in t.Cores)
             {
-                int? v = c.Final ?? (c.Done ? (int?)null : c.Stable);
+                // A core the test did not finish gets its last passed value plus the safety margin, like a finished one.
+                int? v = c.Final ?? (c.Done ? (int?)null : Math.Min(0, c.Stable + t.Margin));
                 if (!v.HasValue || c.Core >= vals.Count) continue;
                 vals[c.Core] = v.Value;
                 used++;
@@ -572,6 +587,42 @@ namespace RogControl.Services
             _e.SettingsChanged();
             Log.Info("CPU test results used as the per-core Curve Optimizer settings: " + string.Join(" ", vals));
             return "Per-core values " + string.Join(" ", vals) + " are now the Curve Optimizer settings (Advanced tab). They are not sent yet: press 'Save and apply now' there. Leave 'Apply automatically at start' off until they have run stable for a while.";
+        }
+
+        // Cores that reached the lowest value without an error: test them further, down to a new lowest value.
+        public static List<int> CoresAtFloor()
+        {
+            var t = Results.Tune;
+            return t == null ? new List<int>() : t.Cores.Where(c => c.ReachedFloor).Select(c => c.Core).ToList();
+        }
+
+        public static string ExtendBelow(int newFloor)
+        {
+            if (Active) return "A test is already running.";
+            var t = Results.Tune;
+            if (t == null) return "There is no Curve Optimizer test to go on with.";
+            var s = _e.Settings;
+            string why = CannotTune(s);
+            if (why != null) return why;
+            newFloor = Math.Max(s.UvFloor, Math.Min(0, newFloor));
+            var cores = t.Cores.Where(c => c.ReachedFloor).ToList();
+            if (cores.Count == 0) return "No core reached the lowest value; there is nothing to test further.";
+            if (newFloor >= t.Floor) return "Choose a value below the last lowest value (" + t.Floor + "). Values below -50 need 'Allow offsets below -50' in the Advanced tab.";
+            foreach (var c in cores)
+            {
+                c.Done = false;
+                c.Final = null;
+                c.ReachedFloor = false;
+                c.Step = Math.Max(1, t.StepSize);
+                c.Last = "testing further below " + t.Floor;
+            }
+            lock (Results) t.History.Add(DateTime.Now.ToString("HH:mm:ss") + "  Going further below " + t.Floor + " down to " + newFloor + " for cores " + string.Join(", ", cores.Select(c => c.Core + 1)) + ".");
+            t.Floor = newFloor;
+            t.Finished = false;
+            t.Mode = "tune";
+            Save();
+            RunTune();
+            return null;
         }
 
         public static void ClearTune()

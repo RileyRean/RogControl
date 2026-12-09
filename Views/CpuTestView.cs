@@ -128,6 +128,12 @@ namespace RogControl
         readonly TextTable _tuneTable = new TextTable("Core", "CCD", "Last passed", "Testing now", "Tests", "Result", "Notes");
         readonly TextBox _tuneLog = new TextBox { Height = 160, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new FontFamily("Consolas"), Margin = new Thickness(0, 6, 0, 0) };
         readonly Button _start = new Button { Content = "Start" }, _stop = new Button { Content = "Stop" }, _continue = new Button { Content = "Continue" }, _use = new Button { Content = "Use these results" }, _clear = new Button { Content = "Clear" };
+        readonly TextTable _quality = new TextTable("Core", "CCD", "CPPC highest", "Chip rank", "Max clock (fused)", "Windows preferred", "1-core test max", "Curve Optimizer result", "");
+        readonly TextBlock _qualityNote = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        readonly Button _qualityBtn = new Button { Content = "Read from the CPU again" };
+        readonly TextBox _extendFloor = Num();
+        readonly Button _extendBtn = new Button { Content = "Test these cores further" };
+        readonly TextBlock _floorCores = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         readonly Button _scanBtn = new Button { Content = "Single-core boost test" }, _allBtn = new Button { Content = "All-core test" }, _stopTests = new Button { Content = "Stop" };
         int _logCount = -1;
         string _logLast;
@@ -178,6 +184,19 @@ namespace RogControl
             st.Children.Add(_threads);
             Children.Add(Card(st));
 
+            // ---- chip quality ----
+            var q = new StackPanel();
+            var qh = new DockPanel();
+            DockPanel.SetDock(_qualityBtn, Dock.Right);
+            qh.Children.Add(_qualityBtn);
+            qh.Children.Add(Title("Chip quality"));
+            q.Children.Add(qh);
+            q.Children.Add(Note("Read straight from the processor. Every core carries a 'highest performance' value fused at the factory from how well that core runs (CPPC capabilities, MSR 0xC00102B0 - the same value AMD's preferred-core order and Linux's amd-pstate driver use). A higher value means a better core that boosts higher; nominal clock x highest / nominal gives the core's maximum boost clock. Next to it: Windows' preferred-core order, the clock each core held in the single-core boost test, and how far each core went in the Curve Optimizer test. Good cores often take less undervolt, not more - the Curve Optimizer test is what really tells."));
+            q.Children.Add(_quality);
+            q.Children.Add(_qualityNote);
+            Children.Add(Card(q));
+            _qualityBtn.Click += (s, a) => ReadQuality();
+
             // ---- boost and all-core tests ----
             var tests = new StackPanel();
             tests.Children.Add(Title("Core tests"));
@@ -214,6 +233,15 @@ namespace RogControl
             tune.Children.Add(bar);
             tune.Children.Add(_tuneStatus);
             tune.Children.Add(_tuneTable);
+            tune.Children.Add(Row(_floorCores, Label("down to"), _extendFloor, _extendBtn));
+            _extendBtn.Click += (s, a) =>
+            {
+                int f = -(int)Math.Abs(D(_extendFloor, -50, -1000, 1000));
+                if (MessageBox.Show("Test cores " + string.Join(", ", CoreTuner.CoresAtFloor().Select(c => c + 1)) + " further, down to " + Math.Max(_e.Settings.UvFloor, f) + "?" + Environment.NewLine + Environment.NewLine
+                    + "The PC may freeze or restart: save and close your work first.", "Curve Optimizer test", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+                ShowTune(CoreTuner.ExtendBelow(f));
+                UpdateTune();
+            };
             tune.Children.Add(_tuneLog);
             Children.Add(Card(tune));
 
@@ -248,6 +276,51 @@ namespace RogControl
             UpdateStats();
             UpdateTests();
             UpdateTune();
+            ReadQuality();
+        }
+
+        void ReadQuality()
+        {
+            _qualityBtn.IsEnabled = false;
+            _qualityNote.Text = "Reading from the CPU...";
+            Task.Run(() => ChipQuality.Read()).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                _qualityBtn.IsEnabled = true;
+                UpdateQuality();
+            })));
+        }
+
+        void UpdateQuality()
+        {
+            var topo = CpuTopology.Cores;
+            int big = CpuTopology.BigCacheCcd;
+            var res = CoreTuner.Results;
+            var scan = res.Scan ?? new List<CoreScanResult>();
+            var tune = res.Tune;
+            var rows = new List<string[]>();
+            foreach (var c in topo)
+            {
+                var cq = ChipQuality.Cores.FirstOrDefault(x => x.Core == c.Index);
+                var rank = _ranks.FirstOrDefault(r => r.Core == c.Index);
+                var s1 = scan.FirstOrDefault(x => x.Core == c.Index);
+                CoreTune ct = null;
+                if (tune != null) lock (res) ct = tune.Cores.FirstOrDefault(x => x.Core == c.Index);
+                rows.Add(new[]
+                {
+                    "Core " + (c.Index + 1),
+                    (c.Ccd + 1) + (c.Ccd == big ? " V-Cache" : ""),
+                    cq == null ? "-" : cq.Highest >= 0 ? cq.Highest.ToString(CultureInfo.InvariantCulture) : cq.Error ?? "-",
+                    cq == null || cq.Highest < 0 ? "-" : "#" + cq.Rank,
+                    cq == null ? "-" : Ghz(cq.EstMaxMhz),
+                    rank == null ? "-" : "#" + rank.Position,
+                    s1 == null ? "-" : Ghz(s1.MaxMhz),
+                    ct == null ? "-" : ct.Done ? (ct.Final.HasValue ? ct.Final.Value.ToString(CultureInfo.InvariantCulture) + (ct.ReachedFloor ? " (reached the lowest value, may go lower)" : "") : "failed") : "passed " + ct.Stable + " so far",
+                    ""
+                });
+            }
+            _quality.SetRows(rows);
+            _qualityNote.Text = ChipQuality.Note + (ChipQuality.ReadAt == DateTime.MinValue ? "" : " Read " + ChipQuality.ReadAt.ToString("HH:mm") + ".")
+                + (ChipQuality.Fused.Count > 0 ? Environment.NewLine + "Factory (fused) limits reported by the SMU, raw values, format not verified: " + string.Join("; ", ChipQuality.Fused) + "." : "");
         }
 
         static void Show(TextBlock t, string msg) { if (msg != null) { t.Text = msg; t.Foreground = Amber; } }
@@ -474,6 +547,14 @@ namespace RogControl
             }
             else if (_logCount != 0) { _logCount = 0; _logLast = null; _tuneLog.Text = ""; }
             _tuneTable.SetRows(rows);
+
+            var atFloor = CoreTuner.CoresAtFloor();
+            bool canExtend = !CoreTuner.Active && atFloor.Count > 0;
+            _floorCores.Text = atFloor.Count == 0 ? "No core has reached the lowest value without an error yet." : "Cores " + string.Join(", ", atFloor.Select(x => x + 1)) + " reached " + (t != null ? t.Floor.ToString(CultureInfo.InvariantCulture) : "the lowest value") + " without any error and may go lower. Test them further";
+            _extendBtn.IsEnabled = canExtend;
+            _extendFloor.IsEnabled = canExtend;
+            if (string.IsNullOrWhiteSpace(_extendFloor.Text)) _extendFloor.Text = Math.Max(s.UvFloor, Math.Min(-31, t != null ? t.Floor - 20 : -50)).ToString(CultureInfo.InvariantCulture);
+            if (IsVisible) UpdateQuality();
         }
     }
 }

@@ -39,7 +39,8 @@ namespace RogControl
             if (_win.Engine.Settings.StartWithWindows) System.Threading.Tasks.Task.Run(() => StartupService.EnsureTarget());
             // Without this, hiding the window to the tray on close would block Windows logoff and shutdown.
             // The crash-guard marker is removed at once, because Windows may end the process before OnExit has finished.
-            SessionEnding += (s, a) => { TuningGuard.Disarm(); if (_win != null) _win.Exiting = true; };
+            // CoreTuner.Stop: a Windows shut down during a Curve Optimizer step must not look like a crash at the next start.
+            SessionEnding += (s, a) => { TuningGuard.Disarm(); CoreTuner.SessionEnding(); if (_win != null) _win.Exiting = true; };
             _tray = new TrayService(_win);
             if (!_win.Engine.Settings.StartMinimized) _win.Show();
         }
