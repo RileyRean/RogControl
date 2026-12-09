@@ -1,0 +1,459 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using RogControl.Models;
+using RogControl.Services;
+
+namespace RogControl
+{
+    // Adds the CPU tab after the Power limits tab.
+    public static class CpuTestExtras
+    {
+        public static void Install(MainWindow w)
+        {
+            try
+            {
+                var tabs = App.FindTabs(w);
+                if (tabs == null) return;
+                int at = -1;
+                for (int i = 0; i < tabs.Items.Count; i++)
+                {
+                    var ti = tabs.Items[i] as TabItem;
+                    if (ti != null && ti.Header is string && ((string)ti.Header == "Power limits" || (string)ti.Header == "Power")) at = i;
+                }
+                var item = new TabItem { Header = "CPU", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new CpuTestView(w) } };
+                tabs.Items.Insert(at >= 0 ? at + 1 : Math.Max(0, tabs.Items.Count - 1), item);
+            }
+            catch (Exception ex) { Log.Error("Installing the CPU tab failed: " + ex); }
+        }
+    }
+
+    // A simple read-only table: one header row and text cells, updated in place.
+    public class TextTable : Grid
+    {
+        static readonly Brush Head = UiExtras.Br("#A8A8A8");
+        static readonly Brush Line = UiExtras.Br("#2E2E2E");
+        readonly int _cols;
+        readonly List<TextBlock[]> _rows = new List<TextBlock[]>();
+
+        public TextTable(params string[] headers)
+        {
+            _cols = headers.Length;
+            Margin = new Thickness(0, 6, 0, 0);
+            for (int c = 0; c < _cols; c++) ColumnDefinitions.Add(new ColumnDefinition { Width = c == _cols - 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
+            RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            for (int c = 0; c < _cols; c++)
+            {
+                var t = new TextBlock { Text = headers[c], Foreground = Head, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 14, 4) };
+                SetColumn(t, c);
+                Children.Add(t);
+            }
+        }
+
+        public void SetRows(IList<string[]> rows)
+        {
+            while (_rows.Count < rows.Count)
+            {
+                int r = _rows.Count + 1;
+                RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                var cells = new TextBlock[_cols];
+                var bg = new Border { Background = r % 2 == 0 ? Line : Brushes.Transparent };
+                SetRow(bg, r);
+                SetColumnSpan(bg, _cols);
+                Children.Add(bg);
+                for (int c = 0; c < _cols; c++)
+                {
+                    cells[c] = new TextBlock { Margin = new Thickness(0, 2, 14, 2), FontFamily = c == 0 ? null : new FontFamily("Consolas"), TextWrapping = c == _cols - 1 ? TextWrapping.Wrap : TextWrapping.NoWrap };
+                    if (c == 0) cells[c].FontFamily = new FontFamily("Segoe UI");
+                    SetRow(cells[c], r);
+                    SetColumn(cells[c], c);
+                    Children.Add(cells[c]);
+                }
+                _rows.Add(cells);
+            }
+            for (int r = 0; r < _rows.Count; r++)
+            {
+                bool shown = r < rows.Count;
+                for (int c = 0; c < _cols; c++)
+                {
+                    _rows[r][c].Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+                    if (shown) _rows[r][c].Text = c < rows[r].Length ? rows[r][c] : "";
+                }
+            }
+        }
+    }
+
+    // CPU tab: statistics per core and thread, preferred cores, a single-core boost test, an all-core test and the
+    // Curve Optimizer tester.
+    public class CpuTestView : StackPanel
+    {
+        static readonly Brush Grey = UiExtras.Br("#A8A8A8");
+        static readonly Brush Amber = UiExtras.Br("#FFB74D");
+        static readonly Brush Red = UiExtras.Br("#FF6E6E");
+
+        readonly MainWindow _w;
+        readonly Engine _e;
+        readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+
+        readonly TextBlock _statHead = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap };
+        readonly TextBlock _prefNote = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
+        readonly TextTable _stats = new TextTable("Core", "CCD", "Preferred", "Threads", "Clock now", "Min", "Avg", "Max", "Temp max", "Load avg", "Power max");
+        readonly TextTable _threads = new TextTable("Thread", "Core", "Load now", "Load avg", "Load max", "");
+        List<PreferredCores.Rank> _ranks = new List<PreferredCores.Rank>();
+        string _rankSource = "reading...";
+
+        readonly TextBox _scanSec = Num(), _allSec = Num();
+        readonly TextBlock _testStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        readonly TextTable _results = new TextTable("Core", "1-core avg", "1-core max", "Rank", "1-core temp", "1-core power", "All-core avg", "All-core max", "All-core temp", "Errors");
+        readonly TextBlock _resultHead = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+
+        readonly TextBox _tuneMin = Num(), _tuneStep = Num(), _tuneMargin = Num(), _tuneFloor = Num();
+        readonly RadioButton _modeFind = new RadioButton { Content = "Find the lowest stable value for every core (automatic)", GroupName = "TuneMode", Margin = new Thickness(0, 4, 0, 0) };
+        readonly RadioButton _modeVerify = new RadioButton { Content = "Only check the start values (pass or fail per core)", GroupName = "TuneMode", Margin = new Thickness(0, 2, 0, 0) };
+        readonly RadioButton _fromZero = new RadioButton { Content = "Start at 0 on every core (recommended)", GroupName = "TuneStart", Margin = new Thickness(0, 4, 0, 0) };
+        readonly RadioButton _fromSettings = new RadioButton { Content = "Start at my Curve Optimizer settings (Advanced tab)", GroupName = "TuneStart", Margin = new Thickness(0, 2, 0, 0) };
+        readonly CheckBox _refine = new CheckBox { Content = "After the first failure, go on in single steps from the last value that passed", Margin = new Thickness(0, 6, 0, 0) };
+        readonly RadioButton _loadBuiltin = new RadioButton { Content = "Built-in load (light, AVX and cache phases with short idle pauses; checks every result)", GroupName = "TuneLoad", Margin = new Thickness(0, 4, 0, 0) };
+        readonly RadioButton _loadYc = new RadioButton { Content = "y-cruncher stress test (download it yourself; pick the binary below)", GroupName = "TuneLoad", Margin = new Thickness(0, 2, 0, 0) };
+        readonly TextBox _ycPath = new TextBox { MinWidth = 420, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
+        readonly TextBlock _estimate = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        readonly TextBlock _tuneStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        readonly TextTable _tuneTable = new TextTable("Core", "CCD", "Last passed", "Testing now", "Tests", "Result", "Notes");
+        readonly TextBox _tuneLog = new TextBox { Height = 160, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new FontFamily("Consolas"), Margin = new Thickness(0, 6, 0, 0) };
+        readonly Button _start = new Button { Content = "Start" }, _stop = new Button { Content = "Stop" }, _continue = new Button { Content = "Continue" }, _use = new Button { Content = "Use these results" }, _clear = new Button { Content = "Clear" };
+        readonly Button _scanBtn = new Button { Content = "Single-core boost test" }, _allBtn = new Button { Content = "All-core test" }, _stopTests = new Button { Content = "Stop" };
+        int _logCount = -1;
+
+        static TextBox Num() { return new TextBox { Width = 60, Margin = new Thickness(0, 2, 8, 2), TextAlignment = TextAlignment.Right, VerticalContentAlignment = VerticalAlignment.Center }; }
+        static TextBlock Note(string t) { return new TextBlock { Text = t, Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) }; }
+        static TextBlock Title(string t) { return new TextBlock { Text = t, FontSize = 15, FontWeight = FontWeights.SemiBold }; }
+
+        static StackPanel Row(params UIElement[] items)
+        {
+            var r = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 3) };
+            foreach (var i in items) r.Children.Add(i);
+            return r;
+        }
+
+        static TextBlock Label(string t) { return new TextBlock { Text = t, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }; }
+
+        Border Card(UIElement child)
+        {
+            var b = new Border { Child = child };
+            UiExtras.CardStyle(b, new Thickness(0, 0, 0, 12));
+            b.Padding = new Thickness(14, 10, 14, 12);
+            return b;
+        }
+
+        public CpuTestView(MainWindow w)
+        {
+            _w = w;
+            _e = w.Engine;
+            Margin = new Thickness(16);
+
+            // ---- statistics ----
+            var st = new StackPanel();
+            var head = new DockPanel();
+            var reset = new Button { Content = "Reset statistics" };
+            reset.Click += (s, a) => { CpuStats.Reset(); UpdateStats(); };
+            DockPanel.SetDock(reset, Dock.Right);
+            head.Children.Add(reset);
+            head.Children.Add(Title("Core statistics"));
+            st.Children.Add(head);
+            st.Children.Add(Note("Collected from every sensor reading (one per poll, every few seconds) since RogControl started or since Reset. 'Min' is usually the idle clock, 'Max' the highest boost seen. Temperatures are per CCD when the CPU has no per-core sensor. 'Preferred' is the order Windows uses to place work on the fastest cores (CPPC preferred cores, set by the firmware); Ryzen Master's 'best core' stars are a different, electrical ranking, so the two can differ."));
+            st.Children.Add(_statHead);
+            st.Children.Add(_stats);
+            st.Children.Add(_prefNote);
+            st.Children.Add(new TextBlock { Text = "Threads", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 0) });
+            st.Children.Add(_threads);
+            Children.Add(Card(st));
+
+            // ---- boost and all-core tests ----
+            var tests = new StackPanel();
+            tests.Children.Add(Title("Core tests"));
+            tests.Children.Add(Note("Single-core boost test: a light load runs on one core at a time and the clock it holds is recorded; the fastest cores are usually the preferred ones. All-core test: every thread is loaded with RogControl's checked calculations, which shows the all-core clock, temperatures and power and finds cores that calculate wrongly under full load. Nothing is written to the CPU; Auto switches to Turbo while a test runs."));
+            tests.Children.Add(Row(Label("Seconds per core"), _scanSec, _scanBtn, new TextBlock { Width = 24 }, Label("All-core seconds"), _allSec, _allBtn, new TextBlock { Width = 24 }, _stopTests));
+            tests.Children.Add(_testStatus);
+            tests.Children.Add(_resultHead);
+            tests.Children.Add(_results);
+            Children.Add(Card(tests));
+            _scanBtn.Click += (s, a) => { SaveChoices(); Show(_testStatus, CoreTuner.StartScan(_e.Settings.CpuScanSecondsPerCore)); };
+            _allBtn.Click += (s, a) => { SaveChoices(); Show(_testStatus, CoreTuner.StartAllCore(_e.Settings.CpuAllCoreSeconds)); };
+            _stopTests.Click += (s, a) => CoreTuner.Stop();
+
+            // ---- Curve Optimizer tester ----
+            var tune = new StackPanel();
+            tune.Children.Add(Title("Curve Optimizer test per core (PBO undervolt) - EXPERIMENTAL"));
+            tune.Children.Add(Note("Finds how far each core can be undervolted, the way CoreCycler's automatic mode and Hydra work: one core at a time runs a single-thread load at a more negative value while the other cores stay at values that already passed, so a failure points at that core. A step fails on a wrong calculation, a WHEA hardware error in the Windows log, a stalled core, or a freeze or restart of the PC. After a failure the core gets its last passed value plus the safety margin (less negative). Then the next core goes on."));
+            tune.Children.Add(new TextBlock { Text = "Expect the PC to freeze or restart during this test: save and close your work first. After such a restart, RogControl marks the value as failed and waits for you to press Continue. The values are only used after you press 'Use these results' and then apply them in the Advanced tab.", Foreground = Amber, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) });
+            tune.Children.Add(_modeFind);
+            tune.Children.Add(_modeVerify);
+            tune.Children.Add(_fromZero);
+            tune.Children.Add(_fromSettings);
+            tune.Children.Add(Row(Label("Minutes per core and step"), _tuneMin, Label("Step"), _tuneStep, Label("Safety margin"), _tuneMargin, Label("Lowest value to try"), _tuneFloor));
+            tune.Children.Add(_refine);
+            tune.Children.Add(_loadBuiltin);
+            tune.Children.Add(_loadYc);
+            var browse = new Button { Content = "Choose y-cruncher binary..." };
+            browse.Click += (s, a) => Browse();
+            tune.Children.Add(Row(_ycPath, browse));
+            tune.Children.Add(Note("y-cruncher: pick a file from its Binaries folder, for example '24-ZN5 ~ Komari.exe' (AVX-512, heaviest on this CPU), '19-ZN2 ~ Kagari.exe' (AVX2) or '00-x86.exe' (lightest, highest boost). RogControl runs its stress test pinned to the core and notices an error when y-cruncher stops working or ends; it cannot read y-cruncher's own messages."));
+            tune.Children.Add(_estimate);
+            var bar = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            foreach (var b in new[] { _start, _stop, _continue, _use, _clear }) { b.Margin = new Thickness(0, 0, 8, 0); bar.Children.Add(b); }
+            tune.Children.Add(bar);
+            tune.Children.Add(_tuneStatus);
+            tune.Children.Add(_tuneTable);
+            tune.Children.Add(_tuneLog);
+            Children.Add(Card(tune));
+
+            _start.Click += (s, a) => StartTune();
+            _stop.Click += (s, a) => CoreTuner.Stop();
+            _continue.Click += (s, a) => Show(_tuneStatus, CoreTuner.Continue());
+            _use.Click += (s, a) =>
+            {
+                string r = CoreTuner.UseResults();
+                Show(_tuneStatus, r);
+                SettingsEvents.RaiseReplaced();
+            };
+            _clear.Click += (s, a) =>
+            {
+                if (MessageBox.Show("Clear the Curve Optimizer test results?", "CPU", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) CoreTuner.ClearTune();
+            };
+            foreach (var tb in new[] { _tuneMin, _tuneStep, _tuneMargin, _tuneFloor }) tb.LostFocus += (s, a) => { SaveChoices(); UpdateTune(); };
+            foreach (var rb in new[] { _modeFind, _modeVerify, _fromZero, _fromSettings }) rb.Click += (s, a) => { SaveChoices(); UpdateTune(); };
+
+            LoadChoices();
+            SettingsEvents.Replaced += LoadChoices;
+            CoreTuner.Changed += () => Dispatcher.BeginInvoke(new Action(() => { UpdateTests(); UpdateTune(); }));
+            _timer.Tick += (s, a) => { if (IsVisible) { UpdateStats(); UpdateTests(); UpdateTune(); } };
+            _timer.Start();
+            Task.Run(() => { string src; var r = PreferredCores.Ranking(out src); return Tuple.Create(r, src); })
+                .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (t.Status == TaskStatus.RanToCompletion) { _ranks = t.Result.Item1; _rankSource = t.Result.Item2; }
+                    else _rankSource = "could not be read";
+                    UpdateStats();
+                })));
+            UpdateStats();
+            UpdateTests();
+            UpdateTune();
+        }
+
+        static void Show(TextBlock t, string msg) { if (msg != null) { t.Text = msg; t.Foreground = Amber; } }
+
+        static string Ghz(double mhz) { return double.IsNaN(mhz) ? "-" : (mhz / 1000).ToString("0.00", CultureInfo.InvariantCulture); }
+        static string Deg(double v) { return double.IsNaN(v) ? "-" : v.ToString("0", CultureInfo.InvariantCulture) + " °C"; }
+        static string Pct(double v) { return double.IsNaN(v) ? "-" : v.ToString("0", CultureInfo.InvariantCulture) + "%"; }
+        static string W(double v) { return double.IsNaN(v) ? "-" : v.ToString("0.0", CultureInfo.InvariantCulture) + " W"; }
+
+        static double D(TextBox t, double def, double min, double max)
+        {
+            double v;
+            if (!double.TryParse((t.Text ?? "").Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v)) v = def;
+            return Math.Max(min, Math.Min(max, v));
+        }
+
+        void LoadChoices()
+        {
+            var s = _e.Settings;
+            _scanSec.Text = s.CpuScanSecondsPerCore.ToString(CultureInfo.InvariantCulture);
+            _allSec.Text = s.CpuAllCoreSeconds.ToString(CultureInfo.InvariantCulture);
+            _tuneMin.Text = s.CpuTuneMinutes.ToString(CultureInfo.InvariantCulture);
+            _tuneStep.Text = s.CpuTuneStep.ToString(CultureInfo.InvariantCulture);
+            _tuneMargin.Text = s.CpuTuneMargin.ToString(CultureInfo.InvariantCulture);
+            _tuneFloor.Text = s.CpuTuneFloor.ToString(CultureInfo.InvariantCulture);
+            _refine.IsChecked = s.CpuTuneRefine;
+            _modeFind.IsChecked = !s.CpuTuneVerifyOnly;
+            _modeVerify.IsChecked = s.CpuTuneVerifyOnly;
+            _fromZero.IsChecked = !s.CpuTuneFromSettings;
+            _fromSettings.IsChecked = s.CpuTuneFromSettings;
+            _loadBuiltin.IsChecked = s.CpuTuneLoad != "ycruncher";
+            _loadYc.IsChecked = s.CpuTuneLoad == "ycruncher";
+            _ycPath.Text = s.YCruncherExe ?? "";
+        }
+
+        void SaveChoices()
+        {
+            var s = _e.Settings;
+            s.CpuScanSecondsPerCore = D(_scanSec, 30, 10, 300);
+            s.CpuAllCoreSeconds = D(_allSec, 120, 20, 1800);
+            s.CpuTuneMinutes = D(_tuneMin, 6, 0.5, 240);
+            s.CpuTuneStep = (int)D(_tuneStep, 5, 1, 20);
+            s.CpuTuneMargin = (int)D(_tuneMargin, 3, 0, 15);
+            s.CpuTuneFloor = -(int)Math.Abs(D(_tuneFloor, -30, s.UvFloor, 0));
+            s.CpuTuneFloor = Math.Max(s.UvFloor, s.CpuTuneFloor);
+            s.CpuTuneRefine = _refine.IsChecked == true;
+            s.CpuTuneVerifyOnly = _modeVerify.IsChecked == true;
+            s.CpuTuneFromSettings = _fromSettings.IsChecked == true;
+            s.CpuTuneLoad = _loadYc.IsChecked == true ? "ycruncher" : "builtin";
+            s.YCruncherExe = (_ycPath.Text ?? "").Trim().Trim('"');
+            ConfigService.Save(s);
+            _tuneFloor.Text = s.CpuTuneFloor.ToString(CultureInfo.InvariantCulture);
+        }
+
+        void Browse()
+        {
+            var dlg = new Microsoft.Win32.OpenFileDialog { Title = "Choose a y-cruncher binary (Binaries folder)", Filter = "y-cruncher binary (*.exe)|*.exe" };
+            try { if (File.Exists(_ycPath.Text)) dlg.InitialDirectory = Path.GetDirectoryName(_ycPath.Text); } catch { }
+            if (dlg.ShowDialog() == true)
+            {
+                _ycPath.Text = dlg.FileName;
+                _loadYc.IsChecked = true;
+                SaveChoices();
+            }
+        }
+
+        void StartTune()
+        {
+            SaveChoices();
+            var s = _e.Settings;
+            if (s.CpuTuneLoad == "ycruncher" && !File.Exists(s.YCruncherExe)) { Show(_tuneStatus, "Choose the y-cruncher binary first, or use the built-in load."); return; }
+            string block = CoreTuner.CannotTune(s);
+            if (block != null) { Show(_tuneStatus, block); return; }
+            var r = CoreTuner.Results.Tune;
+            if (r != null && !r.Finished && MessageBox.Show("An unfinished test exists. Start a new one and drop its results? (Continue keeps it.)", "CPU", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            int n = CpuTopology.Cores.Count;
+            if (MessageBox.Show("Start the Curve Optimizer test on " + n + " cores?" + Environment.NewLine + Environment.NewLine
+                + "Each core is tested for " + s.CpuTuneMinutes + " min per step. The PC may freeze or restart: save and close your work first. Do not use the PC for heavy work meanwhile; light use is fine." + Environment.NewLine + Environment.NewLine
+                + "Results are only used after you press 'Use these results'.", "Curve Optimizer test", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+            var setup = new TuneSession
+            {
+                Mode = s.CpuTuneVerifyOnly ? "verify" : "tune",
+                MinutesPerStep = s.CpuTuneMinutes,
+                Load = s.CpuTuneLoad,
+                YCruncherExe = s.YCruncherExe,
+                StepSize = s.CpuTuneStep,
+                Refine = s.CpuTuneRefine,
+                Margin = s.CpuTuneMargin,
+                Floor = s.CpuTuneFloor
+            };
+            Show(_tuneStatus, CoreTuner.StartTune(setup, s.CpuTuneFromSettings));
+            UpdateTune();
+        }
+
+        void UpdateStats()
+        {
+            var cores = CpuStats.Cores;
+            var topo = CpuTopology.Cores;
+            int big = CpuTopology.BigCacheCcd;
+            int samples = cores.Count > 0 ? cores.Max(c => c.MhzSamples) : 0;
+            _statHead.Text = "Since " + CpuStats.Since.ToString("HH:mm") + " (" + samples + " readings). Highest package power " + W(CpuStats.MaxPackageW) + ", hottest sensor " + Deg(CpuStats.MaxCpuTemp) + ".";
+            var rows = new List<string[]>();
+            foreach (var c in cores)
+            {
+                var t = c.Index < topo.Count ? topo[c.Index] : null;
+                var rank = _ranks.FirstOrDefault(r => r.Core == c.Index);
+                rows.Add(new[]
+                {
+                    "Core " + (c.Index + 1),
+                    t == null ? "-" : (t.Ccd + 1) + (t.Ccd == big ? " V-Cache" : ""),
+                    rank == null ? "-" : "#" + rank.Position + " (" + rank.Value + ")",
+                    t == null ? "-" : string.Join(", ", t.Threads.Select(x => "CPU " + x)),
+                    Ghz(c.NowMhz), Ghz(c.MinMhz), Ghz(c.AvgMhz), Ghz(c.MaxMhz), Deg(c.MaxTemp), Pct(c.AvgLoad), W(c.MaxWatts)
+                });
+            }
+            _stats.SetRows(rows);
+            _prefNote.Text = "Preferred cores: " + _rankSource + ". Clocks in GHz.";
+            _threads.SetRows(CpuStats.Threads.Select(t => new[] { "CPU " + t.Cpu, "Core " + (t.Core + 1), Pct(t.NowLoad), Pct(t.AvgLoad), Pct(t.MaxLoad), "" }).ToList());
+        }
+
+        void UpdateTests()
+        {
+            bool busy = CoreTuner.Active;
+            _scanBtn.IsEnabled = !busy;
+            _allBtn.IsEnabled = !busy;
+            _stopTests.IsEnabled = busy && !CoreTuner.LastJobIsTune;
+            if (CoreTuner.LastJob.Length > 0 && !CoreTuner.LastJobIsTune) { _testStatus.Text = CoreTuner.Status; _testStatus.Foreground = Brushes.White; }
+            else if (busy) { _testStatus.Text = "The Curve Optimizer test is running (below)."; _testStatus.Foreground = Grey; }
+
+            var res = CoreTuner.Results;
+            var scan = res.Scan ?? new List<CoreScanResult>();
+            var all = res.AllCore ?? new List<CoreScanResult>();
+            var order = scan.Where(x => !double.IsNaN(x.AvgMhz)).OrderByDescending(x => x.AvgMhz).Select(x => x.Core).ToList();
+            int n = Math.Max(scan.Count, all.Count);
+            var rows = new List<string[]>();
+            for (int i = 0; i < n; i++)
+            {
+                var s1 = scan.FirstOrDefault(x => x.Core == i);
+                var a1 = all.FirstOrDefault(x => x.Core == i);
+                int rank = order.IndexOf(i);
+                string errs = string.Join("; ", new[] { s1 != null ? s1.Error : null, a1 != null ? a1.Error : null }.Where(x => !string.IsNullOrEmpty(x)));
+                rows.Add(new[]
+                {
+                    "Core " + (i + 1),
+                    s1 == null ? "-" : Ghz(s1.AvgMhz), s1 == null ? "-" : Ghz(s1.MaxMhz), rank < 0 ? "-" : "#" + (rank + 1),
+                    s1 == null ? "-" : Deg(s1.MaxTemp), s1 == null ? "-" : W(s1.MaxWatts),
+                    a1 == null ? "-" : Ghz(a1.AvgMhz), a1 == null ? "-" : Ghz(a1.MaxMhz), a1 == null ? "-" : Deg(a1.MaxTemp),
+                    errs.Length == 0 ? (s1 != null || a1 != null ? "none" : "-") : errs
+                });
+            }
+            _results.SetRows(rows);
+            _resultHead.Text = (scan.Count > 0 ? "Single-core test " + res.ScanAt.ToString("yyyy-MM-dd HH:mm") + ". " : "No single-core test yet. ")
+                + (all.Count > 0 ? "All-core test " + res.AllCoreAt.ToString("yyyy-MM-dd HH:mm") + (double.IsNaN(res.AllCorePackageW) ? "" : ", up to " + res.AllCorePackageW.ToString("0") + " W package") + "." : "No all-core test yet.")
+                + " Clocks in GHz; readings every few seconds.";
+        }
+
+        void UpdateTune()
+        {
+            var t = CoreTuner.Results.Tune;
+            bool tuning = CoreTuner.Active && CoreTuner.LastJobIsTune;
+            _start.IsEnabled = !CoreTuner.Active;
+            _stop.IsEnabled = tuning;
+            _continue.IsEnabled = !CoreTuner.Active && t != null && !t.Finished;
+            _use.IsEnabled = !CoreTuner.Active && t != null && t.Cores.Any(c => c.Final.HasValue);
+            _clear.IsEnabled = !CoreTuner.Active && t != null;
+
+            var s = _e.Settings;
+            int n = CpuTopology.Cores.Count;
+            int steps = s.CpuTuneVerifyOnly ? 1 : Math.Max(1, (int)Math.Ceiling(-s.CpuTuneFloor / (double)Math.Max(1, s.CpuTuneStep)));
+            double hours = n * s.CpuTuneMinutes / 60.0;
+            _estimate.Text = "One round over " + n + " cores takes about " + hours.ToString("0.0", CultureInfo.InvariantCulture) + " h"
+                + (s.CpuTuneVerifyOnly ? "." : "; going from 0 to " + s.CpuTuneFloor + " in steps of " + s.CpuTuneStep + " needs up to " + steps + " rounds (about " + (hours * steps).ToString("0", CultureInfo.InvariantCulture) + " h), plus single steps after failures. Cores that fail early drop out, so it is usually much shorter.")
+                + " The lowest value is limited to " + s.UvFloor + " (Advanced tab).";
+
+            string why = CoreTuner.CannotTune(s);
+            if (tuning) { _tuneStatus.Text = CoreTuner.Status; _tuneStatus.Foreground = Brushes.White; }
+            else if (CoreTuner.Active) { _tuneStatus.Text = "A core test is running (above); start the Curve Optimizer test when it is done."; _tuneStatus.Foreground = Grey; }
+            else if (t != null && t.WaitingAfterCrash) { _tuneStatus.Text = CoreTuner.Status.Length > 0 ? CoreTuner.Status : "Waiting after a crash: press Continue."; _tuneStatus.Foreground = Red; }
+            else if (why != null && (t == null || t.Finished)) { _tuneStatus.Text = why; _tuneStatus.Foreground = Amber; }
+            else if (t != null && t.Finished) { _tuneStatus.Text = "Finished " + t.History.LastOrDefault(); _tuneStatus.Foreground = Brushes.White; }
+            else if (t != null) { _tuneStatus.Text = "Stopped. Press Continue to go on where it stopped."; _tuneStatus.Foreground = Amber; }
+
+            var rows = new List<string[]>();
+            if (t != null)
+            {
+                var topo = CpuTopology.Cores;
+                foreach (var c in t.Cores.OrderBy(x => x.Core))
+                {
+                    bool now = t.RunningCore == c.Core && tuning;
+                    rows.Add(new[]
+                    {
+                        "Core " + (c.Core + 1),
+                        c.Core < topo.Count ? (topo[c.Core].Ccd + 1).ToString() : "-",
+                        c.Stable.ToString(CultureInfo.InvariantCulture),
+                        now ? t.RunningValue + " (" + Math.Max(0, t.MinutesPerStep - (DateTime.Now - t.RunningSince).TotalMinutes).ToString("0.0") + " min left)" : "",
+                        c.Tests.ToString(CultureInfo.InvariantCulture),
+                        c.Done ? (c.Final.HasValue ? c.Final.Value.ToString(CultureInfo.InvariantCulture) : "failed") : "searching",
+                        c.Last ?? ""
+                    });
+                }
+                if (t.History.Count != _logCount)
+                {
+                    _logCount = t.History.Count;
+                    _tuneLog.Text = string.Join(Environment.NewLine, t.History);
+                    _tuneLog.ScrollToEnd();
+                }
+            }
+            else if (_logCount != 0) { _logCount = 0; _tuneLog.Text = ""; }
+            _tuneTable.SetRows(rows);
+        }
+    }
+}

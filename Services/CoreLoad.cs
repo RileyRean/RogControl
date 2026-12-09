@@ -1,0 +1,289 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics;
+using System.Runtime.Intrinsics.X86;
+using System.Threading;
+
+namespace RogControl.Services
+{
+    // A stress load on one logical processor. Returns null while it runs fine; Error holds what went wrong.
+    public interface ICoreLoad : IDisposable
+    {
+        void Start(int cpu);
+        // Checked about once a second by the tester: null = fine, otherwise the error text.
+        string Check();
+        string Name { get; }
+    }
+
+    static class Native
+    {
+        [DllImport("kernel32.dll")] public static extern IntPtr GetCurrentThread();
+        [DllImport("kernel32.dll")] public static extern UIntPtr SetThreadAffinityMask(IntPtr thread, UIntPtr mask);
+        [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
+        public const uint ES_CONTINUOUS = 0x80000000, ES_SYSTEM_REQUIRED = 0x00000001;
+    }
+
+    // RogControl's own load, in the spirit of CoreCycler's single-thread tests: one thread pinned to the core, cycling
+    // through a heavy vector phase (FMA on 256 or 512-bit registers), a light integer phase that lets the core boost highest,
+    // a cache/memory phase, and a short idle pause (boost and idle transitions are where a too-low Curve Optimizer value
+    // usually fails). Every chunk of work is checked against results computed at the start with the Curve Optimizer at 0;
+    // a different result means the core calculated wrongly.
+    public sealed class BuiltinLoad : ICoreLoad
+    {
+        public static bool UseAvx512 = Avx512F.IsSupported;
+        public string Name { get { return _lightOnly ? "built-in (light integer load)" : "built-in (light + " + (UseAvx512 && Avx512F.IsSupported ? "AVX-512" : Fma.IsSupported ? "AVX2/FMA" : "SSE") + " + cache + idle)"; } }
+
+        // Reference results, worked out once per session on core 0 with the Curve Optimizer at 0 (Prepare).
+        static ulong _refInt, _refFp, _refMem;
+        static bool _prepared;
+        static readonly double[] FpA = new double[2048], FpB = new double[2048];
+        static readonly uint[] Mem = new uint[2 * 1024 * 1024]; // 8 MB: past L2, into L3
+
+        // lightOnly: just the integer phase without pauses, for measuring the highest single-core boost clock.
+        readonly bool _lightOnly;
+        public BuiltinLoad(bool lightOnly = false) { _lightOnly = lightOnly; }
+
+        Thread _thread;
+        volatile bool _stop;
+        volatile string _error;
+        long _beat;
+
+        // force: work the references out again (the Curve Optimizer tester does it right after setting every core to 0).
+        public static void Prepare(bool force = false)
+        {
+            if (_prepared && !force) return;
+            var r = new Random(12345);
+            for (int i = 0; i < FpA.Length; i++) { FpA[i] = r.NextDouble() + 0.5; FpB[i] = r.NextDouble() * 1e-3; }
+            uint x = 2463534242;
+            for (int i = 0; i < Mem.Length; i++) { x ^= x << 13; x ^= x >> 17; x ^= x << 5; Mem[i] = x; }
+            ulong a = 0, b = 0, c = 0;
+            var t = new Thread(() =>
+            {
+                Pin(0);
+                a = IntChunk(7);
+                b = FpChunk();
+                c = MemChunk(11);
+            });
+            t.Start();
+            t.Join();
+            _refInt = a; _refFp = b; _refMem = c;
+            _prepared = true;
+        }
+
+        static void Pin(int cpu)
+        {
+            Thread.BeginThreadAffinity();
+            Native.SetThreadAffinityMask(Native.GetCurrentThread(), new UIntPtr(1UL << cpu));
+        }
+
+        // Integer: multiply, rotate and xor in registers; about 100 ms on a fast core.
+        static ulong IntChunk(ulong seed)
+        {
+            ulong h = seed * 0x9E3779B97F4A7C15UL, k = 0xC2B2AE3D27D4EB4FUL;
+            for (int i = 0; i < 40_000_000; i++)
+            {
+                h ^= k; h *= 0xFF51AFD7ED558CCDUL; h = (h << 31) | (h >> 33); k += h ^ (ulong)i;
+            }
+            return h ^ k;
+        }
+
+        // Floating point: four independent fused multiply-add chains over 16 KB (keeps the vector units full); bit-exact because
+        // the same instructions run in the same order every time. About 100-200 ms on a fast core.
+        static ulong FpChunk()
+        {
+            ulong sum = 0;
+            if (UseAvx512 && Avx512F.IsSupported)
+            {
+                var k = Vector512.Create(0.999999);
+                Vector512<double> a0 = default, a1 = default, a2 = default, a3 = default;
+                for (int rep = 0; rep < 120_000; rep++)
+                    for (int i = 0; i < FpA.Length; i += 32)
+                    {
+                        a0 = Avx512F.Multiply(Avx512F.FusedMultiplyAdd(Vector512.LoadUnsafe(ref FpA[i]), Vector512.LoadUnsafe(ref FpB[i]), a0), k);
+                        a1 = Avx512F.Multiply(Avx512F.FusedMultiplyAdd(Vector512.LoadUnsafe(ref FpA[i + 8]), Vector512.LoadUnsafe(ref FpB[i + 8]), a1), k);
+                        a2 = Avx512F.Multiply(Avx512F.FusedMultiplyAdd(Vector512.LoadUnsafe(ref FpA[i + 16]), Vector512.LoadUnsafe(ref FpB[i + 16]), a2), k);
+                        a3 = Avx512F.Multiply(Avx512F.FusedMultiplyAdd(Vector512.LoadUnsafe(ref FpA[i + 24]), Vector512.LoadUnsafe(ref FpB[i + 24]), a3), k);
+                    }
+                var t = Avx512F.Add(Avx512F.Add(a0, a1), Avx512F.Add(a2, a3));
+                for (int j = 0; j < 8; j++) sum = sum * 31 + (ulong)BitConverter.DoubleToInt64Bits(t.GetElement(j));
+            }
+            else if (Fma.IsSupported)
+            {
+                var k = Vector256.Create(0.999999);
+                Vector256<double> a0 = default, a1 = default, a2 = default, a3 = default;
+                for (int rep = 0; rep < 60_000; rep++)
+                    for (int i = 0; i < FpA.Length; i += 16)
+                    {
+                        a0 = Avx.Multiply(Fma.MultiplyAdd(Vector256.LoadUnsafe(ref FpA[i]), Vector256.LoadUnsafe(ref FpB[i]), a0), k);
+                        a1 = Avx.Multiply(Fma.MultiplyAdd(Vector256.LoadUnsafe(ref FpA[i + 4]), Vector256.LoadUnsafe(ref FpB[i + 4]), a1), k);
+                        a2 = Avx.Multiply(Fma.MultiplyAdd(Vector256.LoadUnsafe(ref FpA[i + 8]), Vector256.LoadUnsafe(ref FpB[i + 8]), a2), k);
+                        a3 = Avx.Multiply(Fma.MultiplyAdd(Vector256.LoadUnsafe(ref FpA[i + 12]), Vector256.LoadUnsafe(ref FpB[i + 12]), a3), k);
+                    }
+                var t = Avx.Add(Avx.Add(a0, a1), Avx.Add(a2, a3));
+                for (int j = 0; j < 4; j++) sum = sum * 31 + (ulong)BitConverter.DoubleToInt64Bits(t.GetElement(j));
+            }
+            else
+            {
+                double acc = 0;
+                for (int rep = 0; rep < 5000; rep++)
+                    for (int i = 0; i < FpA.Length; i++) acc = (acc + FpA[i] * FpB[i]) * 0.999999;
+                sum = (ulong)BitConverter.DoubleToInt64Bits(acc);
+            }
+            return sum;
+        }
+
+        // Cache and memory: a dependent random walk through 8 MB, so loads, stores and the cache hierarchy all take part.
+        static ulong MemChunk(uint seed)
+        {
+            uint idx = seed, h = 0;
+            int mask = Mem.Length - 1;
+            for (int i = 0; i < 6_000_000; i++)
+            {
+                uint v = Mem[idx & mask];
+                h = (h ^ v) * 0x01000193u;
+                idx = v ^ (uint)i;
+            }
+            return h;
+        }
+
+        public void Start(int cpu)
+        {
+            Prepare();
+            _stop = false;
+            _error = null;
+            _beat = Stopwatch.GetTimestamp();
+            _thread = new Thread(() => Run(cpu)) { IsBackground = true, Name = "RogControl core load", Priority = ThreadPriority.BelowNormal };
+            _thread.Start();
+        }
+
+        void Run(int cpu)
+        {
+            try
+            {
+                Pin(cpu);
+                var phase = Stopwatch.StartNew();
+                int step = 0;
+                while (!_stop)
+                {
+                    // About 20 s per phase: heavy vector work, light integer work (highest boost), cache walk, then a 2 s pause.
+                    long ms = phase.ElapsedMilliseconds;
+                    int p = _lightOnly ? 1 : (int)(ms / 20000 % 4);
+                    if (p == 0) { if (FpChunk() != _refFp) { _error = "wrong result in the vector (FMA) test"; return; } }
+                    else if (p == 1) { if (IntChunk(7) != _refInt) { _error = "wrong result in the integer test"; return; } }
+                    else if (p == 2) { if (MemChunk(11) != _refMem) { _error = "wrong result in the cache test"; return; } }
+                    else
+                    {
+                        for (int i = 0; i < 20 && !_stop; i++) Thread.Sleep(100);
+                        phase.Restart();
+                    }
+                    Interlocked.Exchange(ref _beat, Stopwatch.GetTimestamp());
+                    step++;
+                }
+            }
+            catch (Exception ex) { _error = "the test thread failed: " + ex.GetType().Name; }
+        }
+
+        public string Check()
+        {
+            if (_error != null) return _error;
+            double idle = (Stopwatch.GetTimestamp() - Interlocked.Read(ref _beat)) / (double)Stopwatch.Frequency;
+            if (idle > 30) return "the core stopped making progress for " + idle.ToString("0") + " s";
+            return null;
+        }
+
+        public void Dispose()
+        {
+            _stop = true;
+            if (_thread != null) _thread.Join(5000);
+        }
+    }
+
+    // y-cruncher's stress test (downloaded by the user), run like CoreCycler does it: a config file with Action "StressTest",
+    // one logical core in LogicalCores, and the process pinned to that core. RogControl cannot read y-cruncher's console, so an
+    // error shows as the process ending, or as it stopping to use the CPU (it stops on the first error with StopOnError).
+    public sealed class YCruncherLoad : ICoreLoad
+    {
+        readonly string _exe;
+        Process _p;
+        TimeSpan _lastCpu;
+        DateTime _lastCpuAt, _started;
+        int _idleChecks;
+
+        public YCruncherLoad(string exe) { _exe = exe; }
+        public string Name { get { return "y-cruncher (" + Path.GetFileNameWithoutExtension(_exe) + ")"; } }
+
+        // The y-cruncher binaries for this folder (y-cruncher.exe's folder, or its Binaries subfolder).
+        public static string[] Binaries(string folder)
+        {
+            try
+            {
+                string bin = Path.Combine(folder ?? "", "Binaries");
+                if (!Directory.Exists(bin)) return new string[0];
+                return Directory.GetFiles(bin, "*.exe").OrderBy(x => x).ToArray();
+            }
+            catch { return new string[0]; }
+        }
+
+        public void Start(int cpu)
+        {
+            string dir = Path.GetDirectoryName(_exe);
+            string cfg = Path.Combine(Log.Dir, "ycruncher-stress.cfg");
+            File.WriteAllLines(cfg, new[]
+            {
+                "{",
+                "    Action : \"StressTest\"",
+                "    StressTest : {",
+                "        AllocateLocally : \"true\"",
+                "        LogicalCores : [" + cpu + "]",
+                "        TotalMemory : 13418572",
+                "        SecondsPerTest : 60",
+                "        SecondsTotal : 0",
+                "        StopOnError : \"true\"",
+                "        Tests : [",
+                "            \"BKT\"", "            \"BBP\"", "            \"SFTv4\"", "            \"SNT\"",
+                "            \"SVT\"", "            \"FFTv4\"", "            \"N63\"", "            \"VT3\"",
+                "        ]",
+                "    }",
+                "}"
+            });
+            var psi = new ProcessStartInfo(_exe, "priority:-1 config \"" + cfg + "\"") { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Minimized, WorkingDirectory = dir };
+            _p = Process.Start(psi);
+            try { _p.ProcessorAffinity = new IntPtr(1L << cpu); } catch (Exception ex) { Log.Warn("y-cruncher could not be pinned to CPU " + cpu + ": " + ex.Message); }
+            _started = DateTime.Now;
+            _lastCpuAt = DateTime.Now;
+            _lastCpu = TimeSpan.Zero;
+        }
+
+        public string Check()
+        {
+            if (_p == null) return "y-cruncher did not start";
+            try
+            {
+                _p.Refresh();
+                if (_p.HasExited) return "y-cruncher ended by itself (exit code " + _p.ExitCode + ") - an error or a crash of the test";
+                var now = _p.TotalProcessorTime;
+                if ((DateTime.Now - _lastCpuAt).TotalSeconds >= 5)
+                {
+                    double used = (now - _lastCpu).TotalSeconds / (DateTime.Now - _lastCpuAt).TotalSeconds;
+                    _lastCpu = now;
+                    _lastCpuAt = DateTime.Now;
+                    // y-cruncher prepares for some seconds at the start; after that one core should stay busy.
+                    if ((DateTime.Now - _started).TotalSeconds > 30 && used < 0.3) _idleChecks++; else _idleChecks = 0;
+                    if (_idleChecks >= 3) return "y-cruncher stopped using the CPU (it stops at the first error found)";
+                }
+            }
+            catch (Exception ex) { return "y-cruncher could not be checked: " + ex.Message; }
+            return null;
+        }
+
+        public void Dispose()
+        {
+            try { if (_p != null && !_p.HasExited) _p.Kill(true); } catch { }
+            try { if (_p != null) _p.Dispose(); } catch { }
+            _p = null;
+        }
+    }
+}

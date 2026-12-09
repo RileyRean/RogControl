@@ -43,6 +43,12 @@ CPU, GPU and optional mid fan follow max(CPU, GPU temperature) with curves you e
 - **CPU SMU limits** (like Universal x86 Tuning Utility): STAPM, slow and fast power, Tctl temperature, TDC and EDC current, capped at UXTU's highest preset for Fire Range (125 W sustained and slow, 145 W fast, 95 °C, 150–240 A). The card shows the limits the CPU works with right now, read from its PM table like G-Helper does. Because this laptop's firmware already controls the CPU power, the SMU limits are hidden and not sent unless you tick 'show anyway' (G-Helper also uses only one of the two).
 - Limits can be re-applied automatically; that waits for the start-up delay and stops after a suspected crash.
 
+### CPU tab
+- **Core statistics**: per physical core the clock now, minimum, average and maximum, the hottest temperature (per CCD when there is no per-core sensor), average load and highest power, plus every thread's load now, on average and at its highest. Collected from each sensor reading since RogControl started or since **Reset statistics**.
+- **Preferred cores**: the order Windows uses to put work on the fastest cores (CPPC preferred cores from the firmware, read from Windows' CPU sets or the System log). Ryzen Master's 'best core' stars are a different ranking.
+- **Single-core boost test**: a light load on one core at a time records the clock each core holds and ranks them. **All-core test**: every thread runs checked calculations, which shows the all-core clock, temperatures and power and finds cores that calculate wrongly. Neither writes anything to the CPU.
+- **Curve Optimizer test** (experimental, needs dry run off, the undervolt risk box and the crash guard): finds the lowest stable Curve Optimizer value per core the way CoreCycler's automatic mode and 1usmus' Hydra do it. One core at a time runs a single-thread load at a more negative value while the others stay at values that passed. A step fails on a wrong result, a WHEA hardware error, a stalled core or a freeze/restart; the core then gets its last passed value plus a safety margin. You choose the minutes per core and step, the step size, the margin, the lowest value to try, whether to start at 0 or at your settings, and the load: RogControl's built-in load (light, AVX-512/AVX2 and cache phases with idle pauses, every result checked) or y-cruncher's stress test (you download it and pick a binary). After a crash it marks the value as failed and waits for **Continue**. **Use these results** puts the values into the per-core Curve Optimizer settings; they are sent only when you apply them in the Advanced tab.
+
 ### Display and keyboard
 Refresh rate per situation (normal, gaming, battery, weak charger). Colour values can be typed in. **Local dimming** (Mini-LED) appears when the panel reports it, with panel overdrive. **Variable refresh rate** keeps the Windows switch on, and **G-Sync / GPU mode** switches the MUX between Ultimate (G-Sync on the built-in screen) and Standard; it needs a restart. Keyboard lighting has a colour wheel, typed values, brightness, presets, recent colours and saved favourites. Nothing is sent to the keyboard while dry run is on; the saved colour is sent when you turn dry run off.
 
@@ -91,6 +97,7 @@ The tag becomes the app version, and the updater only installs a tag newer than 
 - Crash guard: `tuning-active.txt` next to the settings while tuning is active, and `tuning-crash.txt` after a suspected crash until you confirm in the General tab
 - Profiles: `profiles\*.json` next to the settings
 - RogControl crash details: `crash-*.txt` next to the settings (the last 10)
+- CPU tab test results and the Curve Optimizer test progress: `cpu-tests.json` next to the settings
 - Your own transparency and animation settings while energy saver has them off: `visual-effects-original.json` next to the settings
 - Last prerequisite check and updates waiting for the next start: `prerequisites.txt` next to the settings; the starter writes its lines into `log.txt` as `Starter:`
 - Previous version after an update: `<program folder>.previous`

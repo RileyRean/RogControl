@@ -1,0 +1,524 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using RogControl.Models;
+
+namespace RogControl.Services
+{
+    // Per-core result of the single-core boost test and of the all-core test.
+    public class CoreScanResult
+    {
+        public int Core { get; set; }
+        public double AvgMhz { get; set; } = double.NaN;
+        public double MaxMhz { get; set; } = double.NaN;
+        public double MaxTemp { get; set; } = double.NaN;
+        public double MaxWatts { get; set; } = double.NaN;
+        public string Error { get; set; }
+    }
+
+    // One core in a Curve Optimizer test session.
+    public class CoreTune
+    {
+        public int Core { get; set; }
+        public int Stable { get; set; }          // the lowest value that passed so far (or the start value)
+        public int Step { get; set; }            // the current step size
+        public bool Done { get; set; }
+        public int? Final { get; set; }          // the value to use: Stable plus the safety margin after a failure
+        public int Tests { get; set; }
+        public string Last { get; set; } = "";
+        public int? FailedAt { get; set; }
+    }
+
+    public class TuneSession
+    {
+        public string Mode { get; set; } = "tune";              // tune = search downwards, verify = test the start values once
+        public DateTime Started { get; set; }
+        public double MinutesPerStep { get; set; } = 6;
+        public string Load { get; set; } = "builtin";           // builtin or ycruncher
+        public string YCruncherExe { get; set; } = "";
+        public int StepSize { get; set; } = 5;
+        public bool Refine { get; set; } = true;
+        public int Margin { get; set; } = 3;
+        public int Floor { get; set; } = -30;
+        public List<CoreTune> Cores { get; set; } = new List<CoreTune>();
+        // Set while one step runs, cleared after it: still set at the next start means the PC went down during that step.
+        public int? RunningCore { get; set; }
+        public int RunningValue { get; set; }
+        public DateTime RunningSince { get; set; }
+        public bool WaitingAfterCrash { get; set; }
+        public bool Finished { get; set; }
+        public List<string> History { get; set; } = new List<string>();
+    }
+
+    public class TestResults
+    {
+        public DateTime ScanAt { get; set; }
+        public List<CoreScanResult> Scan { get; set; } = new List<CoreScanResult>();
+        public DateTime AllCoreAt { get; set; }
+        public List<CoreScanResult> AllCore { get; set; } = new List<CoreScanResult>();
+        public double AllCorePackageW { get; set; } = double.NaN;
+        public TuneSession Tune { get; set; }
+    }
+
+    // The CPU tab's tests: a single-core boost test (each core in turn), an all-core test, and the Curve Optimizer tester,
+    // which finds the lowest stable value per core like CoreCycler's automatic mode and 1usmus' Hydra do it: one core at a
+    // time under a single-thread load with the other cores at values that already passed, so a failure points at that core.
+    public static class CoreTuner
+    {
+        static Engine _e;
+        static CancellationTokenSource _cts;
+        static Task _job;
+        public static volatile bool Active;
+        public static string Status = "";
+        public static string JobName = "";
+        // The job the Status belongs to (kept after the job ended), so each card shows only its own messages.
+        public static string LastJob = "";
+        public static bool LastJobIsTune { get { return LastJob.StartsWith("Curve"); } }
+        public static TestResults Results = new TestResults();
+        public static event Action Changed;
+
+        static string FilePath { get { return Path.Combine(Log.Dir, "cpu-tests.json"); } }
+
+        static readonly JsonSerializerOptions Json = new JsonSerializerOptions { WriteIndented = true, NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.AllowNamedFloatingPointLiterals };
+
+        static void Save()
+        {
+            try { lock (Results) ConfigService.WriteAtomic(FilePath, JsonSerializer.Serialize(Results, Json)); }
+            catch (Exception ex) { Log.Warn("CPU test results not saved: " + ex.Message); }
+        }
+
+        static void Say(string m, bool log = true)
+        {
+            Status = m;
+            if (log) Log.Info("CPU test: " + m);
+            var t = Results.Tune;
+            if (log && t != null && JobName.StartsWith("Curve")) { lock (Results) { t.History.Add(DateTime.Now.ToString("HH:mm:ss") + "  " + m); if (t.History.Count > 400) t.History.RemoveAt(0); } }
+            var h = Changed;
+            if (h != null) h();
+        }
+
+        // At start: load the results and find out whether the PC went down during a Curve Optimizer step.
+        public static void Init(Engine e)
+        {
+            _e = e;
+            try { if (File.Exists(FilePath)) Results = JsonSerializer.Deserialize<TestResults>(File.ReadAllText(FilePath), Json) ?? new TestResults(); }
+            catch (Exception ex) { Log.Warn("CPU test results could not be read: " + ex.Message); Results = new TestResults(); }
+            var t = Results.Tune;
+            if (t != null && t.RunningCore.HasValue)
+            {
+                var c = t.Cores.FirstOrDefault(x => x.Core == t.RunningCore.Value);
+                bool pcDown = t.RunningSince.ToUniversalTime() < TuningGuard.BootUtc.AddMinutes(-1);
+                if (c != null && pcDown)
+                {
+                    Fail(t, c, t.RunningValue, "the PC crashed, froze or restarted");
+                    t.WaitingAfterCrash = true;
+                    LastJob = "Curve Optimizer test";
+                    Status = "The PC went down while core " + (c.Core + 1) + " was tested at " + t.RunningValue + ". That value is marked as failed. Press Continue when you are ready.";
+                    lock (Results) t.History.Add(DateTime.Now.ToString("HH:mm:ss") + "  " + Status);
+                    Log.Warn("CPU test: " + Status);
+                }
+                else { LastJob = "Curve Optimizer test"; Status = "The last Curve Optimizer test was interrupted (RogControl closed). Press Continue to go on."; }
+                t.RunningCore = null;
+                Save();
+            }
+        }
+
+        // Marks a failed step: refine with single steps, or finish the core with the safety margin.
+        static void Fail(TuneSession t, CoreTune c, int value, string why)
+        {
+            c.Last = "failed at " + value + ": " + why;
+            c.FailedAt = value;
+            if (t.Mode == "verify") { c.Done = true; c.Final = null; return; }
+            if (t.Refine && c.Step > 1) { c.Step = 1; return; }
+            c.Done = true;
+            c.Final = Math.Min(0, c.Stable + t.Margin);
+        }
+
+        static void Run(string name, Action<CancellationToken> body)
+        {
+            if (Active) return;
+            Active = true;
+            JobName = name;
+            LastJob = name;
+            _cts = new CancellationTokenSource();
+            var token = _cts.Token;
+            _job = Task.Run(() =>
+            {
+                // Keep the PC awake (no sleep in the middle of a test); released when the job ends.
+                Native.SetThreadExecutionState(Native.ES_CONTINUOUS | Native.ES_SYSTEM_REQUIRED);
+                try { body(token); }
+                catch (OperationCanceledException) { Say(name + " stopped."); }
+                catch (Exception ex) { Say(name + " failed: " + ex.Message); Log.Error("CPU test failed: " + ex); }
+                finally
+                {
+                    Native.SetThreadExecutionState(Native.ES_CONTINUOUS);
+                    Active = false;
+                    JobName = "";
+                    Save();
+                    var h = Changed;
+                    if (h != null) h();
+                }
+            });
+        }
+
+        public static void Stop()
+        {
+            if (_cts != null) _cts.Cancel();
+        }
+
+        // Called at exit: stops a running job and waits a little for it to put the values back.
+        public static void Shutdown()
+        {
+            Stop();
+            try { if (_job != null) _job.Wait(8000); } catch { }
+        }
+
+        // Waits for the next sensor reading of the Engine (one per poll) and returns it.
+        static CpuReading NextReading(CpuReading last, CancellationToken token)
+        {
+            for (int i = 0; i < 100; i++)
+            {
+                token.ThrowIfCancellationRequested();
+                var r = _e.Cpu;
+                if (r != null && !ReferenceEquals(r, last)) return r;
+                Thread.Sleep(100);
+            }
+            return _e.Cpu;
+        }
+
+        static void Wait(double seconds, CancellationToken token, Func<string> check = null, Action<CpuReading> sample = null)
+        {
+            var end = DateTime.UtcNow.AddSeconds(seconds);
+            CpuReading last = _e.Cpu;
+            while (DateTime.UtcNow < end)
+            {
+                token.ThrowIfCancellationRequested();
+                Thread.Sleep(250);
+                if (check != null)
+                {
+                    string err = check();
+                    if (err != null) throw new LoadError(err);
+                }
+                var r = _e.Cpu;
+                if (sample != null && r != null && !ReferenceEquals(r, last)) { sample(r); last = r; }
+            }
+        }
+
+        class LoadError : Exception { public LoadError(string m) : base(m) { } }
+
+        // ---------- single-core boost test ----------
+
+        public static string StartScan(double secondsPerCore)
+        {
+            if (Active) return "A test is already running.";
+            secondsPerCore = Math.Max(10, Math.Min(300, secondsPerCore));
+            Run("Single-core boost test", token =>
+            {
+                var cores = CpuTopology.Cores;
+                var list = new List<CoreScanResult>();
+                foreach (var c in cores)
+                {
+                    token.ThrowIfCancellationRequested();
+                    Say("Single-core boost test: core " + (c.Index + 1) + " of " + cores.Count + " (CPU " + c.Threads[0] + ")", false);
+                    var res = new CoreScanResult { Core = c.Index };
+                    double sum = 0; int n = 0;
+                    using (var load = new BuiltinLoad(true))
+                    {
+                        load.Start(c.Threads[0]);
+                        try
+                        {
+                            Wait(3, token, load.Check);
+                            Wait(secondsPerCore - 3, token, load.Check, r =>
+                            {
+                                if (c.Index >= r.Cores.Count) return;
+                                var cr = r.Cores[c.Index];
+                                if (!double.IsNaN(cr.Mhz)) { sum += cr.Mhz; n++; res.MaxMhz = double.IsNaN(res.MaxMhz) ? cr.Mhz : Math.Max(res.MaxMhz, cr.Mhz); }
+                                double t = !double.IsNaN(cr.Temp) ? cr.Temp : r.MaxTemp;
+                                if (!double.IsNaN(t)) res.MaxTemp = double.IsNaN(res.MaxTemp) ? t : Math.Max(res.MaxTemp, t);
+                                if (!double.IsNaN(cr.Watts)) res.MaxWatts = double.IsNaN(res.MaxWatts) ? cr.Watts : Math.Max(res.MaxWatts, cr.Watts);
+                            });
+                        }
+                        catch (LoadError le) { res.Error = le.Message; }
+                    }
+                    res.AvgMhz = n > 0 ? sum / n : double.NaN;
+                    list.Add(res);
+                }
+                lock (Results) { Results.Scan = list; Results.ScanAt = DateTime.Now; }
+                var best = list.Where(x => !double.IsNaN(x.AvgMhz)).OrderByDescending(x => x.AvgMhz).Take(3).Select(x => "core " + (x.Core + 1) + " " + (x.AvgMhz / 1000).ToString("0.00") + " GHz");
+                Say("Single-core boost test done. Fastest: " + string.Join(", ", best) + (list.Any(x => x.Error != null) ? ". ERRORS on " + string.Join(", ", list.Where(x => x.Error != null).Select(x => "core " + (x.Core + 1))) : "") + ".");
+            });
+            return null;
+        }
+
+        // ---------- all-core test ----------
+
+        public static string StartAllCore(double seconds)
+        {
+            if (Active) return "A test is already running.";
+            seconds = Math.Max(20, Math.Min(1800, seconds));
+            Run("All-core test", token =>
+            {
+                var cores = CpuTopology.Cores;
+                var loads = new List<KeyValuePair<int, BuiltinLoad>>();
+                var res = cores.Select(c => new CoreScanResult { Core = c.Index }).ToList();
+                var sums = new double[cores.Count];
+                var counts = new int[cores.Count];
+                double pkg = double.NaN;
+                try
+                {
+                    foreach (var c in cores)
+                        foreach (var cpu in c.Threads)
+                        {
+                            var l = new BuiltinLoad();
+                            l.Start(cpu);
+                            loads.Add(new KeyValuePair<int, BuiltinLoad>(c.Index, l));
+                        }
+                    Say("All-core test: " + loads.Count + " threads busy for " + seconds.ToString("0") + " s", false);
+                    Func<string> check = () =>
+                    {
+                        foreach (var kv in loads)
+                        {
+                            string err = kv.Value.Check();
+                            if (err != null && res[kv.Key].Error == null) res[kv.Key].Error = err;
+                        }
+                        // Keep going and report every core that went wrong; stop only when it gets too hot.
+                        var r = _e.Cpu;
+                        if (r != null && !double.IsNaN(r.MaxTemp) && r.MaxTemp >= 100) return "the CPU reached " + r.MaxTemp.ToString("0") + " °C";
+                        return null;
+                    };
+                    try
+                    {
+                        Wait(seconds, token, check, r =>
+                        {
+                            if (!double.IsNaN(r.PackageW)) pkg = double.IsNaN(pkg) ? r.PackageW : Math.Max(pkg, r.PackageW);
+                            for (int i = 0; i < cores.Count && i < r.Cores.Count; i++)
+                            {
+                                var cr = r.Cores[i];
+                                if (!double.IsNaN(cr.Mhz)) { sums[i] += cr.Mhz; counts[i]++; res[i].MaxMhz = double.IsNaN(res[i].MaxMhz) ? cr.Mhz : Math.Max(res[i].MaxMhz, cr.Mhz); }
+                                double t = !double.IsNaN(cr.Temp) ? cr.Temp : r.MaxTemp;
+                                if (!double.IsNaN(t)) res[i].MaxTemp = double.IsNaN(res[i].MaxTemp) ? t : Math.Max(res[i].MaxTemp, t);
+                                if (!double.IsNaN(cr.Watts)) res[i].MaxWatts = double.IsNaN(res[i].MaxWatts) ? cr.Watts : Math.Max(res[i].MaxWatts, cr.Watts);
+                            }
+                        });
+                    }
+                    catch (LoadError le) { Say("All-core test stopped early: " + le.Message); }
+                }
+                finally { foreach (var kv in loads) kv.Value.Dispose(); }
+                for (int i = 0; i < res.Count; i++) res[i].AvgMhz = counts[i] > 0 ? sums[i] / counts[i] : double.NaN;
+                lock (Results) { Results.AllCore = res; Results.AllCoreAt = DateTime.Now; Results.AllCorePackageW = pkg; }
+                var ok = res.Where(x => !double.IsNaN(x.AvgMhz)).ToList();
+                Say("All-core test done: " + (ok.Count > 0 ? "average " + (ok.Average(x => x.AvgMhz) / 1000).ToString("0.00") + " GHz, " : "")
+                    + (double.IsNaN(pkg) ? "" : "up to " + pkg.ToString("0") + " W package, ")
+                    + "hottest " + (res.Where(x => !double.IsNaN(x.MaxTemp)).Select(x => x.MaxTemp).DefaultIfEmpty(double.NaN).Max()).ToString("0") + " °C"
+                    + (res.Any(x => x.Error != null) ? ". ERRORS on " + string.Join(", ", res.Where(x => x.Error != null).Select(x => "core " + (x.Core + 1))) : ", no calculation errors") + ".");
+            });
+            return null;
+        }
+
+        // ---------- Curve Optimizer tester ----------
+
+        // What blocks a Curve Optimizer test, or null.
+        public static string CannotTune(AppSettings s)
+        {
+            if (s.DryRun) return "Dry run is on: the test has to send Curve Optimizer values. Turn dry run off first.";
+            if (!s.UvAck) return "Tick the undervolt risk box in the Advanced tab first.";
+            if (!s.UvCrashGuard) return "Turn the crash guard on (General tab) first: it keeps a crashing value from being applied again at the next start.";
+            var smu = RyzenSmu.Shared;
+            if (!smu.CanCurve) return "The Curve Optimizer is not available: " + (smu.Error.Length > 0 ? smu.Error : "the SMU did not answer") + ".";
+            return null;
+        }
+
+        public static string StartTune(TuneSession setup, bool fromSettings)
+        {
+            if (Active) return "A test is already running.";
+            var s = _e.Settings;
+            string why = CannotTune(s);
+            if (why != null) return why;
+            var cores = CpuTopology.Cores;
+            var start = fromSettings ? UndervoltService.Planned(s) : cores.Select(c => 0).ToList();
+            setup.Floor = Math.Max(s.UvFloor, Math.Min(0, setup.Floor));
+            setup.Started = DateTime.Now;
+            setup.Cores = cores.Select(c => new CoreTune { Core = c.Index, Stable = Math.Max(setup.Floor, start[c.Index]), Step = Math.Max(1, setup.StepSize) }).ToList();
+            setup.History = new List<string>();
+            lock (Results) Results.Tune = setup;
+            Save();
+            RunTune();
+            return null;
+        }
+
+        public static string Continue()
+        {
+            if (Active) return "A test is already running.";
+            var t = Results.Tune;
+            if (t == null || t.Finished) return "There is no unfinished Curve Optimizer test.";
+            string why = CannotTune(_e.Settings);
+            if (why != null) return why;
+            if (t.WaitingAfterCrash)
+            {
+                // The crash is explained by the test; the crash guard may let other tuning run again.
+                TuningGuard.Clear();
+                t.WaitingAfterCrash = false;
+            }
+            RunTune();
+            return null;
+        }
+
+        static List<int> Vector(TuneSession t, int testCore, int testValue)
+        {
+            return t.Cores.OrderBy(c => c.Core).Select(c => c.Core == testCore ? testValue : c.Done ? (c.Final ?? 0) : c.Stable).ToList();
+        }
+
+        // Puts the values back when a session stops: the user's own settings if they were applied in this session, otherwise 0.
+        static void RestoreUserValues()
+        {
+            var s = _e.Settings;
+            var vals = _e.Undervolt.AppliedAt != DateTime.MinValue && s.UvAck ? UndervoltService.Planned(s) : CpuTopology.Cores.Select(c => 0).ToList();
+            string r = UndervoltService.SendVector(vals, s);
+            Log.Info("CPU test: Curve Optimizer set back to " + string.Join(" ", vals) + (r == null ? "" : " (" + r + ")"));
+        }
+
+        static void RunTune()
+        {
+            var t = Results.Tune;
+            Run("Curve Optimizer test", token =>
+            {
+                var cpuOf = CpuTopology.Cores.ToDictionary(c => c.Index, c => c.Threads[0]);
+                // Results to compare against, worked out with the Curve Optimizer at 0 on every core.
+                string r0 = UndervoltService.SendVector(CpuTopology.Cores.Select(c => 0).ToList(), _e.Settings);
+                if (r0 != null) throw new Exception("the Curve Optimizer could not be set: " + r0);
+                BuiltinLoad.Prepare(true);
+                Say("Curve Optimizer test " + (t.Mode == "verify" ? "(checking the start values) " : "") + "started: " + t.MinutesPerStep + " min per core and step, load " + (t.Load == "ycruncher" ? "y-cruncher" : "built-in") + ", lowest value " + t.Floor + ", safety margin " + t.Margin + ".");
+                try
+                {
+                    while (true)
+                    {
+                        // One step per unfinished core per round, alternating between the CCDs so heat spreads.
+                        var round = t.Cores.Where(c => !c.Done)
+                            .OrderBy(c => CpuTopology.Cores[c.Core].CoreInCcd).ThenBy(c => CpuTopology.Cores[c.Core].Ccd).ToList();
+                        if (round.Count == 0) break;
+                        foreach (var c in round)
+                        {
+                            token.ThrowIfCancellationRequested();
+                            int value;
+                            if (t.Mode == "verify") value = c.Stable;
+                            else
+                            {
+                                if (c.Stable <= t.Floor) { c.Done = true; c.Final = c.Stable; c.Last = "reached the lowest value to try (" + t.Floor + ") without an error"; Save(); continue; }
+                                value = Math.Max(t.Floor, c.Stable - c.Step);
+                            }
+                            string err = TestOne(t, c, value, cpuOf[c.Core], token);
+                            c.Tests++;
+                            if (err == null)
+                            {
+                                if (t.Mode == "verify") { c.Done = true; c.Final = value; c.Last = "passed at " + value; }
+                                else { c.Stable = value; c.Last = "passed at " + value; }
+                                Say("Core " + (c.Core + 1) + " passed at " + value + ".");
+                            }
+                            else
+                            {
+                                Fail(t, c, value, err);
+                                Say("Core " + (c.Core + 1) + " FAILED at " + value + ": " + err + (c.Done ? (c.Final.HasValue ? " -> result " + c.Final : "") : " -> going on in single steps from " + c.Stable) + ".");
+                            }
+                            t.RunningCore = null;
+                            Save();
+                        }
+                    }
+                    t.Finished = true;
+                    Say("Curve Optimizer test finished. Results: " + string.Join("  ", t.Cores.Select(c => (c.Core + 1) + ":" + (c.Final.HasValue ? c.Final.ToString() : "fail"))) + ". Press 'Use these results' to put them into the Curve Optimizer settings.");
+                }
+                finally
+                {
+                    t.RunningCore = null;
+                    Save();
+                    RestoreUserValues();
+                }
+            });
+        }
+
+        // Tests one core at one value: the other cores stay at values that passed. Returns null when it passed.
+        static string TestOne(TuneSession t, CoreTune c, int value, int cpu, CancellationToken token)
+        {
+            var vec = Vector(t, c.Core, value);
+            string sent = UndervoltService.SendVector(vec, _e.Settings);
+            if (sent != null) throw new Exception("the Curve Optimizer could not be set: " + sent);
+            t.RunningCore = c.Core;
+            t.RunningValue = value;
+            t.RunningSince = DateTime.Now;
+            Save();
+            Say("Testing core " + (c.Core + 1) + " (CPU " + cpu + ") at " + value + " for " + t.MinutesPerStep + " min.", false);
+            var since = DateTime.Now;
+            ICoreLoad load = t.Load == "ycruncher" && File.Exists(t.YCruncherExe) ? (ICoreLoad)new YCruncherLoad(t.YCruncherExe) : new BuiltinLoad();
+            try
+            {
+                load.Start(cpu);
+                var lastWhea = DateTime.UtcNow;
+                Func<string> check = () =>
+                {
+                    string e = load.Check();
+                    if (e != null) return e;
+                    var r = _e.Cpu;
+                    if (r != null && !double.IsNaN(r.MaxTemp) && r.MaxTemp >= 100) return "the CPU reached " + r.MaxTemp.ToString("0") + " °C (stopped for safety)";
+                    if ((DateTime.UtcNow - lastWhea).TotalSeconds >= 20)
+                    {
+                        lastWhea = DateTime.UtcNow;
+                        string w = WheaSince(since);
+                        if (w != null) return w;
+                    }
+                    return null;
+                };
+                try { Wait(t.MinutesPerStep * 60, token, check); }
+                catch (LoadError le) { return le.Message; }
+                return WheaSince(since);
+            }
+            finally { load.Dispose(); }
+        }
+
+        // WHEA hardware errors (corrected ones too, like CoreCycler) logged since the step started.
+        static string WheaSince(DateTime since)
+        {
+            long ms = (long)Math.Max(1000, (DateTime.Now - since).TotalMilliseconds + 2000);
+            string o;
+            int c = Proc.Run("wevtutil", "qe System /q:\"*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger'] and TimeCreated[timediff(@SystemTime) <= " + ms + "]]]\" /c:5 /rd:true /f:xml", out o, 15000);
+            if (c != 0 || string.IsNullOrWhiteSpace(o) || o.IndexOf("<Event", StringComparison.Ordinal) < 0) return null;
+            var m = System.Text.RegularExpressions.Regex.Match(o, @"<EventID[^>]*>(\d+)</EventID>");
+            return "Windows logged a WHEA hardware error" + (m.Success ? " (event " + m.Groups[1].Value + ")" : "");
+        }
+
+        // Puts the results into the Curve Optimizer settings (per core). Values that failed even at the start stay as they were.
+        public static string UseResults()
+        {
+            var t = Results.Tune;
+            if (t == null) return "There are no results yet.";
+            var s = _e.Settings;
+            var vals = UndervoltService.Planned(s);
+            int used = 0;
+            foreach (var c in t.Cores)
+            {
+                int? v = c.Final ?? (c.Done ? (int?)null : c.Stable);
+                if (!v.HasValue || c.Core >= vals.Count) continue;
+                vals[c.Core] = v.Value;
+                used++;
+            }
+            s.UvPerCore = true;
+            s.UvCoreOffsets = vals;
+            if (vals.Min() < s.UvMin) s.UvMin = vals.Min();
+            _e.SettingsChanged();
+            Log.Info("CPU test results used as the per-core Curve Optimizer settings: " + string.Join(" ", vals));
+            return "Per-core values " + string.Join(" ", vals) + " are now the Curve Optimizer settings (Advanced tab). They are not sent yet: press 'Save and apply now' there. Leave 'Apply automatically at start' off until they have run stable for a while.";
+        }
+
+        public static void ClearTune()
+        {
+            if (Active) return;
+            lock (Results) Results.Tune = null;
+            Save();
+            Status = "";
+            var h = Changed;
+            if (h != null) h();
+        }
+    }
+}

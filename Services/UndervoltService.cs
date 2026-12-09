@@ -39,6 +39,8 @@ namespace RogControl.Services
 
         string Send(AppSettings s, bool dry, bool zero)
         {
+            // The Curve Optimizer tester owns the values while it runs; anything else would spoil its results.
+            if (CoreTuner.Active) return Set("Not changed: the Curve Optimizer test is running (CPU tab). Stop it first.");
             if (!s.UvAck && !zero) return Set("Not applied: tick the risk box first.");
             var cores = CpuTopology.Cores;
             var plan = zero ? cores.Select(c => 0).ToList() : Planned(s);
@@ -78,6 +80,25 @@ namespace RogControl.Services
             if (ok) Log.Info("Curve Optimizer set: " + sb);
             else Log.Warn("Curve Optimizer not fully accepted: " + sb);
             return Set(msg);
+        }
+
+        // Sends one value per physical core as given (the Curve Optimizer tester). Same limits as the settings: never positive,
+        // never below the floor. Returns null when every core accepted it, otherwise the problem.
+        public static string SendVector(IList<int> values, AppSettings s)
+        {
+            var cores = CpuTopology.Cores;
+            var smu = RyzenSmu.Shared;
+            if (!smu.CanCurve) return smu.Error.Length > 0 ? smu.Error : "the SMU is not available";
+            var bad = new List<string>();
+            for (int i = 0; i < cores.Count && i < values.Count; i++)
+            {
+                int v = Math.Max(s.UvFloor, Math.Min(0, values[i]));
+                var c = cores[i];
+                var r = smu.SetCurveCore(smu.Family == SmuFamily.Raphael ? c.Ccd : 0, smu.Family == SmuFamily.Raphael ? c.CoreInCcd : c.Index, v);
+                if (r != SmuResult.Ok) bad.Add("core " + (i + 1) + " " + RyzenSmu.Text(r));
+            }
+            if (values.Any(v => v < 0)) TuningGuard.Arm();
+            return bad.Count == 0 ? null : string.Join("; ", bad);
         }
 
         // Reads back the value of every core (only where the SMU offers it).
