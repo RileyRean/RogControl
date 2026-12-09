@@ -23,6 +23,8 @@ namespace RogControl.Services
         public double Load = double.NaN;
         public double Mhz = double.NaN;
         public double Temp = double.NaN;
+        // Power of this core in watts ('Core #n (SMU)' on AMD), NaN when not reported.
+        public double Watts = double.NaN;
         public double LoadSum;
         public int LoadCount;
         // Load of each logical core (thread) of this physical core, keyed by thread number (1, 2, ...).
@@ -148,6 +150,7 @@ namespace RogControl.Services
                         else if (s.SensorType == SensorType.Power)
                         {
                             if (name.IndexOf("Package", StringComparison.OrdinalIgnoreCase) >= 0 && v >= 0 && v < 1000) r.PackageW = v;
+                            else if (TryCore(name, out idx, out thr) && v >= 0 && v < 200) Core(cores, idx).Watts = v;
                         }
                         else if (s.SensorType == SensorType.Clock)
                         {
@@ -203,9 +206,10 @@ namespace RogControl.Services
                         c.ThreadLoads[j + 1] = src.Load;
                         if (!double.IsNaN(src.Load)) { loadSum += src.Load; loads++; }
                         if (!clockPerCore && !double.IsNaN(src.Mhz) && (double.IsNaN(c.Mhz) || src.Mhz > c.Mhz)) c.Mhz = src.Mhz;
+                        if (!clockPerCore && !double.IsNaN(src.Watts)) c.Watts = (double.IsNaN(c.Watts) ? 0 : c.Watts) + src.Watts;
                         if (!double.IsNaN(src.Temp) && (double.IsNaN(c.Temp) || src.Temp > c.Temp)) c.Temp = src.Temp;
                     }
-                    if (clockPerCore && t.Index < list.Count) c.Mhz = list[t.Index].Mhz;
+                    if (clockPerCore && t.Index < list.Count) { c.Mhz = list[t.Index].Mhz; c.Watts = list[t.Index].Watts; }
                     c.Load = loads > 0 ? loadSum / loads : double.NaN;
                     c.LoadSum = loadSum; c.LoadCount = loads;
                     result.Add(c);

@@ -76,7 +76,7 @@ namespace RogControl
 
         static TextBlock Head(string t)
         {
-            return new TextBlock { Text = t, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = UiExtras.Br("#A8A8A8"), Margin = new Thickness(0, 10, 0, 6) };
+            return new TextBlock { Text = t, FontSize = 13, FontWeight = FontWeights.SemiBold, Foreground = Ui.Muted, Margin = new Thickness(0, 10, 0, 6) };
         }
 
         static UniformGrid Row(int cols, params Border[] cards)
@@ -133,7 +133,7 @@ namespace RogControl
     {
         readonly Engine _e;
         readonly TextBlock _value = new TextBlock { FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = UiExtras.Br("#F0F0F0") };
-        readonly TextBlock _state = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), Foreground = UiExtras.Br("#A8A8A8") };
+        readonly TextBlock _state = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), Foreground = Ui.Muted };
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
 
         public FanStateCard(Engine e)
@@ -141,7 +141,7 @@ namespace RogControl
             _e = e;
             UiExtras.CardStyle(this, new Thickness(0, 0, 8, 8));
             var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = "Fan control (linked CPU and GPU temperature)", FontSize = 12, Foreground = UiExtras.Br("#A8A8A8") });
+            stack.Children.Add(new TextBlock { Text = "Fan control (linked CPU and GPU temperature)", FontSize = 12, Foreground = Ui.Muted });
             stack.Children.Add(_value);
             stack.Children.Add(_state);
             Child = stack;
@@ -159,12 +159,14 @@ namespace RogControl
         }
     }
 
+    // Diagnostics tab: one card with the main actions (run, copy report) and the rarely used log tools folded away,
+    // then the report and the live list of warnings and errors filling the rest of the tab.
     public class DiagnosticsView : UserControl
     {
         readonly Engine _e;
         readonly TextBox _report = new TextBox();
         readonly TextBox _problems = new TextBox();
-        readonly TextBlock _status = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+        readonly TextBlock _status = Ui.Status();
         readonly Button _run = new Button { Content = "Run diagnostics" };
 
         public DiagnosticsView(Engine e)
@@ -181,24 +183,26 @@ namespace RogControl
                 try { Process.Start("explorer.exe", "\"" + Log.Dir + "\""); }
                 catch (Exception ex) { _status.Text = ex.Message; }
             };
-            _status.Foreground = UiExtras.Br("#A8A8A8");
 
-            var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 8, 12, 4) };
-            bar.Children.Add(_run);
-            bar.Children.Add(copyReport);
-            bar.Children.Add(copyLog);
-            bar.Children.Add(folder);
-            bar.Children.Add(_status);
+            var card = Ui.Card(Ui.Stack(
+                Ui.Title("Diagnostics", _run, copyReport),
+                Ui.Note("Press 'Run diagnostics' while the slowdown or stutter is happening, then copy the report."),
+                Ui.Advanced(Ui.Stack(
+                    Ui.Note("The log files are kept in the log folder. Turn on the verbose log (Advanced tab) for more detail."),
+                    Ui.Buttons(copyLog, folder)), "More log tools"),
+                _status));
+            card.Margin = new Thickness(12, 12, 12, 4);
 
             StyleBox(_report);
             StyleBox(_problems);
-            _report.Text = "Press 'Run diagnostics' while the slowdown or stutter is happening, then copy the report.";
+            _report.Text = "The report appears here.";
 
             var grid = new Grid { Margin = new Thickness(12, 0, 12, 12) };
             grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(2, GridUnitType.Star) });
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            var label = new TextBlock { Text = "Warnings and errors from the log", Margin = new Thickness(0, 10, 0, 4), FontWeight = FontWeights.SemiBold };
+            var label = Ui.Section("Warnings and errors from the log");
+            label.Margin = new Thickness(0, 10, 0, 4);
             Grid.SetRow(_report, 0);
             Grid.SetRow(label, 1);
             Grid.SetRow(_problems, 2);
@@ -207,8 +211,8 @@ namespace RogControl
             grid.Children.Add(_problems);
 
             var dock = new DockPanel();
-            DockPanel.SetDock(bar, Dock.Top);
-            dock.Children.Add(bar);
+            DockPanel.SetDock(card, Dock.Top);
+            dock.Children.Add(card);
             dock.Children.Add(grid);
             Content = dock;
 
@@ -224,7 +228,7 @@ namespace RogControl
         {
             t.IsReadOnly = true;
             t.Background = UiExtras.Br("#0E0E12");
-            t.Foreground = UiExtras.Br("#E6E6E6");
+            t.Foreground = Ui.Text;
             t.FontFamily = new FontFamily("Consolas");
             t.TextWrapping = TextWrapping.Wrap;
             t.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
@@ -269,30 +273,29 @@ namespace RogControl
         }
     }
 
+    // Advanced tab: sensor and log settings, then the Curve Optimizer card.
     public class AdvancedView : UserControl
     {
         readonly Engine _e;
-        readonly CheckBox _noCap = new CheckBox { Content = "Never limit the CPU in Silent while a game or heavy work runs (keeps boost and full speed, even on a weak charger)" };
-        readonly TextBox _gpuPoll = new TextBox { Width = 70 };
-        readonly CheckBox _verbose = new CheckBox { Content = "Verbose log (adds debug detail such as sensor and powercfg readbacks)" };
-        readonly TextBlock _saved = new TextBlock { VerticalAlignment = VerticalAlignment.Center, Foreground = UiExtras.Br("#A8A8A8"), Margin = new Thickness(6, 0, 0, 0) };
+        readonly TextBox _gpuPoll = Ui.Number();
+        readonly CheckBox _verbose = Ui.Check("Verbose log (adds debug detail such as sensor and powercfg readbacks)");
+        readonly TextBlock _saved = Ui.Status();
 
         public AdvancedView(Engine e)
         {
             _e = e;
             var p = new StackPanel { Margin = new Thickness(18) };
 
-            p.Children.Add(Head("Performance guard and log"));
-            p.Children.Add(_noCap);
-            p.Children.Add(Line("GPU sensor refresh every (seconds, 0 = every poll)", _gpuPoll));
-            p.Children.Add(_verbose);
-            var saveRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
             var save = new Button { Content = "Apply advanced settings" };
             save.Click += (s, a) => { Save(); _saved.Text = "Saved " + DateTime.Now.ToString("HH:mm:ss"); };
-            saveRow.Children.Add(save);
-            saveRow.Children.Add(_saved);
-            p.Children.Add(saveRow);
-            p.Children.Add(Note("Variable refresh rate (Windows switch, G-Sync and the GPU mode) is in the Display tab."));
+            p.Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title("Sensors and log"),
+                Ui.Note("How often the GPU sensors are read and how much detail the log keeps."),
+                Ui.Row("GPU sensor refresh every", _gpuPoll, new TextBlock { Text = "seconds (0 = every poll)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }),
+                _verbose,
+                Ui.Note("Whether the CPU may be limited in Silent while a game runs is set on the Power tab. Variable refresh rate (Windows switch, G-Sync and the GPU mode) is on the Display tab."),
+                Ui.Buttons(save),
+                _saved)));
 
             p.Children.Add(new CurveOptimizerCard(e));
 
@@ -300,17 +303,6 @@ namespace RogControl
             IsVisibleChanged += (s, a) => { if (IsVisible) Load(); };
             SettingsEvents.Replaced += Load;
             Load();
-        }
-
-        static TextBlock Head(string t) { return new TextBlock { Text = t, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 6) }; }
-        static TextBlock Note(string t) { return new TextBlock { Text = t, Foreground = UiExtras.Br("#A8A8A8"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) }; }
-
-        static StackPanel Line(string label, FrameworkElement box)
-        {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 2) };
-            row.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 5, 10, 0) });
-            row.Children.Add(box);
-            return row;
         }
 
         static int ParseInt(string t, int def, int min, int max)
@@ -323,7 +315,6 @@ namespace RogControl
         void Load()
         {
             var s = _e.Settings;
-            _noCap.IsChecked = s.NoCapInGame;
             _gpuPoll.Text = s.GpuPollSeconds.ToString(CultureInfo.InvariantCulture);
             _verbose.IsChecked = s.VerboseLog;
         }
@@ -331,7 +322,6 @@ namespace RogControl
         void Save()
         {
             var s = _e.Settings;
-            s.NoCapInGame = _noCap.IsChecked == true;
             s.GpuPollSeconds = ParseInt(_gpuPoll.Text, 6, 0, 120);
             s.VerboseLog = _verbose.IsChecked == true;
             _e.SettingsChanged();

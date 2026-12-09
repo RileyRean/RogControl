@@ -26,8 +26,20 @@ namespace RogControl.Services
             menu.Items.Add("Reset CPU boost to Enabled", null, (s, e) => System.Threading.Tasks.Task.Run(() => BoostGuard.ResetToEnabled(_win.Engine.Settings.DryRun)));
             menu.Items.Add("Run diagnostics (report goes to the Log tab)", null, (s, e) => System.Threading.Tasks.Task.Run(() => Log.Info(DiagnosticsService.BuildReport(_win.Engine))));
             menu.Items.Add("Exit", null, (s, e) => UI(() => _win.ExitApp()));
-            _icon = new WinForms.NotifyIcon { Icon = SystemIcons.Application, Text = "RogControl", Visible = true, ContextMenuStrip = menu };
+            _icon = new WinForms.NotifyIcon { Icon = AppIcon(), Text = "RogControl", Visible = true, ContextMenuStrip = menu };
             _icon.DoubleClick += (s, e) => UI(() => _win.ShowFromTray());
+        }
+
+        // The logo in the small tray size, from the icon built into the app; Windows' default icon if that fails.
+        static Icon AppIcon()
+        {
+            try
+            {
+                var info = System.Windows.Application.GetResourceStream(new Uri("pack://application:,,,/Assets/RogControl.ico"));
+                if (info != null) using (var s = info.Stream) return new Icon(s, WinForms.SystemInformation.SmallIconSize);
+            }
+            catch (Exception ex) { Log.Debug("Tray icon not loaded: " + ex.Message); }
+            return SystemIcons.Application;
         }
 
         static void UI(Action a) { System.Windows.Application.Current.Dispatcher.Invoke(a); }

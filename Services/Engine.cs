@@ -207,6 +207,8 @@ namespace RogControl.Services
                 Heavy = _heavyCached;
             }
             else { Game = null; Heavy = null; }
+            // RogControl's own CPU tests count as heavy work: Turbo, no energy saver, no CPU cap.
+            if (CoreTuner.Active) Heavy = "RogControl " + CoreTuner.JobName + (Heavy != null ? ", " + Heavy : "");
             bool gaming = Game != null;
             // Games and heavy work (benchmarks, rendering) both get the performance profile and keep energy saver off.
             bool busyApp = gaming || Heavy != null;
@@ -216,7 +218,10 @@ namespace RogControl.Services
             GpuOk = gpu.Ok; GpuUtil = gpu.Ok ? gpu.Util : 0; GpuTemp = gpu.Ok ? gpu.Temp : double.NaN;
             GpuPowerW = gpu.Ok ? gpu.PowerW : double.NaN; GpuLimitW = gpu.Ok ? gpu.LimitW : double.NaN;
 
-            if (!_uvStartDone)
+            CpuStats.Add(Cpu);
+
+            // The Curve Optimizer tester owns the values while it runs.
+            if (!_uvStartDone && !CoreTuner.Active)
             {
                 if (!(s.UvApplyOnStart && s.UvAck))
                 {

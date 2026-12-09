@@ -19,7 +19,10 @@ namespace RogControl
             {
                 var panel = w.txDisplayLive.Parent as StackPanel;
                 if (panel == null) { Log.Warn("Display tab layout not recognised: local dimming and VRR cards not added"); return; }
-                panel.Children.Add(new BacklightCard(w));
+                // The first card after the tab's own controls keeps some space above it; the others use the Ui.Card margins.
+                var backlight = new BacklightCard(w);
+                backlight.Margin = new Thickness(0, 18, 0, 12);
+                panel.Children.Add(backlight);
                 panel.Children.Add(new VrrCard(w));
                 panel.Children.Add(new GpuModeCard(w));
             }
@@ -37,44 +40,38 @@ namespace RogControl
         const uint Miniled2 = 0x0005002E;
         const uint Overdrive = 0x00050019;
         const uint OverdriveSupport = 0x00050020;
-        static readonly Brush Grey = UiExtras.Br("#A8A8A8");
-
         readonly MainWindow _w;
-        readonly TextBlock _state = new TextBlock { FontSize = 15, TextWrapping = TextWrapping.Wrap };
-        readonly TextBlock _panel = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
-        readonly TextBlock _note = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-        readonly WrapPanel _buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        readonly TextBlock _odState = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
+        readonly TextBlock _state = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
+        readonly TextBlock _panel = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
+        readonly TextBlock _note = Ui.Status();
+        readonly WrapPanel _buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+        readonly TextBlock _odState = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
         readonly WrapPanel _odButtons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         uint _endpoint;
 
         public BacklightCard(MainWindow w)
         {
             _w = w;
-            UiExtras.CardStyle(this, new Thickness(0, 14, 0, 6));
-            var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = "Backlight, local dimming and overdrive", FontSize = 15, FontWeight = FontWeights.SemiBold });
-            stack.Children.Add(_state);
-            stack.Children.Add(_panel);
-            stack.Children.Add(_buttons);
-            stack.Children.Add(_odState);
-            stack.Children.Add(_odButtons);
-            var check = new Button { Content = "Check again", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) };
+            GeneralExtras.Style(this);
+            var check = new Button { Content = "Check again" };
             check.Click += (s, a) => { Probe(); _note.Text = ""; };
-            stack.Children.Add(check);
-            stack.Children.Add(_note);
-            stack.Children.Add(new TextBlock
-            {
-                Text = "This reads the same ASUS firmware controls as G-Helper. A laptop without a Mini-LED panel does not answer them, so 'no local dimming' here means the panel has no dimming zones. While Windows HDR is on, the panel decides the dimming itself and ignores this switch. Overdrive makes pixels switch faster (less blur, sometimes a little overshoot).",
-                Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0)
-            });
-            Child = stack;
+            Child = Ui.Stack(
+                Ui.Title("Local dimming and overdrive", check),
+                Ui.Note("Mini-LED local dimming and panel overdrive, switched in the ASUS firmware like G-Helper does. While Windows HDR is on, the panel ignores the dimming switch."),
+                _state,
+                _buttons,
+                _odState,
+                _odButtons,
+                Ui.Advanced(Ui.Stack(
+                    _panel,
+                    Ui.Note("A laptop without a Mini-LED panel does not answer the firmware's local dimming controls, so 'no local dimming' here means the panel has no dimming zones. While Windows HDR is on, the panel decides the dimming itself. Overdrive makes pixels switch faster (less blur, sometimes a little overshoot).")), "Screen details"),
+                _note);
 
             Probe();
             Task.Run(() => PanelName()).ContinueWith(t =>
             {
                 string name = t.Status == TaskStatus.RanToCompletion ? t.Result : "";
-                Dispatcher.BeginInvoke(new Action(() => _panel.Text = name.Length > 0 ? "Screen reported by Windows: " + name : ""));
+                Dispatcher.BeginInvoke(new Action(() => _panel.Text = name.Length > 0 ? "Screen reported by Windows: " + name : "Windows did not report the screen's name."));
             });
         }
 
@@ -202,27 +199,25 @@ namespace RogControl
     // A MUX change needs a Windows restart.
     public class GpuModeCard : Border
     {
-        static readonly Brush Grey = UiExtras.Br("#A8A8A8");
         readonly MainWindow _w;
-        readonly TextBlock _state = new TextBlock { FontSize = 15, TextWrapping = TextWrapping.Wrap };
-        readonly WrapPanel _buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-        readonly TextBlock _note = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        readonly TextBlock _state = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
+        readonly WrapPanel _buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+        readonly TextBlock _note = Ui.Status();
 
         public GpuModeCard(MainWindow w)
         {
             _w = w;
-            UiExtras.CardStyle(this, new Thickness(0, 14, 0, 6));
-            var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = "GPU mode and G-Sync (MUX switch)", FontSize = 15, FontWeight = FontWeights.SemiBold });
-            stack.Children.Add(_state);
-            stack.Children.Add(_buttons);
-            stack.Children.Add(_note);
-            stack.Children.Add(new TextBlock
-            {
-                Text = "G-Sync on the laptop screen needs Ultimate mode, because only then is the panel connected to the NVIDIA GPU; turn it on afterwards in the NVIDIA Control Panel (Display > Set up G-SYNC). In Standard mode the AMD graphics drive the screen; Adaptive-Sync / FreeSync is then set in AMD Software. Ultimate uses more power on battery, and Eco mode (NVIDIA off, Power tab) is not possible in Ultimate. External monitors on ports wired to the NVIDIA GPU keep G-Sync in both modes.",
-                Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0)
-            });
-            Child = stack;
+            GeneralExtras.Style(this);
+            Child = Ui.Stack(
+                Ui.Title("GPU mode and G-Sync (MUX switch)"),
+                Ui.Note("Ultimate connects the laptop screen to the NVIDIA GPU (needed for G-Sync on it); Standard (Optimus) uses the AMD graphics."),
+                _state,
+                _buttons,
+                GeneralExtras.Warning("A GPU mode change needs a Windows restart."),
+                Ui.Advanced(Ui.Stack(
+                    Ui.Note("G-Sync on the laptop screen needs Ultimate mode, because only then is the panel connected to the NVIDIA GPU; turn it on afterwards in the NVIDIA Control Panel (Display > Set up G-SYNC). In Standard mode the AMD graphics drive the screen; Adaptive-Sync / FreeSync is then set in AMD Software."),
+                    Ui.Note("Ultimate uses more power on battery, and Eco mode (NVIDIA off, Power tab) is not possible in Ultimate. External monitors on ports wired to the NVIDIA GPU keep G-Sync in both modes.")), "About G-Sync and the GPU modes"),
+                _note);
             Probe();
             IsVisibleChanged += (s, a) => { if (IsVisible) Probe(); };
         }
@@ -295,22 +290,14 @@ namespace RogControl
     // Variable refresh rate: the Windows switch RogControl can manage, plus shortcuts to the places where G-Sync and FreeSync are set.
     public class VrrCard : Border
     {
-        static readonly Brush Grey = UiExtras.Br("#A8A8A8");
-
         readonly MainWindow _w;
-        readonly CheckBox _vrr = new CheckBox { Content = "Keep the Windows variable refresh rate setting turned on" };
-        readonly TextBlock _status = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) };
+        readonly CheckBox _vrr = Ui.Check("Keep the Windows variable refresh rate setting turned on");
+        readonly TextBlock _status = Ui.Status();
 
         public VrrCard(MainWindow w)
         {
             _w = w;
-            UiExtras.CardStyle(this, new Thickness(0, 14, 0, 6));
-            var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = "Variable refresh rate (G-Sync / FreeSync)", FontSize = 15, FontWeight = FontWeights.SemiBold });
-            stack.Children.Add(_vrr);
-            stack.Children.Add(_status);
-
-            var bar = new StackPanel { Orientation = Orientation.Horizontal };
+            GeneralExtras.Style(this);
             var now = new Button { Content = "Check / apply now" };
             var gfx = new Button { Content = "Windows graphics settings" };
             var disp = new Button { Content = "Windows display settings" };
@@ -323,17 +310,13 @@ namespace RogControl
             };
             gfx.Click += (s, a) => Open("ms-settings:display-advancedgraphics");
             disp.Click += (s, a) => Open("ms-settings:display");
-            bar.Children.Add(now);
-            bar.Children.Add(gfx);
-            bar.Children.Add(disp);
-            stack.Children.Add(bar);
-
-            stack.Children.Add(new TextBlock
-            {
-                Text = "This switch lets windowed and borderless games use variable refresh. The driver setting itself is G-Sync in the NVIDIA Control Panel or FreeSync / Adaptive-Sync in AMD Software; RogControl cannot change those because that needs vendor interfaces that are not verified here. On the laptop screen G-Sync needs Ultimate GPU mode (card below). Games already running may need a restart after a change.",
-                Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0)
-            });
-            Child = stack;
+            Child = Ui.Stack(
+                Ui.Title("Variable refresh rate (G-Sync / FreeSync)", now),
+                Ui.Note("The Windows switch lets windowed and borderless games use variable refresh. Games already running may need a restart after a change."),
+                _vrr,
+                Ui.Buttons(gfx, disp),
+                Ui.Advanced(Ui.Note("The driver setting itself is G-Sync in the NVIDIA Control Panel or FreeSync / Adaptive-Sync in AMD Software; RogControl cannot change those because that needs vendor interfaces that are not verified here. On the laptop screen G-Sync needs Ultimate GPU mode (card below)."), "About G-Sync and FreeSync"),
+                _status);
 
             _vrr.Click += (s, a) => Save();
             IsVisibleChanged += (s, a) => { if (IsVisible) Load(); };

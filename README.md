@@ -1,8 +1,12 @@
 # RogControl
 
+<img src="Assets/logo-256.png" alt="RogControl logo" width="96">
+
 RogControl is a small Windows tray app for the **ASUS ROG Strix G16 (G614PW)**. It puts power profiles, battery charging, fans, refresh rate and keyboard lighting into one dark window, and hands control back to Windows whenever you ask. It is written in C# with WPF on .NET 10.
 
 > This is a personal project. Features that talk to firmware, the CPU's SMU, the keyboard, fans or the network are verified only on the author's laptop, and recent changes have not all been compiled or tested yet. **Dry run is on by default**: nothing is written until you switch it off.
+
+What changed in each version is in [CHANGES.md](CHANGES.md).
 
 ## Requirements
 - Windows 10 or 11 with **winget** (the 'App Installer' from the Microsoft Store, built into Windows 11). The app asks for administrator rights.
@@ -13,7 +17,7 @@ RogControl is a small Windows tray app for the **ASUS ROG Strix G16 (G614PW)**. 
 
 ## Install and update
 1. Download `RogControl.zip` from the Releases page, unzip it to a folder you keep, and start `RogControl.exe` (not `RogControl.App.exe`). The first start installs the .NET 10 Desktop Runtime and PawnIO with winget if they are missing; a small window shows what is being installed.
-2. In the General tab, enter the repository (`RileyRean/RogControl`) and a read-only access token (the repository is private), choose how often to check, and press **Save update settings**.
+2. In the General tab, open **Update settings** in the Updates card, enter the repository (`RileyRean/RogControl`) and a read-only access token (the repository is private), choose how often to check, and press **Save update settings**.
 3. **Check now** looks at the latest release. **Install update** downloads it, checks the checksum, closes RogControl, keeps your old version in `<folder>.previous`, copies the new files and starts it again through `RogControl.exe`, which first installs anything the new version needs (for example a newer .NET). Nothing is downloaded or installed while dry run is on.
 4. **Prerequisites** (General tab) shows the .NET and PawnIO versions, the last winget check and updates waiting for the next start. **Look for updates now** asks winget at once; **Install updates now** restarts RogControl through the starter and installs them. Dry run does not apply to prerequisites, because they change no laptop setting.
 
@@ -23,6 +27,10 @@ The token is stored as plain text in `settings.json`, so use a token that can on
 
 ## What it does
 
+RogControl has its own logo, used for the program files, the window, the taskbar, the tray icon and the starter.
+
+Most cards are laid out the same way: a title with the card's buttons on the right, a short note, the main settings, then fold-out sections (click the header with the arrow) for settings most people never change, and a status line at the bottom. Fold-outs usually start closed. Safety warnings are never folded away.
+
 ### Dashboard
 Sections for temperatures and load, fans, power/battery/screen, and CPU cores. CPU package power and GPU power (with the GPU's power limit) are shown live. Physical cores and threads are two separate cards. Each core tile shows load, clock, temperature, its CCD and the Windows CPU numbers of its threads. The thread card shows every thread either grouped in a box per core or in Windows order (CPU 0, 1, 2, ... like Task Manager) with the core written on each tile. A colour stripe marks the CCD (the V-Cache CCD is named), and pointing at a core lights up its threads. A profile selector sits at the top. A fan card shows the effective temperature and what the fan control is doing.
 
@@ -30,7 +38,9 @@ Sections for temperatures and load, fans, power/battery/screen, and CPU cores. C
 Save all settings (power, fans, battery, display, keyboard, undervolt, power limits, display colour) as a named profile in the General tab, and switch profiles there, at the top of the Dashboard or in the tray menu. Dry run, the undervolt risk box, start with Windows and the update settings are never changed by a profile, and the update token is not stored in profile files.
 
 ### Power tab
-Four buttons: **Auto, Silent, Balanced, Turbo**. Auto switches by itself: battery or a weak charger means Silent, a detected game or sustained load means Turbo, otherwise your idle profile. A profile sets CPU boost, the Windows power mode and optionally the ASUS firmware mode (experimental, off by default). With **Windows energy saver** ticked, energy saver is on whenever nothing heavy runs: a few minutes (default 2) after a game or heavy work ends, and after RogControl starts. It goes off as soon as a game starts, a benchmark, rendering, encoding or stress-test app from the heavy-work list runs (Cinebench, 3DMark, Blender, HandBrake, DaVinci Resolve, Premiere, OCCT, Prime95 and more; editable, `*` matches the start of a name), or the smoothed CPU or GPU load stays above 50% (adjustable). It is also off whenever Auto (or you) chose Turbo, because energy saver would hold the power mode at Best power efficiency. Heavy work also makes Auto use Turbo, like a game, but keeps the normal refresh rate. RogControl sets the power plan's energy saver threshold to 100% (Windows then keeps energy saver on all the time, plugged in and on battery; 0% while gaming) and turns on the Energy saver switch in Quick Settings at once. Optionally it also turns off transparency and animation effects and gives your own values back afterwards. 'Only in Silent' restricts it to the Silent profile. Switching energy saver by hand is respected until the next game starts or ends. Plugged in this needs Windows 11 24H2 or later. While a game runs, Silent uses the Turbo settings (unless you turn that off), and Eco mode keeps the NVIDIA GPU on. RogControl remembers your original boost values and restores them when it exits.
+Cards: Mode, Power profiles, Energy saver, Automatic switching, Windows CPU limits and Eco, Games and heavy work. Each card has its own **Apply** and **Reset**; the bar at the bottom applies or reverts all of them.
+
+Four buttons: **Auto, Silent, Balanced, Turbo**. Auto switches by itself: battery or a weak charger means Silent, a detected game or sustained load means Turbo, otherwise your idle profile. A profile sets CPU boost, the Windows power mode and optionally the ASUS firmware mode (experimental, off by default). With **Windows energy saver** ticked (Energy saver card), energy saver is on whenever nothing heavy runs: a few minutes (default 2) after a game or heavy work ends, and after RogControl starts. It goes off as soon as a game starts, a benchmark, rendering, encoding or stress-test app from the heavy-work list runs (Cinebench, 3DMark, Blender, HandBrake, DaVinci Resolve, Premiere, OCCT, Prime95 and more; editable, `*` matches the start of a name), or the smoothed CPU or GPU load stays above 50% (adjustable). It is also off whenever Auto (or you) chose Turbo, because energy saver would hold the power mode at Best power efficiency. Heavy work also makes Auto use Turbo, like a game, but keeps the normal refresh rate. RogControl sets the power plan's energy saver threshold to 100% (Windows then keeps energy saver on all the time, plugged in and on battery; 0% while gaming) and turns on the Energy saver switch in Quick Settings at once. Optionally it also turns off transparency and animation effects and gives your own values back afterwards. 'Only in Silent' restricts it to the Silent profile. Switching energy saver by hand is respected until the next game starts or ends. Plugged in this needs Windows 11 24H2 or later. While a game runs, Silent uses the Turbo settings (unless you turn that off in the Automatic switching card), and Eco mode keeps the NVIDIA GPU on. RogControl remembers your original boost values and restores them when it exits.
 
 ### Battery
 Health, capacity and cycle count, plus a charge limit written the same way G-Helper does it. With the limit switched off, RogControl leaves the firmware value alone (a limit set in MyASUS stays), except that it lifts a limit it set itself earlier in the session. A battery write self-test must pass first unless you bypass it. A low-wattage charger is detected from the battery driver, the ASUS USB-C flag, or battery drain while plugged in.
@@ -43,11 +53,55 @@ CPU, GPU and optional mid fan follow max(CPU, GPU temperature) with curves you e
 - **CPU SMU limits** (like Universal x86 Tuning Utility): STAPM, slow and fast power, Tctl temperature, TDC and EDC current, capped at UXTU's highest preset for Fire Range (125 W sustained and slow, 145 W fast, 95 °C, 150–240 A). The card shows the limits the CPU works with right now, read from its PM table like G-Helper does. Because this laptop's firmware already controls the CPU power, the SMU limits are hidden and not sent unless you tick 'show anyway' (G-Helper also uses only one of the two).
 - Limits can be re-applied automatically; that waits for the start-up delay and stops after a suspected crash.
 
+### CPU tab
+- **Core statistics**: per physical core the clock now, minimum, average and maximum, the hottest temperature (per CCD when there is no per-core sensor), average load and highest power. Every thread's load now, on average and at its highest is in the **Threads** fold-out. Collected from each sensor reading since RogControl started or since **Reset statistics**.
+- **Chip quality**: read straight from the processor: each core's factory-fused 'highest performance' value (CPPC, MSR 0xC00102B0, the value AMD's preferred-core order and Linux's amd-pstate use), the chip rank and maximum boost clock it means, side by side with Windows' preferred order, the single-core test clock and the Curve Optimizer result. The SMU's fused factory limits are shown as raw values (format not verified).
+- **Preferred cores**: a column in Core statistics and Chip quality. It is the order Windows uses to put work on the fastest cores (CPPC preferred cores from the firmware, read from Windows' CPU sets or the System log). Ryzen Master's 'best core' stars are a different ranking.
+- **Single-core boost test**: a light load on one core at a time records the clock each core holds and ranks them. **All-core test**: every thread runs checked calculations, which shows the all-core clock, temperatures and power and finds cores that calculate wrongly. Neither writes anything to the CPU.
+- **Curve Optimizer test** (experimental, needs dry run off, the undervolt risk box and the crash guard): finds the lowest stable Curve Optimizer value per core the way CoreCycler's automatic mode and 1usmus' Hydra do it. One core at a time runs a single-thread load at a more negative value while the others stay at values that passed. A step fails on a wrong result, a WHEA hardware error, a stalled core or a freeze/restart; the core then gets its last passed value plus a safety margin. You choose the minutes per core and step, the step size, the margin, the lowest value to try, whether to start at 0 or at your settings, and the load: RogControl's built-in load (light, AVX-512/AVX2 and cache phases with idle pauses, every result checked) or y-cruncher's stress test (you download it and pick a binary). You can also only check the start values once (pass or fail per core). The value under test is saved before it is sent, so after a crash RogControl marks it as failed and waits for **Continue**. If only RogControl closed during a step, every core is set back to 0 at the next start. Sleep, a CPU at 100 °C, or switching dry run, the risk box or the crash guard off stops the test; **Continue** goes on. When the test ends or stops, your own values (or 0) are put back. Cores that reach the lowest value to try without any error are marked; **Test these cores further** goes on with just those cores down to a lower value (below -50 only with 'Allow offsets below -50'). Only processor WHEA errors (18, 19) count, not PCI Express ones from the GPU or SSD. **Use these results** puts the values into the per-core Curve Optimizer settings; they are sent only when you apply them in the Advanced tab.
+
+```mermaid
+stateDiagram-v2
+    state "No test" as NoTest
+    state "Testing a step" as Step
+    state "Stopped, can continue" as Stopped
+    state "Waiting for Continue after a crash" as Crash
+    state "Interrupted, cores set to 0" as Interrupted
+    state "Finished" as Finished
+
+    [*] --> NoTest
+    NoTest --> Step: Start
+    Step --> Step: passed or failed, next core or value
+    Step --> Finished: every core done
+    Step --> Stopped: Stop, error, CPU at 100 °C, sleep, safety setting off, Windows shut down
+    Step --> Crash: PC went down, found at the next start
+    Step --> Interrupted: app closed while Windows kept running
+    Stopped --> Step: Continue
+    Crash --> Step: Continue, clears the crash guard
+    Interrupted --> Step: Continue
+    Finished --> Step: Test these cores further, cores at the lowest value
+    Finished --> Finished: Use these results
+    Finished --> NoTest: Clear
+    Stopped --> NoTest: Clear
+
+    note right of Step
+        The step is saved before the value is sent.
+        Other cores stay at values that passed.
+        Fails on a wrong result, WHEA 18 or 19,
+        a stalled load, or the PC going down.
+        Start always begins a new session.
+    end note
+    note left of Finished
+        Stopped and Finished put the user's
+        values back, or 0.
+    end note
+```
+
 ### Display and keyboard
 Refresh rate per situation (normal, gaming, battery, weak charger). Colour values can be typed in. **Local dimming** (Mini-LED) appears when the panel reports it, with panel overdrive. **Variable refresh rate** keeps the Windows switch on, and **G-Sync / GPU mode** switches the MUX between Ultimate (G-Sync on the built-in screen) and Standard; it needs a restart. Keyboard lighting has a colour wheel, typed values, brightness, presets, recent colours and saved favourites. Nothing is sent to the keyboard while dry run is on; the saved colour is sent when you turn dry run off.
 
 ### Advanced
-Performance guard, GPU polling and verbose log, plus the **Curve Optimizer** undervolt (PBO), sent directly to the CPU's SMU through PawnIO; no external tool is needed. Use one value for all cores or a value per core (cores are labelled with their CCD and threads). Only zero or negative offsets are accepted, down to -50 (where UXTU stops), or down to -100 after you tick 'Allow offsets below -50' and confirm a warning: digits get a minus sign automatically and positive values are blocked. Values below -50 are sent as typed; the CPU may limit them itself, which 'Read values from the CPU' shows. The CPU forgets the values at every restart. **Set all cores to 0 now** undoes it immediately.
+GPU polling and verbose log (the 'never limit the CPU in Silent while a game runs' setting is on the Power tab), plus the **Curve Optimizer** undervolt (PBO), sent directly to the CPU's SMU through PawnIO; no external tool is needed. Use one value for all cores or a value per core (cores are labelled with their CCD and threads). Only zero or negative offsets are accepted, down to -50 (where UXTU stops), or down to -100 after you tick 'Allow offsets below -50' and confirm a warning: digits get a minus sign automatically and positive values are blocked. Values below -50 are sent as typed; the CPU may limit them itself, which 'Read values from the CPU' shows. The CPU forgets the values at every restart. **Set all cores to 0 now** undoes it immediately.
 
 ### General
 - **Restore Windows values and stop automation** gives control back to Windows and turns off automatic power limits; a Curve Optimizer undervolt is set back to 0. **Reset Windows power plans** runs `powercfg /restoredefaultschemes`, which deletes custom plans.
@@ -75,13 +129,65 @@ The Diagnostics tab and tray menu produce a report: version and .NET, crashes of
 - **Update failed, folder in use:** close RogControl completely, start it again from its folder, then press Install update. Versions after 14.0.0 no longer lock the update folder.
 - **Update failed, copy error:** look for `<folder>.update-failed.txt`; the previous version is in `<folder>.previous`.
 
+## How it fits together
+`RogControl.exe` (the starter) installs what is missing and starts `RogControl.App.exe`. The app's Engine reads the sensors every few seconds, picks the power profile, switches energy saver and drives fans, charging and the display. Writes go to Windows, to the ASUS firmware (ATKACPI driver) and to the CPU's SMU through PawnIO. More diagrams are in [AI_README.md](AI_README.md).
+
+```mermaid
+flowchart LR
+    starter["RogControl.exe<br/>starter, .NET Framework 4.8"]
+    winget["winget<br/>.NET 10 Desktop Runtime, PawnIO"]
+    app["RogControl.App.exe<br/>App.xaml.cs"]
+    starter -- "missing or pending" --> winget
+    starter -- "then starts" --> app
+
+    subgraph ui["Window"]
+        mw["MainWindow<br/>XAML tabs, poll timer"]
+        views["Views installed at start<br/>Self-test, Advanced, Diagnostics,<br/>Power, Power limits, CPU,<br/>cards on Dashboard, Display, Fans,<br/>Keyboard and General"]
+    end
+    app --> mw
+    app --> views
+    app --> bg["UpdateService, PrerequisiteService,<br/>CoreTuner, TrayService"]
+
+    mw -- "every PollSeconds" --> engine["Engine tick"]
+    engine --> svc["SensorService, GameDetector,<br/>PowerManager, ChargeManager,<br/>FanLinkService, DisplayService,<br/>VrrService"]
+    views --> engine
+    bg -- "Curve Optimizer test" --> uv["UndervoltService"]
+    engine -- "undervolt at start" --> uv
+    uv --> smu["RyzenSmu"]
+    views -- "SMU limits, PM table" --> smu
+    views -- "Chip quality" --> cq["ChipQuality"]
+
+    subgraph hw["Drivers and firmware"]
+        pio1["PawnIO RyzenSMU module"]
+        pio2["PawnIO AMDFamily17 module"]
+        lhm["LibreHardwareMonitor<br/>on PawnIO"]
+        acpi["ASUS ATKACPI driver<br/>AsusAcpi"]
+        hid["Keyboard HID"]
+        win["Windows<br/>powercfg, power API, display, registry"]
+    end
+    smu --> pio1
+    cq --> pio2
+    cq -- "fused limits" --> smu
+    svc -- "CPU sensors" --> lhm
+    svc -- "fans, charge limit, firmware mode, Eco" --> acpi
+    views -- "ACPI limits, Mini-LED, MUX" --> acpi
+    svc --> win
+    mw -- "keyboard lighting" --> hid
+
+    cfg[("%APPDATA%/RogControl<br/>settings.json, profiles, cpu-tests.json,<br/>prerequisites.txt, log.txt")]
+    engine <--> cfg
+    bg <--> cfg
+    starter <--> cfg
+```
+
 ## Build
 Install the .NET 10 SDK. Open `RogControl.csproj` (the app) in Visual Studio 2026 or later as Administrator and press F5, or run `dotnet run --project RogControl.csproj` in an elevated terminal. The starter is `Launcher/RogControl.Launcher.csproj` (.NET Framework 4.8); for a full folder like a release, publish both into the same folder (see the workflow).
 
 ## Publishing a release
 The GitHub Actions workflow **Build and release** builds the framework-dependent x64 app (.NET 10) and the starter into one zip, writes its SHA-256 checksum and attaches both to a release.
-- Open **Actions, Build and release, Run workflow** and type a tag newer than the latest release, such as `v21.0.0`. The release is created if it does not exist.
+- Open **Actions, Build and release, Run workflow** and type a tag newer than the latest release, such as `v22.0.0`. The release is created if it does not exist.
 - Or publish a release by hand on GitHub; the workflow then attaches the files.
+- Copy the version's notes from [CHANGES.md](CHANGES.md) into the release text.
 The tag becomes the app version, and the updater only installs a tag newer than the installed version.
 
 ## Where things live
@@ -91,6 +197,7 @@ The tag becomes the app version, and the updater only installs a tag newer than 
 - Crash guard: `tuning-active.txt` next to the settings while tuning is active, and `tuning-crash.txt` after a suspected crash until you confirm in the General tab
 - Profiles: `profiles\*.json` next to the settings
 - RogControl crash details: `crash-*.txt` next to the settings (the last 10)
+- CPU tab test results and the Curve Optimizer test progress: `cpu-tests.json` next to the settings
 - Your own transparency and animation settings while energy saver has them off: `visual-effects-original.json` next to the settings
 - Last prerequisite check and updates waiting for the next start: `prerequisites.txt` next to the settings; the starter writes its lines into `log.txt` as `Starter:`
 - Previous version after an update: `<program folder>.previous`

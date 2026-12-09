@@ -150,6 +150,19 @@ namespace RogControl.Models
         // Favourite colours saved in the colour picker (hex RRGGBB, at most 10).
         public List<string> SavedColors { get; set; } = new List<string>();
 
+        // CPU tab: the last choices for the tests.
+        public double CpuScanSecondsPerCore { get; set; } = 30;
+        public double CpuAllCoreSeconds { get; set; } = 120;
+        public double CpuTuneMinutes { get; set; } = 6;
+        public int CpuTuneStep { get; set; } = 5;
+        public bool CpuTuneRefine { get; set; } = true;
+        public int CpuTuneMargin { get; set; } = 3;
+        public int CpuTuneFloor { get; set; } = -30;
+        public bool CpuTuneFromSettings { get; set; } = false;
+        public bool CpuTuneVerifyOnly { get; set; } = false;
+        public string CpuTuneLoad { get; set; } = "builtin";
+        public string YCruncherExe { get; set; } = "";
+
         public bool StartWithWindows { get; set; } = false;
         // The starter (RogControl.exe) checks the prerequisites (.NET Desktop Runtime, PawnIO) for updates with winget once a day.
         // Missing prerequisites are always installed, because the app cannot run without them.

@@ -8,14 +8,19 @@
     <Nullable>disable</Nullable>
     <LangVersion>latest</LangVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The logo: exe icon (Explorer, taskbar), window icon and tray icon all come from this one file. -->
+    <ApplicationIcon>Assets\RogControl.ico</ApplicationIcon>
     <!-- The app is RogControl.App.exe; RogControl.exe is the starter in Launcher/ (installs the prerequisites with winget, then starts the app). -->
     <AssemblyName>RogControl.App</AssemblyName>
     <RootNamespace>RogControl</RootNamespace>
     <!-- Version of local builds. Release builds get the tag as the version from the GitHub Actions workflow. Keep this at the latest release so a local build is never older than it. -->
-    <Version>20.0.0</Version>
+    <Version>21.0.0</Version>
     <!-- The starter is its own project. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);Launcher/**</DefaultItemExcludes>
   </PropertyGroup>
+    <ItemGroup>
+      <Resource Include="Assets\RogControl.ico" />
+    </ItemGroup>
     <ItemGroup>
       <PackageReference Include="System.Management" Version="10.0.15" />
       <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />

@@ -34,7 +34,8 @@ namespace RogControl
         readonly TextBlock _hexText = new TextBlock { FontFamily = new FontFamily("Consolas"), FontSize = 18, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         readonly WrapPanel _recent = new WrapPanel { MaxWidth = 260 };
         readonly WrapPanel _favs = new WrapPanel { MaxWidth = 260 };
-        readonly TextBlock _note = new TextBlock { Foreground = UiExtras.Br("#A8A8A8"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0), MaxWidth = 260 };
+        // Status line at the bottom of the card; MaxWidth keeps a long message from widening the left-aligned card.
+        readonly TextBlock _note = Ui.Status();
         readonly DispatcherTimer _debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
         readonly List<string> _recentHex = new List<string>();
         double _h, _s, _v = 1;
@@ -65,13 +66,11 @@ namespace RogControl
         public KeyboardColorHelper(MainWindow w)
         {
             _w = w;
-            Background = UiExtras.Br("#242424");
-            BorderBrush = UiExtras.Br("#373737");
-            BorderThickness = new Thickness(1);
-            CornerRadius = new CornerRadius(6);
-            Padding = new Thickness(14, 10, 14, 12);
-            Margin = new Thickness(0, 12, 0, 6);
+            GeneralExtras.Style(this);
+            // Placed between the tab's own controls, so it keeps some space above it too.
+            Margin = new Thickness(0, 12, 0, 12);
             HorizontalAlignment = HorizontalAlignment.Left;
+            _note.MaxWidth = 460;
 
             _wheel.Children.Add(new Image { Source = MakeWheel(), Width = Size, Height = Size, IsHitTestVisible = false });
             _dim.Width = Size;
@@ -82,7 +81,7 @@ namespace RogControl
 
             var left = new StackPanel { Margin = new Thickness(0, 0, 18, 0) };
             left.Children.Add(_wheel);
-            left.Children.Add(new TextBlock { Text = "Brightness of the colour", Foreground = UiExtras.Br("#A8A8A8"), FontSize = 12, Margin = new Thickness(0, 8, 0, 0) });
+            left.Children.Add(new TextBlock { Text = "Brightness of the colour", Foreground = Ui.Muted, Margin = new Thickness(0, 8, 0, 0) });
             left.Children.Add(_val);
 
             var top = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 10) };
@@ -94,7 +93,7 @@ namespace RogControl
 
             var favHead = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 6) };
             favHead.Children.Add(new TextBlock { Text = "Favourites", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-            var save = new Button { Content = "Save this colour", Margin = new Thickness(12, 0, 0, 0), Padding = new Thickness(10, 3, 10, 3) };
+            var save = new Button { Content = "Save this colour", Margin = new Thickness(12, 0, 0, 0) };
             save.Click += (s, a) => SaveFavourite();
             favHead.Children.Add(save);
 
@@ -106,16 +105,15 @@ namespace RogControl
             right.Children.Add(_recent);
             right.Children.Add(favHead);
             right.Children.Add(_favs);
-            right.Children.Add(new TextBlock { Text = "Click a favourite to use it, right-click to remove it. Up to " + MaxFavourites + " are kept.", Foreground = UiExtras.Br("#A8A8A8"), FontSize = 11, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 });
-            right.Children.Add(_note);
+            right.Children.Add(new TextBlock { Text = "Click a favourite to use it, right-click to remove it. Up to " + MaxFavourites + " are kept.", Foreground = Ui.Muted, FontSize = 11, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 });
 
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             row.Children.Add(left);
             row.Children.Add(right);
-            var all = new StackPanel();
-            all.Children.Add(new TextBlock { Text = "Colour picker", FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 8) });
-            all.Children.Add(row);
-            Child = all;
+            var intro = Ui.Note("Pick a colour on the wheel or below. It goes into the colour box and is sent live while lighting controls are ticked (not in dry run).");
+            intro.MaxWidth = 460;
+            intro.HorizontalAlignment = HorizontalAlignment.Left;
+            Child = Ui.Stack(Ui.Title("Colour picker"), intro, row, _note);
 
             _wheel.MouseLeftButtonDown += (s, a) => { _dragging = true; _wheel.CaptureMouse(); Pick(a.GetPosition(_wheel)); };
             _wheel.MouseMove += (s, a) => { if (_dragging) Pick(a.GetPosition(_wheel)); };

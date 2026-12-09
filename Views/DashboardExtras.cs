@@ -45,7 +45,7 @@ namespace RogControl
     {
         readonly Func<string> _text, _subText;
         readonly TextBlock _value = new TextBlock { FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = UiExtras.Br("#F0F0F0") };
-        readonly TextBlock _sub = new TextBlock { FontSize = 11, Foreground = UiExtras.Br("#A8A8A8"), TextWrapping = TextWrapping.Wrap };
+        readonly TextBlock _sub = new TextBlock { FontSize = 11, Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap };
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
 
         public LiveCard(string label, Func<string> text, Func<string> sub = null)
@@ -54,7 +54,7 @@ namespace RogControl
             _subText = sub;
             UiExtras.CardStyle(this, new Thickness(0, 0, 8, 8));
             var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = UiExtras.Br("#A8A8A8") });
+            stack.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = Ui.Muted });
             stack.Children.Add(_value);
             if (sub != null) stack.Children.Add(_sub);
             Child = stack;
@@ -94,10 +94,10 @@ namespace RogControl
             public Bar Bar;
         }
 
-        static readonly Brush Grey = UiExtras.Br("#A8A8A8");
-        static readonly Brush Cool = UiExtras.Br("#4FB477");
-        static readonly Brush Warm = UiExtras.Br("#E0A030");
-        static readonly Brush Hot = UiExtras.Br("#E05555");
+        static readonly Brush Grey = Ui.Muted;
+        static readonly Brush Cool = Ui.Good;
+        static readonly Brush Warm = Ui.Warn;
+        static readonly Brush Hot = Ui.Bad;
         static readonly Brush Edge = UiExtras.Br("#303030");
         static readonly Brush Lit = UiExtras.Br("#F0F0F0");
         static readonly Brush[] CcdColors = { UiExtras.Br("#4F8FE0"), UiExtras.Br("#B07AE0"), UiExtras.Br("#E0A030"), UiExtras.Br("#4FB477") };
@@ -105,16 +105,16 @@ namespace RogControl
         readonly Engine _e;
         readonly Border _coreCard = new Border();
         readonly Border _threadCard = new Border();
-        readonly TextBlock _summary = new TextBlock { FontSize = 15, TextWrapping = TextWrapping.Wrap };
+        readonly TextBlock _summary = new TextBlock { FontSize = 14, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
         readonly TextBlock _extra = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
-        readonly TextBlock _coreHead = new TextBlock { FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 0) };
-        readonly TextBlock _coreHint = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
+        readonly TextBlock _coreHead = new TextBlock { FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        readonly TextBlock _coreHint = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap };
         readonly UniformGrid _coreGrid = new UniformGrid { Margin = new Thickness(-3, 4, -3, 0) };
         readonly TextBlock _threadHead = new TextBlock { FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-        readonly TextBlock _threadHint = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
+        readonly TextBlock _threadHint = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap };
         readonly UniformGrid _threadGrid = new UniformGrid { Margin = new Thickness(-3, 4, -3, 0) };
-        readonly RadioButton _byCore = new RadioButton { Content = "Grouped by core", GroupName = "ThreadOrder", Margin = new Thickness(16, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center };
-        readonly RadioButton _byCpu = new RadioButton { Content = "By CPU number (like Task Manager)", GroupName = "ThreadOrder", VerticalAlignment = VerticalAlignment.Center };
+        readonly RadioButton _byCore = new RadioButton { Content = "Grouped by core", GroupName = "ThreadOrder", Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
+        readonly RadioButton _byCpu = new RadioButton { Content = "By CPU number (like Task Manager)", GroupName = "ThreadOrder", Margin = new Thickness(0), VerticalAlignment = VerticalAlignment.Center };
         readonly TextBlock _legend = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap };
         readonly List<CoreTile> _coreTiles = new List<CoreTile>();
         readonly List<Bar> _threadBars = new List<Bar>();
@@ -130,20 +130,25 @@ namespace RogControl
             UiExtras.CardStyle(_coreCard, new Thickness(0, 0, 8, 8));
             UiExtras.CardStyle(_threadCard, new Thickness(0, 0, 8, 8));
 
+            // Same form as the other cards: title first, the summary values, then the explanation and the tiles.
             var cores = new StackPanel();
+            cores.Children.Add(_coreHead);
             cores.Children.Add(_summary);
             cores.Children.Add(_extra);
-            cores.Children.Add(_coreHead);
             cores.Children.Add(_coreHint);
             cores.Children.Add(_coreGrid);
             cores.Children.Add(_legend);
             _coreCard.Child = cores;
 
+            // Title with the order choice on its right, like Ui.Title (whose text is fixed, while this one shows the count).
             var threads = new StackPanel();
-            var head = new StackPanel { Orientation = Orientation.Horizontal };
+            var head = new DockPanel { LastChildFill = true };
+            var order = new StackPanel { Orientation = Orientation.Horizontal };
+            order.Children.Add(_byCore);
+            order.Children.Add(_byCpu);
+            DockPanel.SetDock(order, Dock.Right);
+            head.Children.Add(order);
             head.Children.Add(_threadHead);
-            head.Children.Add(_byCore);
-            head.Children.Add(_byCpu);
             threads.Children.Add(head);
             threads.Children.Add(_threadHint);
             threads.Children.Add(_threadGrid);
@@ -154,7 +159,7 @@ namespace RogControl
 
             _byCore.IsChecked = e.Settings.DashThreadsByCore;
             _byCpu.IsChecked = !e.Settings.DashThreadsByCore;
-            RoutedEventHandler order = (s, a) =>
+            RoutedEventHandler pick = (s, a) =>
             {
                 bool byCore = _byCore.IsChecked == true;
                 if (byCore == _e.Settings.DashThreadsByCore) return;
@@ -163,8 +168,8 @@ namespace RogControl
                 _sig = "";
                 UpdateView(true);
             };
-            _byCore.Checked += order;
-            _byCpu.Checked += order;
+            _byCore.Checked += pick;
+            _byCpu.Checked += pick;
             SettingsEvents.Replaced += () =>
             {
                 _byCore.IsChecked = _e.Settings.DashThreadsByCore;
@@ -447,11 +452,11 @@ namespace RogControl
                     : "Core sensors (" + n + ") - Windows reports " + winCores + " physical cores";
                 _threadHead.Text = "Threads (" + (n * Math.Max(1, tc)) + ")";
                 _coreHint.Text = tc > 1
-                    ? "One tile per physical core with the average load of its " + tc + " threads. 'Threads' lists the Windows CPU numbers that run on this core."
+                    ? "One tile per physical core with the average load of its " + tc + " threads; 'Threads' lists the Windows CPU numbers that run on it."
                     : "One tile per core.";
                 _threadHint.Text = _e.Settings.DashThreadsByCore
-                    ? "One small tile per thread (logical processor, the CPU numbers Windows and Task Manager use), grouped in a box per physical core. Point at a core or a box to see which belong together."
-                    : "One small tile per thread in Windows CPU order (CPU 0, 1, 2, ... like Task Manager). The line under each bar names the physical core it runs on. Point at a tile to light up its core.";
+                    ? "One tile per thread (the CPU numbers Windows and Task Manager use), in a box per physical core. Point at a core or a box to see which belong together."
+                    : "One tile per thread in Windows CPU order, like Task Manager; each tile names its physical core. Point at a tile to light up its core.";
                 var ccds = CpuTopology.Ccds;
                 _legend.Text = ccds.Count >= 2 && CpuTopology.Cores.Count == n
                     ? "Colour stripe = CCD (core chiplet): " + string.Join(", ", ccds.Select(x => (x.Index == 0 ? "blue" : x.Index == 1 ? "purple" : "colour " + (x.Index + 1)) + " " + CcdName(x.Index) + " with " + x.CoreCount + " cores"))

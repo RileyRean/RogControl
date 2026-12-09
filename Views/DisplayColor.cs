@@ -151,11 +151,9 @@ namespace RogControl
 
     public class DisplayColorCard : Border
     {
-        static readonly Brush Grey = UiExtras.Br("#A8A8A8");
-
         readonly MainWindow _w;
-        readonly CheckBox _on = new CheckBox { Content = "Use these display colour settings" };
-        readonly TextBlock _status = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
+        readonly CheckBox _on = Ui.Check("Use these display colour settings");
+        readonly TextBlock _status = Ui.Status();
         readonly DispatcherTimer _debounce = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(150) };
         readonly System.Collections.Generic.List<Action> _refreshers = new System.Collections.Generic.List<Action>();
         bool _loading;
@@ -165,14 +163,8 @@ namespace RogControl
         public DisplayColorCard(MainWindow w)
         {
             _w = w;
-            UiExtras.CardStyle(this, new Thickness(0, 14, 0, 6));
-            var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = "Display colour", FontSize = 15, FontWeight = FontWeights.SemiBold });
-            stack.Children.Add(new TextBlock
-            {
-                Text = "Brightness, contrast and gamma for all colours together and for red, green and blue separately. Drag a slider or type a number in its box and press Enter. It changes the Windows gamma ramp of the main screen, so it works the same on AMD and NVIDIA graphics. It cannot change the panel's colour gamut. A colour calibration profile loader or a fullscreen game can reset it; RogControl re-applies it every 30 seconds and puts the normal colours back when it exits. If Windows refuses a setting, it is too far from normal. Nothing is applied while dry run is on.",
-                Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 6)
-            });
+            GeneralExtras.Style(this);
+            var reset = new Button { Content = "Reset all colour values" };
 
             _on.IsChecked = V.Enabled;
             _on.Click += (s, a) =>
@@ -182,16 +174,26 @@ namespace RogControl
                 if (!V.Enabled && !_w.Engine.Settings.DryRun) DisplayColorService.Reset();
                 ApplyNow();
             };
-            stack.Children.Add(_on);
 
-            var grid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 6, 0, 0) };
-            grid.Children.Add(Group("All colours", "#E6E6E6", 0));
-            grid.Children.Add(Group("Red", "#FF7A7A", 1));
-            grid.Children.Add(Group("Green", "#7AE08A", 2));
-            grid.Children.Add(Group("Blue", "#7AA8FF", 3));
-            stack.Children.Add(grid);
+            // All colours together is the usual control; the separate red, green and blue values are folded away.
+            var all = Group("All colours", Ui.Text, 0);
+            all.MaxWidth = 460;
+            all.HorizontalAlignment = HorizontalAlignment.Left;
+            var grid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 2, 0, 0) };
+            grid.Children.Add(Group("Red", UiExtras.Br("#FF7A7A"), 1));
+            grid.Children.Add(Group("Green", UiExtras.Br("#7AE08A"), 2));
+            grid.Children.Add(Group("Blue", UiExtras.Br("#7AA8FF"), 3));
 
-            var reset = new Button { Content = "Reset all colour values", HorizontalAlignment = HorizontalAlignment.Left };
+            Child = Ui.Stack(
+                Ui.Title("Display colour", reset),
+                Ui.Note("Brightness, contrast and gamma of the main screen through the Windows gamma ramp (works the same on AMD and NVIDIA). Drag a slider or type a value and press Enter; nothing is applied while dry run is on."),
+                _on,
+                all,
+                Ui.Advanced(Ui.Stack(
+                    grid,
+                    Ui.Note("This cannot change the panel's colour gamut. A colour calibration profile loader or a fullscreen game can reset it; RogControl re-applies it every 30 seconds and puts the normal colours back when it exits. If Windows refuses a setting, it is too far from normal.")), "Red, green and blue separately"),
+                _status);
+
             reset.Click += (s, a) =>
             {
                 V.Defaults();
@@ -199,9 +201,6 @@ namespace RogControl
                 DisplayColorService.Save();
                 ApplyNow();
             };
-            stack.Children.Add(reset);
-            stack.Children.Add(_status);
-            Child = stack;
 
             _debounce.Tick += (s, a) => { _debounce.Stop(); ApplyNow(); };
             SettingsEvents.Replaced += () =>
@@ -213,10 +212,10 @@ namespace RogControl
             };
         }
 
-        StackPanel Group(string title, string color, int idx)
+        StackPanel Group(string title, Brush color, int idx)
         {
             var p = new StackPanel { Margin = new Thickness(0, 6, 16, 6) };
-            p.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Foreground = UiExtras.Br(color) });
+            p.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Foreground = color });
             bool all = idx == 0;
             AddSlider(p, "Brightness", all ? -30 : -20, all ? 30 : 20, 1, 0, V.Brightness, idx);
             AddSlider(p, "Contrast", all ? 70 : 80, all ? 130 : 120, 1, 0, V.Contrast, idx);

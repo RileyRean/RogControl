@@ -20,6 +20,8 @@ namespace RogControl
             if (!PawnIoCheck.Confirm()) { Shutdown(); return; }
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             _win = new MainWindow();
+            try { _win.Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new System.Uri("pack://application:,,,/Assets/RogControl.ico")); }
+            catch (System.Exception ex) { Log.Debug("Window icon not set: " + ex.Message); }
             MainWindow = _win;
             Updater = new UpdateService(_win.Engine, () => _win.ExitApp());
             AddSelfTestTab(_win);
@@ -32,12 +34,15 @@ namespace RogControl
             DisplayExtras.Install(_win);
             DisplayColorExtras.Install(_win);
             LimitsExtras.Install(_win);
+            CpuTestExtras.Install(_win);
             Updater.Start();
             PrerequisiteService.Start(_win.Engine);
+            CoreTuner.Init(_win.Engine);
             if (_win.Engine.Settings.StartWithWindows) System.Threading.Tasks.Task.Run(() => StartupService.EnsureTarget());
             // Without this, hiding the window to the tray on close would block Windows logoff and shutdown.
             // The crash-guard marker is removed at once, because Windows may end the process before OnExit has finished.
-            SessionEnding += (s, a) => { TuningGuard.Disarm(); if (_win != null) _win.Exiting = true; };
+            // CoreTuner.Stop: a Windows shut down during a Curve Optimizer step must not look like a crash at the next start.
+            SessionEnding += (s, a) => { TuningGuard.Disarm(); CoreTuner.SessionEnding(); if (_win != null) _win.Exiting = true; };
             _tray = new TrayService(_win);
             if (!_win.Engine.Settings.StartMinimized) _win.Show();
         }
@@ -46,6 +51,7 @@ namespace RogControl
         {
             if (Updater != null) Updater.Dispose();
             PrerequisiteService.Stop();
+            CoreTuner.Shutdown();
             if (_tray != null) _tray.Dispose();
             if (_win != null) _win.Engine.Shutdown();
             base.OnExit(e);
