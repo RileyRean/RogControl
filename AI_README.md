@@ -13,15 +13,19 @@ WPF / .NET 10 tray app (RogControl.App.exe) with a .NET Framework 4.8 starter (R
 5. Do not change firmware device IDs or packet formats without a source. G-Helper is the reference.
 6. Never cap or throttle the CPU while a game runs (NoCapInGame). Silent never writes a boost value unless the user chose one.
 7. Undervolt and SMU limits: only zero or negative Curve Optimizer offsets, never below -50, or -100 with the owner's opt-in UvExtendedRange (confirmation dialog; never taken from a profile). AppSettings clamps to -100, UndervoltService and the UI to AppSettings.UvFloor. SMU writes go through Services/RyzenSmu.cs only; its mailbox addresses and command ids come from G-Helper (app/Pawn/RyzenSmu.cs) and Universal x86 Tuning Utility (RyzenAdj/SMU command tables). Do not add a command or CPU family without such a source. Every SMU write respects dry run, holds the Global\Access_PCI mutex and arms TuningGuard.
-8. Docs are README.md (humans) and this file only. There is no CHANGELOG; release notes go on the GitHub release. Update both files whenever behaviour changes.
+8. Docs are README.md (humans), this file (agents) and CHANGES.md (change notes per version, newest first; the GitHub release text can be copied from it). Update all three whenever behaviour changes. Keep the mermaid diagrams below true to the code.
 9. Avoid editing MainWindow.xaml / .xaml.cs (large). Add views in Views/ and install them from App.xaml.cs.
 10. Re-read your own code for compile errors before showing it. Each write needs its own confirmation, and parallel commits to main collide (not a fast-forward), so write one at a time.
 11. Start-up safety: automatic undervolt and power-limit writes wait UvStartDelayMinutes after start (counted as min(Windows uptime, app runtime) because Fast Startup keeps the tick counter running) and are skipped while TuningGuard suspects a crash. Keep both checks on every new automatic tuning write.
+12. Cards: build them from the Ui kit (Views/UiKit.cs), in this order: Ui.Title (actions on the right), one short Ui.Note, the main controls, Ui.Advanced fold-outs (closed by default) for rarely changed settings, the Ui.Status line last. Safety warnings (dry run, restart, data loss, crash risk) stay outside fold-outs (GeneralExtras.Warning). A card that is a Border subclass copies the look with UiExtras.CardStyle plus Padding 14,10,14,12, or GeneralExtras.Style. A setting lives on one tab only; elsewhere add a note that points to it.
 
 ## File map
-- App.xaml: dark styles, DkAccent brush, checkbox template (tick path centred in the 16 px inner box). App.xaml.cs: startup, SessionEnding, Self-test tab, then installs UiExtras, DashboardExtras, UiPatches, KeyboardColorHelper, GeneralExtras, FanExtras, DisplayExtras, DisplayColorExtras and LimitsExtras, then starts UpdateService and PrerequisiteService.
+- App.xaml: dark styles, DkAccent brush, checkbox template (tick path centred in the 16 px inner box), Expander style for Ui.Advanced (flat header, chevron turns 90 degrees when open, body indented 18 px). App.xaml.cs: single-instance mutex, PawnIoCheck.Confirm, MainWindow with the window icon, UpdateService, Self-test tab, then installs UiExtras, DashboardExtras, UiPatches, KeyboardColorHelper, GeneralExtras, FanExtras, DisplayExtras, DisplayColorExtras, LimitsExtras and CpuTestExtras, then starts UpdateService, PrerequisiteService and CoreTuner.Init, hooks SessionEnding (TuningGuard.Disarm, CoreTuner.SessionEnding) and creates the TrayService. OnExit: updater, PrerequisiteService.Stop, CoreTuner.Shutdown, tray, Engine.Shutdown.
+- Tab order at runtime: Dashboard, Power, Power limits, CPU, Display, Battery, Fans, Keyboard lighting, General, Self-test, Advanced, Diagnostics, Log. The XAML parts of the Dashboard, Display, Battery, Fans, Keyboard and General tabs keep their own layout; the cards added to them use the Ui kit.
+- Assets/RogControl.ico (9 sizes, 16 to 256 px) is the only logo the code uses: ApplicationIcon of RogControl.csproj and Launcher/RogControl.Launcher.csproj (exe icons in Explorer and the taskbar), a WPF Resource for the window icon (App.xaml.cs) and the tray icon (TrayService.AppIcon, small icon size, SystemIcons.Application if loading fails). The starter's window takes its exe icon (Icon.ExtractAssociatedIcon). Assets/logo-256.png is for the README only.
+- Views/UiKit.cs: Ui (colours Text, Muted, Good, Warn, Bad, Accent; Card, Title, Section, Note, Status, Check, Number, Row, Buttons, Advanced, Stack). See rule 12.
 - MainWindow.xaml / .xaml.cs: main tabs and old tabs. The old Power tab is replaced at startup by Views/PowerView.cs; MainWindow.Patches.cs keeps its controls in sync.
-- Views/ExtraViews.cs: UiExtras (Install, CardStyle), DashboardLayout (regroups the cards into sections, hides the old Fans text line, power row with CPU and GPU watts), FanStateCard, DiagnosticsView, AdvancedView (performance guard, GPU poll, verbose log, CurveOptimizerCard).
+- Views/ExtraViews.cs: UiExtras (Install, Br brush cache, CardStyle), DashboardLayout (regroups the cards into sections, hides the old Fans text line, power row with CPU and GPU watts), FanStateCard, DiagnosticsView (one card: Run diagnostics and Copy report, 'More log tools' fold-out; report and live warnings below), AdvancedView ('Sensors and log' card: GPU poll and verbose log, with a note that NoCapInGame is on the Power tab and VRR on the Display tab; then CurveOptimizerCard). NoCapInGame has no checkbox on the Advanced tab any more; it is set only in the Power tab's Automatic switching card.
 - Views/DashboardExtras.cs: ProfileBar inserted at the top, LiveCard (value plus optional sub-line), CoresView (two cards: core tiles, and thread tiles grouped per core or in Windows CPU order (DashThreadsByCore); CCD colour stripes and hover highlighting from CpuTopology).
 - Views/PrerequisitesView.cs: PrerequisitesCard (General tab: versions, pending updates, daily check switch, 'Look for updates now', 'Install updates now' restarts through the starter with --prereqs-now --wait-pid=). Services/PrerequisiteService.cs: the app's daily winget check (list --upgrade-available only, never installs) writes pending=<ids> to prerequisites.txt; its Ids must match the starter's list.
 - Views/ProfilesView.cs: ProfileData, ProfileStore (%APPDATA%\RogControl\profiles\*.json: settings, power limits, display colour; Kept lists the properties a profile never changes), ProfileCard (top of General), ProfileBar (Dashboard). TrayService has a Profile submenu.
@@ -31,14 +35,16 @@ WPF / .NET 10 tray app (RogControl.App.exe) with a .NET Framework 4.8 starter (R
 - Energy saver: the Engine tick runs PowerManager.Decide first (no writes), then EnergySaverTick, then Apply, because energy saver locks the Windows power mode and must be off before a switch to Turbo. Engine.Busy = game, heavy work, the Turbo profile (chosen or about to be) or sustained load. If Apply had to skip the power mode while energy saver was on (OverlayPending), it is applied again once energy saver is off. On when nothing busy has run for EnergySaverDelayMinutes (EnergySaverOnlyInSilent limits it to Silent): ESBATTTHRESHOLD 100/100 plus the WNF Quick Settings toggle; off (threshold 0/0) while a game runs. Edge-triggered so manual switching is respected.
 - Services/CrashReport.cs: crash-*.txt files (AppDomain and UI exceptions; UI exceptions are handled so the app keeps running), and wevtutil queries for PC crashes (System 41/6008/1001) and RogControl crashes (Application 1000/1026). Shown in Diagnostics and the Self-test.
 - Power limits (Views/LimitsExtras.cs): ACPI ranges from G-Helper AsusACPI.cs (general values, not its 'G614 = Intel HX' raise), B1 removed, B0 only without NVIDIA (no C0), row 98 max = nvidia-smi power.max_limit - base (0x00120099) - 25. SMU ranges capped at UXTU's Dragon/Fire Range 'Extreme' preset; SMU rows hidden and not sent while the firmware has A0, unless PlFile.ShowSmu. RyzenSmu.ReadPmLimits reads STAPM/fast/slow/Tctl from the PM table (G-Helper GetPowerLimits indexes: 0, 2, 4, Tctl 10 for 0x54/0x62 tables). Apply refuses sustained > slow > fast inversions. Per-core Curve Optimizer is sent 20-bit (UXTU BuildCoperArg).
-- CPU tab: Views/CpuTestView.cs (CpuTestExtras installs it after Power limits; TextTable helper), Services/CpuStats.cs (per-core and per-thread stats fed by Engine.TickCore via CpuStats.Add; PreferredCores from GetSystemCpuSetInformation SchedulingClass, else Kernel-Processor-Power event 55), Services/CoreLoad.cs (BuiltinLoad: pinned thread, integer/FMA/cache phases plus idle, results checked against references made with CO 0; YCruncherLoad: CoreCycler-style StressTest config, process pinned, error = process ends or stops using the CPU), Services/CoreTuner.cs (single-core boost test, all-core test, Curve Optimizer tester; state in cpu-tests.json; RunningCore is saved before each step, so a value that was running when the PC went down is marked failed at the next start and the test waits for Continue, which also clears TuningGuard). While CoreTuner.Active, UndervoltService.Send refuses other Curve Optimizer writes, the Engine skips the undervolt at start and treats the test as heavy work (Turbo, no energy saver). The tester only writes through UndervoltService.SendVector (never positive, never below UvFloor) and puts the user's values (or 0) back when it ends. Sources: CoreCycler (github.com/sp00n/corecycler) for the method and y-cruncher config, Hydra (1usmus) for the idea.
-- Services/ChipQuality.cs: CPPC_CAP1 (MSR 0xC00102B0) per core through PawnIO's AMDFamily17 module (on its read allowlist in PawnIO.Modules), read on a thread pinned to the core; max clock = registry ~MHz x highest / nominal. Fused SMU limits through RyzenSmu.ReadFused (UXTU AM5 get-pbo-fused-* 0xD9-0xDE, read-only allowlist). The tester restores UndervoltService.UserVector (what the user's settings last sent), marks cores that reached the floor (ReachedFloor, ExtendBelow), and counts only WHEA 18/19.
+- CPU tab: Views/CpuTestView.cs (CpuTestExtras installs it after Power limits; TextTable helper; cards Core statistics with a Preferred column and a Threads fold-out, Chip quality, Core tests, Curve Optimizer test per core with Start, Stop, Continue, Use these results, Clear, and 'Test these cores further' for cores that reached the floor; all choices are saved in AppSettings.Cpu*), Services/CpuStats.cs (per-core and per-thread stats fed by Engine.TickCore via CpuStats.Add; PreferredCores from GetSystemCpuSetInformation SchedulingClass, else Kernel-Processor-Power event 55), Services/CoreLoad.cs (BuiltinLoad: pinned thread, integer/FMA/cache phases plus idle, results checked against references made with CO 0; YCruncherLoad: CoreCycler-style StressTest config, process pinned, error = process ends or stops using the CPU), Services/CoreTuner.cs (single-core boost test, all-core test, Curve Optimizer tester; state in cpu-tests.json; RunningCore is saved before each step's value is sent, so a value that was running when the PC went down (step started before this boot) is marked failed at the next start and the test waits for Continue, which also clears TuningGuard; if only the app ended, every core is set back to 0 at the next start; SessionEnding clears RunningCore so a Windows shut down is not a crash; a sleep gap over 30 s, 100 °C, an error, or dry run, UvAck or UvCrashGuard switched off stop the test; the PC is kept awake while a job runs). While CoreTuner.Active, UndervoltService.Send refuses other Curve Optimizer writes, the Engine skips the undervolt at start and treats the test as heavy work (Turbo, no energy saver). The tester only writes through UndervoltService.SendVector (never positive, never below UvFloor) and puts the user's values (or 0) back when it ends. Sources: CoreCycler (github.com/sp00n/corecycler) for the method and y-cruncher config, Hydra (1usmus) for the idea.
+- Services/ChipQuality.cs: CPPC_CAP1 (MSR 0xC00102B0) per core through PawnIO's AMDFamily17 module (from the LibreHardwareMonitorLib resources; on its read allowlist in PawnIO.Modules), read on a thread pinned to the core; max clock = registry ~MHz x highest / nominal; rank by highest value. Fused SMU limits through RyzenSmu.ReadFused (UXTU AM5 get-pbo-fused-* 0xD9, 0xDA, 0xDB, 0xDC, 0xDE; read-only allowlist FusedQueries; Raphael family only), shown as raw values.
+- Curve Optimizer tester details (Services/CoreTuner.cs): it restores UndervoltService.UserVector (what the user's settings last sent; 0 when there is none or UvAck is off), up to 4 tries 500 ms apart; marks cores that reached the floor (ReachedFloor, ExtendBelow); counts only WHEA 18/19; UseResults gives unfinished cores Stable + margin. Mode 'verify' tests the start values once. SendVector does not check dry run itself: CannotTune refuses dry run before every step, but RestoreUserValues still writes when dry run was switched on during a test.
 - Services/PowerNative.cs: power API reads (works for hidden settings; falls back to powercfg /qh, then /query), Windows power mode in effect, energy saver state and the Quick Settings energy saver toggle (WNF state, from G-Helper).
-- Views/CurveOptimizerView.cs: NegativeBox (typed negative-only box) and CurveOptimizerCard (all-core or per-core offsets, presets, read back).
-- Views/LimitsExtras.cs: StartupSafetyCard (General tab: delay, crash guard), PowerLimitStore, PowerLimitsView (Power limits tab: ASUS ACPI limits like G-Helper, SMU limits like UXTU).
+- Views/CurveOptimizerView.cs: NegativeBox (typed negative-only box) and CurveOptimizerCard (Border subclass; Save, Save and apply now, Read from CPU in the title; the crash warning stays visible; all-core or per-core offsets, presets, 'Set all cores to 0 now'; fold-outs 'Lowest offset and extended range', which opens by itself while UvExtendedRange is on, and 'How it works').
+- Views/LimitsExtras.cs: StartupSafetyCard (General tab: delay, crash guard; the crash alert and its clear button stay visible), PowerLimitStore, PowerLimitsView (Power limits tab: ASUS ACPI limits like G-Helper, SMU limits like UXTU; its own 30 s timer re-applies every 5 minutes when switched on, not in dry run, and only when TuningGuard.AutoAllowed).
 - Views/DisplayExtras.cs: BacklightCard (Mini-LED local dimming, both firmware variants, and panel overdrive), GpuModeCard (MUX / G-Sync), VrrCard. Views/DisplayColor.cs: gamma-ramp colour with typed values.
-- Views/FanExtras.cs: Fan response card in the Fans tab. Views/GeneralExtras.cs: reset and update cards. Views/KeyboardColorHelper.cs: colour picker. Views/PowerView.cs: new Power tab and UiPatches.
-- Services/Engine.cs: poll tick, dry-run change detection, settings migration, BoostGuard. PowerManager.cs: Silent/Balanced/Turbo decisions, apply, readbacks. FanLinkService.cs: temperature averaging, ramp, safety, firmware curve writes. SensorService.cs: LibreHardwareMonitor CPU read with per-thread loads, GPU through NVML with nvidia-smi fallback.
+- Views/FanExtras.cs: Fan response card in the Fans tab ('Fine tuning' fold-out). Views/GeneralExtras.cs: installs ProfileCard (top), ResetCard, UpdateCard (repository, token and check interval in the 'Update settings' fold-out) and PrerequisitesCard on the General tab; helpers Style (Ui.Card look for Border subclasses), Warning (visible warning line) and Note. Views/KeyboardColorHelper.cs: colour picker.
+- Views/PowerView.cs: UiPatches (renames 'Power and games' to Power and puts PowerView in it) and PowerView. Cards: Mode (Auto, Silent, Balanced, Turbo, live state), Power profiles, Energy saver (own card; delay, 'only in Silent', heavy-work load thresholds and visual effects), Automatic switching (idle profile, battery, charger, games, load triggers, NoCapInGame; fold-outs for thresholds and charger detection), Windows CPU limits and Eco, Games and heavy work (fold-outs for extra folders, the heavy-work list and the Steam games found). Each card has Apply and Reset in its title (PowerView.Card); the bar at the bottom has 'Apply all power settings' and 'Revert unsaved changes'.
+- Services/Engine.cs: poll tick, dry-run change detection, settings migration, BoostGuard. PowerManager.cs: Silent/Balanced/Turbo decisions, apply, readbacks. FanLinkService.cs: temperature averaging, ramp, safety, firmware curve writes. SensorService.cs: LibreHardwareMonitor CPU read with per-thread loads and per-core power ('Core #n (SMU)'), GPU through NVML with nvidia-smi fallback.
 - Services/UpdateService.cs: GitHub Releases check, download with token (no token on the redirect), SHA-256 check, cmd-script install with a <folder>.previous backup; per-update work folder under %TEMP%\RogControlUpdate; the app moves its working directory to the program folder first.
 - Services/RyzenSmu.cs: PawnIO RyzenSMU module (from the LibreHardwareMonitorLib resources), CPU family detection, Curve Optimizer and power-limit mailbox commands. Services/TuningGuard.cs: start delay and crash marker (%APPDATA%\RogControl\tuning-active.txt; a suspected crash is kept in tuning-crash.txt until the user confirms, so a normal exit in between cannot clear it). Services/CpuTopology.cs: cores, threads and L3 groups from GetLogicalProcessorInformation.
 - ChargeManager writes the charge limit to AsusBatteryLimitDeviceId from settings.json (the id the battery self-test checks), G-Helper's 0x00120057 by default.
@@ -52,8 +58,194 @@ WPF / .NET 10 tray app (RogControl.App.exe) with a .NET Framework 4.8 starter (R
 - Bridge from v18 and older (.NET 8, no starter): their updater copies the zip over the folder (robocopy /E) and starts <folder>\RogControl.exe, which is now the starter. Keep the starter's file name RogControl.exe for that reason. Newer updaters mirror the folder (/MIR) so old files do not stay.
 - Prerequisites are outside dry run (rule 3 exception): they install software and change no laptop setting.
 
+## Diagrams
+Checked against the code at 22.0.0. Change them with the code. Quote every node label.
+
+Architecture: the starter, App.xaml.cs wiring, the Engine, services and what they reach.
+
+```mermaid
+flowchart LR
+    starter["RogControl.exe<br/>starter, .NET Framework 4.8"]
+    winget["winget<br/>.NET 10 Desktop Runtime, PawnIO"]
+    app["RogControl.App.exe<br/>App.xaml.cs"]
+    starter -- "missing or pending" --> winget
+    starter -- "then starts" --> app
+
+    subgraph ui["Window"]
+        mw["MainWindow<br/>XAML tabs, poll timer"]
+        views["Views installed at start<br/>Self-test, Advanced, Diagnostics,<br/>Power, Power limits, CPU,<br/>cards on Dashboard, Display, Fans,<br/>Keyboard and General"]
+    end
+    app --> mw
+    app --> views
+    app --> bg["UpdateService, PrerequisiteService,<br/>CoreTuner, TrayService"]
+
+    mw -- "every PollSeconds" --> engine["Engine tick"]
+    engine --> svc["SensorService, GameDetector,<br/>PowerManager, ChargeManager,<br/>FanLinkService, DisplayService,<br/>VrrService"]
+    views --> engine
+    bg -- "Curve Optimizer test" --> uv["UndervoltService"]
+    engine -- "undervolt at start" --> uv
+    uv --> smu["RyzenSmu"]
+    views -- "SMU limits, PM table" --> smu
+    views -- "Chip quality" --> cq["ChipQuality"]
+
+    subgraph hw["Drivers and firmware"]
+        pio1["PawnIO RyzenSMU module"]
+        pio2["PawnIO AMDFamily17 module"]
+        lhm["LibreHardwareMonitor<br/>on PawnIO"]
+        acpi["ASUS ATKACPI driver<br/>AsusAcpi"]
+        hid["Keyboard HID"]
+        win["Windows<br/>powercfg, power API, display, registry"]
+    end
+    smu --> pio1
+    cq --> pio2
+    cq -- "fused limits" --> smu
+    svc -- "CPU sensors" --> lhm
+    svc -- "fans, charge limit, firmware mode, Eco" --> acpi
+    views -- "ACPI limits, Mini-LED, MUX" --> acpi
+    svc --> win
+    mw -- "keyboard lighting" --> hid
+
+    cfg[("%APPDATA%/RogControl<br/>settings.json, profiles, cpu-tests.json,<br/>prerequisites.txt, log.txt")]
+    engine <--> cfg
+    bg <--> cfg
+    starter <--> cfg
+```
+
+Engine tick (Engine.TickCore). Decide writes nothing; energy saver is set before any power mode write because Windows locks the power mode while energy saver is on.
+
+```mermaid
+flowchart TD
+    tick["Engine tick, every PollSeconds"] --> dry{"Dry run changed?"}
+    dry -- "yes" --> again["Set energy saver, charge,<br/>display, VRR and power again"]
+    dry -- "no" --> read
+    again --> read["Read GPU, CPU and battery"]
+    read --> scan["Scan games and heavy work,<br/>at most every 6 s"]
+    scan --> tuner{"CPU test running?"}
+    tuner -- "yes" --> heavy["Count the test as heavy work"]
+    tuner -- "no" --> more
+    heavy --> more["Read charger, fans, energy saver;<br/>CpuStats.Add"]
+    more --> uvq{"Undervolt at start still due<br/>and no CPU test running?"}
+    uvq -- "yes" --> uvs["Apply it once the start delay passed<br/>and the crash guard has no suspected crash"]
+    uvq -- "no" --> load
+    uvs --> load["Smooth CPU and GPU load"]
+    load --> pm1{"Auto power manager on?"}
+    pm1 -- "yes" --> decide["Decide the target profile,<br/>nothing written yet"]
+    pm1 -- "no" --> busy
+    decide --> busy["Busy = game, heavy work,<br/>Turbo next, or sustained load"]
+    busy --> es["EnergySaverTick<br/>before any power mode write"]
+    es --> gr{"Game or heavy work started or ended<br/>in Silent, NoCapInGame or Eco on?"}
+    gr -- "yes" --> silent["Apply Silent again"]
+    gr -- "no" --> pm2
+    silent --> pm2{"Auto power manager on?"}
+    pm2 -- "no" --> rest
+    pm2 -- "yes" --> sw{"Switch now?"}
+    sw -- "yes" --> apply["Apply the target profile and commit"]
+    sw -- "no" --> re{"Re-check due, or power mode skipped<br/>while energy saver was on?"}
+    re -- "yes" --> reapply["Apply the current profile again"]
+    re -- "no" --> rest
+    apply --> rest["Display refresh rate, VRR,<br/>charge limit, fans"]
+    reapply --> rest
+```
+
+Auto switching and energy saver (PowerManager). Load thresholds are 10 points lower while in Turbo; LoadBusy thresholds are 10 points lower while RogControl has energy saver off.
+
+```mermaid
+flowchart TD
+    subgraph auto["PowerManager.Decide"]
+        mode{"Mode button"} -- "Silent, Balanced or Turbo" --> fixed["That profile, at once"]
+        mode -- "Auto" --> bat{"On battery, option ticked?"}
+        bat -- "yes" --> sil["Silent, at once"]
+        bat -- "no" --> chg{"Low-wattage charger, option ticked?"}
+        chg -- "yes" --> sil
+        chg -- "no" --> load{"Game or heavy work,<br/>or GPU or CPU load over threshold?"}
+        load -- "yes" --> turbo["Turbo after EnterPerformanceAfterMinutes"]
+        load -- "no" --> idle["Idle profile, Silent or Balanced,<br/>after EnterSaverAfterMinutes"]
+    end
+    subgraph saver["PowerManager.EnergySaverTick"]
+        use{"Energy saver managed?"} -- "no" --> none["Leave it; put visual effects back"]
+        use -- "yes" --> bz{"Busy?"}
+        bz -- "yes" --> off["Wanted off"]
+        bz -- "no" --> only{"Only in Silent<br/>and profile is not Silent?"}
+        only -- "yes" --> off
+        only -- "no" --> delay{"Nothing busy for<br/>EnergySaverDelayMinutes?"}
+        delay -- "no" --> wait["No change yet"]
+        delay -- "yes" --> on["Wanted on"]
+        on --> edge{"Wanted state changed<br/>since the last tick?"}
+        off --> edge
+        edge -- "no" --> keep["Nothing written,<br/>a manual switch is kept"]
+        edge -- "yes" --> write["Threshold 100 or 0, Quick Settings toggle,<br/>visual effects if chosen; dry run only logs"]
+    end
+```
+
+Starter, prerequisites and updater (Launcher/Program.cs, PrerequisiteService, UpdateService).
+
+```mermaid
+flowchart TD
+    subgraph starter["RogControl.exe starter"]
+        begin["Started by the user, autostart or the updater"] --> waitq{"--wait-pid given?"}
+        waitq -- "yes" --> waitp["Wait until that process ended"]
+        waitq -- "no" --> running
+        waitp --> running{"App already running?"}
+        running -- "yes" --> hand["Start the app; the new copy ends<br/>as a second instance"]
+        running -- "no" --> need{"Missing prerequisite, pending update,<br/>or full check due?"}
+        need -- "yes" --> wg["winget: install missing, upgrade pending;<br/>full check with --prereqs-now or after 14 days"]
+        wg --> txt["Write prerequisites.txt, pending cleared"]
+        txt --> net
+        need -- "no" --> net{".NET Desktop Runtime present?"}
+        net -- "no" --> msg["Message with the winget command, exit"]
+        net -- "yes" --> start["Start RogControl.App.exe"]
+    end
+    start --> daily["PrerequisiteService: winget list once a day,<br/>writes pending, installs nothing"]
+    daily -. "next start" .-> begin
+    start --> now["Install updates now:<br/>starter with --prereqs-now --wait-pid, app exits"]
+    now --> begin
+    start --> upd["UpdateService: latest GitHub release"]
+    upd -- "Install update or auto install,<br/>not in dry run" --> dl["Download zip, check SHA-256"]
+    dl --> cmd["cmd script: wait for the app to exit,<br/>folder to .previous, mirror new files"]
+    cmd --> begin
+```
+
+Curve Optimizer tester (CoreTuner, state in cpu-tests.json).
+
+```mermaid
+stateDiagram-v2
+    state "No test" as NoTest
+    state "Testing a step" as Step
+    state "Stopped, can continue" as Stopped
+    state "Waiting for Continue after a crash" as Crash
+    state "Interrupted, cores set to 0" as Interrupted
+    state "Finished" as Finished
+
+    [*] --> NoTest
+    NoTest --> Step: Start
+    Step --> Step: passed or failed, next core or value
+    Step --> Finished: every core done
+    Step --> Stopped: Stop, error, CPU at 100 °C, sleep, safety setting off, Windows shut down
+    Step --> Crash: PC went down, found at the next start
+    Step --> Interrupted: app closed while Windows kept running
+    Stopped --> Step: Continue
+    Crash --> Step: Continue, clears the crash guard
+    Interrupted --> Step: Continue
+    Finished --> Step: Test these cores further, cores at the lowest value
+    Finished --> Finished: Use these results
+    Finished --> NoTest: Clear
+    Stopped --> NoTest: Clear
+
+    note right of Step
+        The step is saved before the value is sent.
+        Other cores stay at values that passed.
+        Fails on a wrong result, WHEA 18 or 19,
+        a stalled load, or the PC going down.
+        Start always begins a new session.
+    end note
+    note left of Finished
+        Stopped and Finished put the user's
+        values back, or 0.
+    end note
+```
+
 ## Release process
-Run Actions, Build and release, Run workflow with a tag newer than the latest release (v20.0.0 was the latest at the last review). Check that the run is green and both files are attached before telling the user it is released. Assistants have no release-creation tool.
+Run Actions, Build and release, Run workflow with a tag newer than the latest release (v21.0.0 was the latest at the last review). Copy the version's text from CHANGES.md into the release. Check that the run is green and both files are attached before telling the user it is released. Assistants have no release-creation tool.
 
 ## Not verified
 - The Actions builds of v19.0.0 and v20.0.0 were green. The owner reported crashes after v19 without details; Diagnostics and the Self-test now list PC and app crashes, ask for that report first.
@@ -62,12 +254,13 @@ Run Actions, Build and release, Run workflow with a tag newer than the latest re
 - HID keyboard packets, mid fan IDs, USB-C charger ID, Eco mode, refresh-rate switching, the VRR registry flag, NVML reading and the install script after the temp-folder fix are unverified.
 - Not run on hardware yet: the SMU Curve Optimizer (all-core and per-core, including the CCD/core mask on Fire Range), the per-core read-back format, the SMU power limits, the Mini-LED 0x0005002E variant, overdrive, the MUX switch, NVML power readings, LHM Package power and the crash-guard marker. The code compiles (dotnet build with EnableWindowsTargeting, 0 warnings) but has not been started on Windows.
 - Writing PERFBOOSTMODE to the OVERLAY_SCHEME_* aliases is not verified.
+- Nothing of 22.0.0 (CHANGES.md) has run on hardware: the CPU tab, the CPPC MSR read through AMDFamily17, the fused SMU reply format, the Curve Optimizer tester and its crash and sleep handling, the y-cruncher load, the logo in the tray and the Expander style.
 
 ## Backlog
 - Capability report: probe every ATKACPI id, powercfg setting, sensor, display mode and updater state, and record each failure with its exit code (Diagnostics tab, copy button).
 - Fan curve graph editor; pause/resume automation.
 - Remove the old Power tab from MainWindow.xaml and its load/save code, then MainWindow.Patches.SyncOldPowerControls.
 - Mark a profile as changed when settings differ from the saved file.
-- Show the fused (factory) limits through the PSMU get-pbo-fused-* commands UXTU lists (0xD9-0xDE); reply formats not verified.
 - Fan curve and SMU limit profiles per power mode (G-Helper stores limits per mode).
-- Done: one shared power setting reader (PowerNative.Read); profiles with selectors; bin/ and obj/ untracked; charger drain latch reset while a game pauses the fallback; SelfTest process scan disposes processes; keyboard saved colours.
+- Decode the fused SMU limits once the reply format is known (now raw values).
+- Done: one shared power setting reader (PowerNative.Read); profiles with selectors; bin/ and obj/ untracked; charger drain latch reset while a game pauses the fallback; SelfTest process scan disposes processes; keyboard saved colours; fused limits shown (raw).

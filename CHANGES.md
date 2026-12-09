@@ -1,0 +1,54 @@
+# Changes
+
+What changed in each version, newest first. The text of a version can be copied into its GitHub release.
+
+## 22.0.0 (not released yet)
+
+### Not yet tested on hardware
+None of the changes below has been run on a real laptop yet. The code has not been started on Windows. Keep dry run on for the first start, and treat the Curve Optimizer test as experimental.
+
+### New logo
+- RogControl has its own logo. It is used for both programs (`RogControl.exe` and `RogControl.App.exe`) in Explorer, for the window and the taskbar, for the tray icon and for the starter's small install window.
+
+### Same layout on every card
+- The cards RogControl adds follow one order: title with its buttons on the right, a short note, the main settings, then fold-out **Advanced** sections for settings most people never change, and the status line last.
+- Fold-out sections are closed by default. Click the header to open them.
+- Warnings about safety stay visible and are never folded away (dry run, restarts, deleted power plans, crash risk).
+- The Power tab has its own **Energy saver** card. Before, energy saver was part of the Power profiles card.
+- The Advanced tab no longer has its own copy of "never limit the CPU in Silent while a game runs". A note there points to the Power tab, where the setting is (Automatic switching card).
+- No setting, button action or hardware write changed with the new layout.
+
+### CPU tab (new)
+- **Core statistics**: per physical core the clock now, minimum, average and maximum, the hottest temperature (per CCD when there is no per-core sensor), average load and highest power. Thread loads are in a fold-out. **Reset statistics** starts again.
+- **Preferred cores**: a column shows the order Windows uses to put work on the fastest cores (CPPC preferred cores).
+- **Chip quality**: every core's factory value for "highest performance" (CPPC), read straight from the processor, with the chip rank and maximum boost clock it means. Next to it: Windows' preferred order, the single-core test clock and the Curve Optimizer test result. The SMU's fused factory limits are shown as raw values; their format is not verified.
+- **Single-core boost test**: a light load on one core at a time. It records the clock each core holds and ranks the cores.
+- **All-core test**: checked calculations on every thread. It shows the all-core clock, temperatures and power, and finds cores that calculate wrongly.
+- **Curve Optimizer test** (experimental): finds the lowest stable Curve Optimizer value per core, one core at a time, like CoreCycler's automatic mode. You choose the minutes per step, the step size, the safety margin, the lowest value to try and where to start (0 or your settings). It can also just check the start values once.
+- The test load is RogControl's own built-in load, or y-cruncher's stress test (you download y-cruncher and pick a binary).
+- Cores that reach the lowest value without an error are marked. **Test these cores further** goes on with only those cores, down to a lower value (below -50 only with "Allow offsets below -50").
+- **Use these results** copies the values into the per-core Curve Optimizer settings. They are sent only when you apply them in the Advanced tab.
+- The test needs dry run off, the undervolt risk box and the crash guard. While it runs, no other Curve Optimizer value is sent, and RogControl treats the test like heavy work (Turbo, no energy saver).
+
+### Curve Optimizer test safety
+- The value under test is recorded before it is sent. If the PC crashes, freezes or restarts during a step, that value is marked as failed at the next start and the test waits for **Continue**.
+- If RogControl itself closed during a step but Windows kept running, every core is set back to 0 at the next start.
+- A Windows shut down during a step is not taken for a crash.
+- Sleep during a step stops the test, because the step did not run its full time. The PC is kept awake while a test runs, but closing the lid or pressing the power button can still put it to sleep.
+- The test stops when the CPU reaches 100 °C. **Continue** tests the same value again.
+- The test also stops before the next step if dry run, the risk box or the crash guard was switched off meanwhile.
+- When the test ends or is stopped, your own values are put back (what your settings last sent, or 0). If the CPU is busy, RogControl tries up to four times.
+- Only processor hardware errors count (WHEA events 18 and 19). PCI Express errors from the GPU or SSD do not fail a core.
+- A core the test did not finish gets its last passed value plus the safety margin, like a finished core.
+
+### Smaller fixes
+- The CPU tab's tables no longer risk a crash from the table font.
+- Typing 30 or -30 as the lowest value to try both mean -30.
+- All test choices on the CPU tab are saved, and the boxes show the values the test really uses.
+- A message from a button stays in the status line for a while instead of being overwritten at once.
+- The preferred-core order leaves out cores Windows reports no value for.
+- With y-cruncher, the next step waits until the previous y-cruncher process has ended.
+- If the built-in load cannot be pinned to the core, the step reports it instead of testing the wrong core.
+
+## 21.0.0 and older
+The notes for these versions are on the GitHub releases page.
