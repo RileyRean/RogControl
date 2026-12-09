@@ -29,7 +29,7 @@ The token is stored as plain text in `settings.json`, so use a token that can on
 
 RogControl has its own logo, used for the program files, the window, the taskbar, the tray icon and the starter.
 
-Everything is on one page that scrolls. The menu on the left lists the sections (Dashboard, Power, Power limits, CPU, Display, Battery, Fans, Keyboard lighting, General, Self-test, Advanced, Diagnostics, Log): click one to jump there; the section you are looking at is marked. The **search box** at the top (Ctrl+F) finds any setting, button or fold-out by its text. Pick a result with the mouse or the arrow keys and Enter: RogControl opens the fold-outs around it, scrolls to it and marks it for a moment. Esc clears the search. Below, "tab" means a section of the page.
+Everything is on one page that scrolls. The menu on the left lists the sections (Dashboard, Power, Power limits, CPU, Display, Battery, Fans, Keyboard lighting, General, Advanced, Self-test and diagnostics, Log): click one to jump there; the section you are looking at is marked. The **search box** at the top (Ctrl+F) finds any setting, button or fold-out by its text. Pick a result with the mouse or the arrow keys and Enter: RogControl opens the fold-outs around it, scrolls to it and marks it for a moment. Esc clears the search. Below, "tab" means a section of the page.
 
 Most cards are laid out the same way: a title with the card's buttons on the right, a short note, the main settings, then fold-out sections (click the header with the arrow) for settings most people never change, and a status line at the bottom. Fold-outs usually start closed. Safety warnings are never folded away.
 
@@ -111,10 +111,10 @@ GPU polling and verbose log (the 'never limit the CPU in Silent while a game run
 - **Start-up safety**: how many minutes after the PC starts the undervolt and power limits are applied (default 5). If the PC went down while they were active, the **crash guard** stops applying them automatically until you clear the warning, so a bad value cannot cause a crash loop.
 
 ### Self-test
-The Self-test tab checks administrator rights, sensors (CPU, GPU, package power, core and thread layout), CPU power settings, the Windows power mode, energy saver, the AMD SMU, the undervolt safety settings, games, battery, ASUS endpoints, fan curves, keyboard, the settings file, profiles and conflicting apps. The battery and fan write tests write to the firmware even in dry run, after asking.
+The **Self-test and diagnostics** section has both tools. The Self-test card checks administrator rights, sensors (CPU, GPU, package power, core and thread layout), CPU power settings, the Windows power mode, energy saver, the AMD SMU, the undervolt safety settings, games, battery, ASUS endpoints, fan curves, keyboard, the settings file, profiles and conflicting apps. The battery and fan write tests write to the firmware even in dry run, after asking.
 
 ### Diagnostics
-The Diagnostics tab and tray menu produce a report: version and .NET, crashes of the last 14 days, power plan, CPU limits, energy saver, power limits, SMU and undervolt state, ASUS programs and services, and findings. There is also a live list of warnings and errors, and the log at `%APPDATA%\RogControl\log.txt`.
+The Diagnostics card below it and the tray menu produce a report: version and .NET, crashes of the last 14 days, power plan, CPU limits, energy saver, power limits, SMU and undervolt state, ASUS programs and services, and findings. There is also a live list of warnings and errors, and the log at `%APPDATA%\RogControl\log.txt`.
 
 ## First run
 1. Start `RogControl.exe` (it installs PawnIO and .NET if needed), keep DRY RUN on, and watch the Log tab for `[DRYRUN]` lines.
@@ -144,7 +144,7 @@ flowchart LR
 
     subgraph ui["Window"]
         mw["MainWindow<br/>one page, left menu, search, poll timer"]
-        views["Views installed at start<br/>Self-test, Advanced, Diagnostics,<br/>Power, Power limits, CPU,<br/>cards on Dashboard, Display, Fans,<br/>Keyboard and General"]
+        views["Views installed at start<br/>Advanced, Self-test and diagnostics,<br/>Power, Power limits, CPU,<br/>cards on Dashboard, Display, Fans,<br/>Keyboard and General"]
     end
     app --> mw
     app --> views

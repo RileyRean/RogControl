@@ -51,10 +51,26 @@ namespace RogControl
                 if (tabs == null) { Log.Warn("Extra tabs not added: tab control not found"); return; }
                 var engine = w.Engine;
                 InsertBeforeLast(tabs, "Advanced", new AdvancedView(engine));
-                InsertBeforeLast(tabs, "Diagnostics", new DiagnosticsView(engine));
+                InsertBeforeLast(tabs, "Self-test and diagnostics", SelfTestAndDiagnostics(tabs, engine));
                 DashboardLayout.Apply(w, tabs);
             }
             catch (Exception ex) { Log.Error("Installing the extra tabs failed: " + ex); }
+        }
+
+        // One section for both: the Self-test card (taken out of its own tab) above the Diagnostics card, report and warnings.
+        static UIElement SelfTestAndDiagnostics(TabControl tabs, Engine engine)
+        {
+            var page = new StackPanel { Margin = new Thickness(18) };
+            var selfTab = tabs.Items.OfType<TabItem>().FirstOrDefault(t => t.Header as string == "Self-test");
+            if (selfTab != null && selfTab.Content is UIElement)
+            {
+                var self = (UIElement)selfTab.Content;
+                selfTab.Content = null;
+                tabs.Items.Remove(selfTab);
+                page.Children.Add(Ui.Card(self));
+            }
+            page.Children.Add(new DiagnosticsView(engine));
+            return page;
         }
 
         static void InsertBeforeLast(TabControl tabs, string header, UIElement content)
@@ -159,7 +175,7 @@ namespace RogControl
         }
     }
 
-    // Diagnostics tab: one card with the main actions (run, copy report) and the rarely used log tools folded away,
+    // Diagnostics (in the Self-test and diagnostics section): one card with the main actions (run, copy report) and the rarely used log tools folded away,
     // then the report and the live list of warnings and errors filling the rest of the tab.
     public class DiagnosticsView : UserControl
     {
@@ -191,13 +207,13 @@ namespace RogControl
                     Ui.Note("The log files are kept in the log folder. Turn on the verbose log (Advanced tab) for more detail."),
                     Ui.Buttons(copyLog, folder)), "More log tools"),
                 _status));
-            card.Margin = new Thickness(12, 12, 12, 4);
+            card.Margin = new Thickness(0, 0, 0, 4);
 
             StyleBox(_report);
             StyleBox(_problems);
             _report.Text = "The report appears here.";
 
-            var grid = new Grid { Margin = new Thickness(12, 0, 12, 12) };
+            var grid = new Grid();
             grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(2, GridUnitType.Star) });
             grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
@@ -262,7 +278,7 @@ namespace RogControl
                 string r = await Task.Run(() => DiagnosticsService.BuildReport(_e));
                 _report.Text = r;
                 _status.Text = "Done " + DateTime.Now.ToString("HH:mm:ss");
-                Log.Info("Diagnostics report generated from the Diagnostics tab");
+                Log.Info("Diagnostics report generated from the Self-test and diagnostics section");
             }
             catch (Exception ex)
             {

@@ -59,7 +59,7 @@ namespace RogControl
             base.OnExit(e);
         }
 
-        // Adds the Self-test tab (before the Log tab) without touching MainWindow.xaml.
+        // Adds the Self-test tab (before the Log tab); UiExtras.Install then merges it with Diagnostics into one section.
         static void AddSelfTestTab(MainWindow w)
         {
             var tabs = FindTabs(w);

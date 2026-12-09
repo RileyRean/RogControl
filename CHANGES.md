@@ -47,6 +47,7 @@ None of the changes below has been run on a real laptop yet. The code has not be
 ### One page with a menu on the left and search
 - All settings are on one page that scrolls. The tabs became a menu on the left; click a section to jump to it, and the section in view is marked.
 - A search box at the top (Ctrl+F) finds any setting, button or fold-out by its text. Choosing a result opens the fold-outs around it, scrolls to it and marks it for a moment.
+- Self-test and Diagnostics are one section, **Self-test and diagnostics**: the self-test card first, then the diagnostics report and the live list of warnings and errors.
 - The mouse wheel scrolls the page also over text boxes, unless the box itself still has text to scroll.
 - Live values (CPU tab, power limits, dashboard tiles) only update while their section is on screen, as before with tabs.
 

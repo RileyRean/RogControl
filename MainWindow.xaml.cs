@@ -399,7 +399,7 @@ namespace RogControl
             ConfigService.Save(s);
             if (!s.ChargeBypassTest && !SelfTestGate.ChargeOk(s))
             {
-                txApplyStatus.Text = "Locked: run the battery write test on the Self-test tab, or tick the bypass box above.";
+                txApplyStatus.Text = "Locked: run the battery write test in the Self-test and diagnostics section, or tick the bypass box above.";
                 return;
             }
             Engine.Charge.ApplyOverride = true;
