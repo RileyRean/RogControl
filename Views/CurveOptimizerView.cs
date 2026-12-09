@@ -15,7 +15,7 @@ namespace RogControl
     // Text boxes that only ever hold 0 or a negative whole number (Curve Optimizer counts).
     public static class NegativeBox
     {
-        public const string Hint = "Only NEGATIVE numbers are accepted (for example -15; 0 means no offset). A minus sign is added for you, and positive values are blocked because they would raise the voltage.";
+        public const string Hint = "Only negative numbers are accepted (for example -15; 0 means no offset). A minus sign is added for you, and positive values are blocked because they would raise the voltage.";
 
         // The lowest value the boxes accept: -50, or -100 with the extended range (set by the card from the settings).
         public static int Floor = -50;
@@ -75,12 +75,9 @@ namespace RogControl
     // Advanced tab: Curve Optimizer undervolt sent straight to the AMD SMU, for all cores or per core.
     public class CurveOptimizerCard : Border
     {
-        static readonly Brush Grey = UiExtras.Br("#A8A8A8");
-        static readonly Brush Amber = UiExtras.Br("#FFB74D");
-
         readonly Engine _e;
         readonly TextBlock _cpu = new TextBlock { Text = "Checking the CPU...", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) };
-        readonly CheckBox _ack = new CheckBox { Content = "I understand that a too low value can crash or freeze this PC", Margin = new Thickness(0, 6, 0, 0) };
+        readonly CheckBox _ack = Ui.Check("I understand that a too low value can crash or freeze this PC");
         readonly RadioButton _modeAll = new RadioButton { Content = "Same offset for all cores", GroupName = "CoMode", Margin = new Thickness(0, 8, 18, 0) };
         readonly RadioButton _modeCore = new RadioButton { Content = "One offset per core", GroupName = "CoMode", Margin = new Thickness(0, 8, 0, 0) };
         readonly TextBox _all;
@@ -89,30 +86,38 @@ namespace RogControl
         readonly StackPanel _coreBox = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
         readonly UniformGrid _grid = new UniformGrid { Columns = 4, Margin = new Thickness(-3, 4, -3, 0) };
         readonly List<TextBox> _cores = new List<TextBox>();
-        readonly TextBlock _warn = new TextBlock { Foreground = Amber, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-        readonly CheckBox _extended = new CheckBox { Content = "Allow offsets below -50, down to -100 (beyond the usual Curve Optimizer range)", Margin = new Thickness(0, 6, 0, 0) };
-        readonly CheckBox _start = new CheckBox { Content = "Apply automatically at start (after the start delay in the General tab) and after sleep", Margin = new Thickness(0, 10, 0, 0) };
-        readonly TextBlock _status = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-        readonly Button _read = new Button { Content = "Read values from the CPU", IsEnabled = false };
+        readonly TextBlock _warn = new TextBlock { Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        readonly CheckBox _extended = Ui.Check("Allow offsets below -50, down to -100 (beyond the usual Curve Optimizer range)");
+        readonly CheckBox _start = Ui.Check("Apply automatically at start (after the start delay in the General tab) and after sleep");
+        readonly TextBlock _status = Ui.Status();
+        readonly Button _read = new Button { Content = "Read from CPU", IsEnabled = false };
+        readonly Expander _limits;
 
         public CurveOptimizerCard(Engine e)
         {
             _e = e;
-            UiExtras.CardStyle(this, new Thickness(0, 18, 0, 6));
-            Action<string> warn = m => { _warn.Text = m; _warn.Foreground = UiExtras.Br("#FF6E6E"); };
-            _all = NegativeBox.Make(60, warn);
-            _min = NegativeBox.Make(60, warn);
+            // Same look as Ui.Card (the card is a Border itself so the Advanced tab can hold it directly).
+            UiExtras.CardStyle(this, new Thickness(0, 0, 0, 12));
+            Padding = new Thickness(14, 10, 14, 12);
+            Action<string> warn = m => { _warn.Text = m; _warn.Foreground = Ui.Bad; };
+            _all = NegativeBox.Make(64, warn);
+            _min = NegativeBox.Make(64, warn);
 
-            var p = new StackPanel();
-            p.Children.Add(new TextBlock { Text = "CPU undervolt: Curve Optimizer (built in, AMD Ryzen) - EXPERIMENTAL", FontSize = 15, FontWeight = FontWeights.SemiBold });
-            p.Children.Add(Note("RogControl sends the Curve Optimizer values straight to the CPU's System Management Unit through the PawnIO driver, with the same commands G-Helper and Universal x86 Tuning Utility use; no external tool is needed. A negative offset lowers the voltage at each clock: less heat and often more boost, but too much makes the PC crash or freeze, usually at idle or under light load. Start small (for example -5), test stability for a while, then go lower in small steps. Each core can take a different value; the best cores often take less. The CPU forgets the values at a restart, and the safety settings in the General tab (start delay, crash guard) decide when they are applied again. Dry run only logs what would be sent."));
-            p.Children.Add(_cpu);
-            p.Children.Add(_ack);
+            var save = new Button { Content = "Save" };
+            var apply = new Button { Content = "Save and apply now" };
+            var reset = new Button { Content = "Set all cores to 0 now" };
+            save.Click += (s, a) => { Save(); _status.Text = "Saved " + DateTime.Now.ToString("HH:mm:ss") + ". Nothing was sent."; };
+            apply.Click += async (s, a) => { Save(); await Run(false); };
+            reset.Click += async (s, a) => await Run(true);
+            _read.Click += async (s, a) =>
+            {
+                _status.Text = "Reading...";
+                _status.Text = await Task.Run(() => _e.Undervolt.ReadBack());
+            };
 
             var modes = new StackPanel { Orientation = Orientation.Horizontal };
             modes.Children.Add(_modeAll);
             modes.Children.Add(_modeCore);
-            p.Children.Add(modes);
 
             _allRow.Children.Add(new TextBlock { Text = "Offset for all cores", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
             _allRow.Children.Add(_all);
@@ -123,26 +128,20 @@ namespace RogControl
                 b.Click += (s, a) => _all.Text = val.ToString(CultureInfo.InvariantCulture);
                 _allRow.Children.Add(b);
             }
-            p.Children.Add(_allRow);
 
-            _coreBox.Children.Add(Note("Each tile is one physical core, numbered like the Dashboard. CCD = the core complex (chiplet) the core is on; on X3D processors the one marked 'V-Cache' has the large cache. The CPU numbers are the core's two threads as Windows numbers them."));
+            _coreBox.Children.Add(Ui.Note("Each tile is one physical core, numbered like the Dashboard. CCD = the core complex (chiplet) the core is on; on X3D processors the one marked 'V-Cache' has the large cache. The CPU numbers are the core's two threads as Windows numbers them."));
             _coreBox.Children.Add(_grid);
-            var fill = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
             var copy = new Button { Content = "Copy the all-core value to every core" };
             var zero = new Button { Content = "Set every core to 0" };
             copy.Click += (s, a) => { int v = NegativeBox.Parse(_all.Text, 0); foreach (var t in _cores) t.Text = v.ToString(CultureInfo.InvariantCulture); };
             zero.Click += (s, a) => { foreach (var t in _cores) t.Text = "0"; };
-            fill.Children.Add(copy);
-            fill.Children.Add(zero);
-            _coreBox.Children.Add(fill);
-            p.Children.Add(_coreBox);
+            _coreBox.Children.Add(Ui.Buttons(copy, zero));
 
-            var minRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 10, 0, 0) };
-            minRow.Children.Add(new TextBlock { Text = "Lowest allowed offset (every value is clamped to this; default -30, never below -50 unless the box below is ticked)", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
-            minRow.Children.Add(_min);
-            p.Children.Add(minRow);
-            p.Children.Add(_extended);
-            p.Children.Add(Note("-50 is the usual lowest Curve Optimizer value on Ryzen 9000 and where Universal x86 Tuning Utility stops (G-Helper stops at -40 by default). Lower values are sent as typed; the CPU may limit them itself, so use 'Read values from the CPU' to see what it took. Each step this low is a real crash risk: test with the crash guard on and without 'Apply automatically at start'."));
+            _limits = Ui.Advanced(Ui.Stack(
+                Ui.Row("Lowest allowed offset (every value is clamped to it; default -30)", _min),
+                _extended,
+                Ui.Note("Never below -50 unless the box above is ticked. -50 is the usual lowest Curve Optimizer value on Ryzen 9000 and where Universal x86 Tuning Utility stops (G-Helper stops at -40 by default). Lower values are sent as typed; the CPU may limit them itself, so use 'Read from CPU' to see what it took. Each step this low is a real crash risk: test with the crash guard on and without 'Apply automatically at start'.")),
+                "Lowest offset and extended range");
             _extended.Click += (s, a) =>
             {
                 if (_extended.IsChecked == true && MessageBox.Show("Allow Curve Optimizer offsets below -50, down to -100?" + Environment.NewLine + Environment.NewLine
@@ -157,31 +156,30 @@ namespace RogControl
                 NegativeBox.Floor = st.UvFloor;
                 _e.SettingsChanged();
                 Log.Info("Curve Optimizer extended range " + (st.UvExtendedRange ? "ON (down to " + RogControl.Models.AppSettings.UvHardFloor + ")" : "off (down to -50)"));
-                _warn.Text = st.UvExtendedRange ? "Offsets down to " + st.UvFloor + " are accepted now. Values below -50 are sent as typed; check with 'Read values from the CPU'." : "Offsets below -50 are blocked again; lower values already typed are sent as -50.";
-                _warn.Foreground = Amber;
+                _warn.Text = st.UvExtendedRange ? "Offsets down to " + st.UvFloor + " are accepted now. Values below -50 are sent as typed; check with 'Read from CPU'." : "Offsets below -50 are blocked again; lower values already typed are sent as -50.";
+                _warn.Foreground = Ui.Warn;
             };
-            p.Children.Add(_warn);
-            p.Children.Add(_start);
 
-            var bar = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
-            var save = new Button { Content = "Save" };
-            var apply = new Button { Content = "Save and apply now" };
-            var reset = new Button { Content = "Set all cores to 0 now" };
-            save.Click += (s, a) => { Save(); _status.Text = "Saved " + DateTime.Now.ToString("HH:mm:ss") + ". Nothing was sent."; };
-            apply.Click += async (s, a) => { Save(); await Run(false); };
-            reset.Click += async (s, a) => await Run(true);
-            _read.Click += async (s, a) =>
-            {
-                _status.Text = "Reading...";
-                _status.Text = await Task.Run(() => _e.Undervolt.ReadBack());
-            };
-            bar.Children.Add(save);
-            bar.Children.Add(apply);
-            bar.Children.Add(reset);
-            bar.Children.Add(_read);
-            p.Children.Add(bar);
-            p.Children.Add(_status);
-            Child = p;
+            Child = Ui.Stack(
+                Ui.Title("Curve Optimizer (experimental)", save, apply, _read),
+                Ui.Note("A negative offset lowers the CPU voltage at each clock: less heat and often more boost. Start small (for example -5), test stability for a while, then go lower in small steps."),
+                new TextBlock
+                {
+                    Text = "Too much undervolt makes the PC crash or freeze, usually at idle or under light load. The CPU forgets the values at a restart; the start delay and crash guard in the General tab decide when they are applied again. Dry run only logs what would be sent.",
+                    Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4)
+                },
+                _cpu,
+                _ack,
+                modes,
+                _allRow,
+                _coreBox,
+                _start,
+                _warn,
+                Ui.Buttons(reset),
+                _limits,
+                Ui.Advanced(Ui.Note("RogControl sends the Curve Optimizer values straight to the CPU's System Management Unit through the PawnIO driver, with the same commands G-Helper and Universal x86 Tuning Utility use; no external tool is needed. Each core can take a different value; the best cores often take less."),
+                    "How it works"),
+                _status);
 
             _modeAll.Checked += (s, a) => ShowMode();
             _modeCore.Checked += (s, a) => ShowMode();
@@ -192,8 +190,6 @@ namespace RogControl
             Task.Run(() => RyzenSmu.Shared.Describe()).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() => ShowCpu())));
         }
 
-        static TextBlock Note(string t) { return new TextBlock { Text = t, Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 6) }; }
-
         void ShowCpu()
         {
             var smu = RyzenSmu.Shared;
@@ -203,12 +199,12 @@ namespace RogControl
             if (smu.CanCurve)
             {
                 _cpu.Text = "Found: " + smu.Describe() + ". " + topo + ".";
-                _cpu.Foreground = UiExtras.Br("#7BD88F");
+                _cpu.Foreground = Ui.Good;
             }
             else
             {
                 _cpu.Text = "Not available: " + (smu.Error.Length > 0 ? smu.Error : "the SMU did not answer") + " (" + topo + ")";
-                _cpu.Foreground = UiExtras.Br("#FF6E6E");
+                _cpu.Foreground = Ui.Bad;
             }
             _read.IsEnabled = smu.CanReadCurve;
         }
@@ -218,7 +214,7 @@ namespace RogControl
             int big = CpuTopology.BigCacheCcd;
             foreach (var c in CpuTopology.Cores)
             {
-                var box = NegativeBox.Make(54, warn);
+                var box = NegativeBox.Make(64, warn);
                 _cores.Add(box);
                 var head = new Grid();
                 head.ColumnDefinitions.Add(new ColumnDefinition());
@@ -229,7 +225,7 @@ namespace RogControl
                 var st = new StackPanel();
                 st.Children.Add(head);
                 string ccd = CpuTopology.Ccds.Count > 1 ? "CCD " + (c.Ccd + 1) + (c.Ccd == big ? " (V-Cache)" : "") + " \u00B7 " : "";
-                st.Children.Add(new TextBlock { Text = ccd + CpuTopology.ThreadsText(c), Foreground = Grey, FontSize = 11, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
+                st.Children.Add(new TextBlock { Text = ccd + CpuTopology.ThreadsText(c), Foreground = Ui.Muted, FontSize = 11, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
                 _grid.Children.Add(new Border
                 {
                     Background = UiExtras.Br("#1E1E1E"), BorderBrush = UiExtras.Br("#303030"), BorderThickness = new Thickness(1),
@@ -259,7 +255,9 @@ namespace RogControl
                 _cores[i].Text = (i < s.UvCoreOffsets.Count ? s.UvCoreOffsets[i] : s.UvOffset).ToString(CultureInfo.InvariantCulture);
             _start.IsChecked = s.UvApplyOnStart;
             _warn.Text = NegativeBox.Hint;
-            _warn.Foreground = Amber;
+            _warn.Foreground = Ui.Warn;
+            // The extended range is a crash risk: keep its section open while it is on, so it is never hidden.
+            if (s.UvExtendedRange) _limits.IsExpanded = true;
             _status.Text = "Last result: " + _e.Undervolt.Status + (_e.UvStartStatus.Length > 0 ? "  " + _e.UvStartStatus : "");
             ShowMode();
         }
@@ -280,7 +278,7 @@ namespace RogControl
             bool deep = below.Any(v => v < -30);
             _warn.Text = clamped ? "Some values are below the lowest allowed offset (" + limit + ") and are sent as " + limit + "."
                 : deep ? "Values below -30 are deep for a laptop CPU: many crash or freeze there, often at idle or light load rather than under full load. Go down in small steps and test each one." : NegativeBox.Hint;
-            _warn.Foreground = Amber;
+            _warn.Foreground = Ui.Warn;
             Log.Info("Curve Optimizer settings saved: " + (s.UvPerCore ? "per core " + string.Join(" ", below) : "all cores " + below.FirstOrDefault()) + ", lowest " + s.UvMin + ", apply at start " + s.UvApplyOnStart);
         }
 

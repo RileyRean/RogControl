@@ -12,20 +12,14 @@ namespace RogControl
     public class PrerequisitesCard : Border
     {
         readonly MainWindow _w;
-        readonly TextBlock _state = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
-        readonly CheckBox _auto = new CheckBox { Content = "Look for updates of the prerequisites once a day and install them at the next start", Margin = new Thickness(0, 8, 0, 0) };
-        readonly TextBlock _status = new TextBlock { Foreground = UiExtras.Br("#A8A8A8"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        readonly TextBlock _state = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
+        readonly CheckBox _auto = Ui.Check("Look for updates of the prerequisites once a day and install them at the next start");
+        readonly TextBlock _status = Ui.Status();
 
         public PrerequisitesCard(MainWindow w)
         {
             _w = w;
             GeneralExtras.Style(this);
-            var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = "Prerequisites (winget)", FontSize = 15, FontWeight = FontWeights.SemiBold });
-            stack.Children.Add(GeneralExtras.Note("RogControl.exe is a small starter. Before it starts the app it installs what is missing with winget - the .NET " + Environment.Version.Major + " Desktop Runtime and the PawnIO driver. Once a day, while RogControl runs, it asks winget whether there are updates (nothing is installed then); updates it finds are installed by the starter at the next start, before the app runs, so no file or driver is in use and no start is held up. An app update that needs a newer .NET gets it the same way. Dry run does not apply here, because this installs software and changes no laptop setting. If winget is missing, install 'App Installer' from the Microsoft Store."));
-            stack.Children.Add(_state);
-            stack.Children.Add(_auto);
-            var row = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
             var look = new Button { Content = "Look for updates now" };
             look.Click += async (s, a) =>
             {
@@ -36,11 +30,17 @@ namespace RogControl
             };
             var now = new Button { Content = "Install updates now (restarts RogControl)" };
             now.Click += (s, a) => CheckNow();
-            row.Children.Add(look);
-            row.Children.Add(now);
-            stack.Children.Add(row);
-            stack.Children.Add(_status);
-            Child = stack;
+            Child = Ui.Stack(
+                Ui.Title("Prerequisites (winget)"),
+                Ui.Note("The starter (RogControl.exe) installs the .NET " + Environment.Version.Major + " Desktop Runtime and the PawnIO driver with winget when they are missing."),
+                _state,
+                Ui.Buttons(look, now),
+                GeneralExtras.Warning("Dry run does not apply here: this installs software and changes no laptop setting."),
+                Ui.Advanced(Ui.Stack(
+                    _auto,
+                    Ui.Note("Once a day, while RogControl runs, it asks winget whether there are updates (nothing is installed then). Updates it finds are installed by the starter at the next start, before the app runs, so no file or driver is in use and no start is held up. An app update that needs a newer .NET gets it the same way."),
+                    Ui.Note("If winget is missing, install 'App Installer' from the Microsoft Store.")), "Daily check and details"),
+                _status);
 
             _auto.Click += (s, a) =>
             {

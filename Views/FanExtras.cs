@@ -20,13 +20,16 @@ namespace RogControl
                 var safetyRow = w.tbSafety.Parent as StackPanel;
                 var panel = safetyRow != null ? safetyRow.Parent as StackPanel : null;
                 if (panel == null) { Log.Warn("Fans tab layout not recognised: fan response card not added"); return; }
-                panel.Children.Insert(panel.Children.IndexOf(safetyRow) + 1, new FanResponseCard(w));
+                var card = new FanResponseCard(w);
+                card.Margin = new Thickness(0, 12, 0, 12);
+                panel.Children.Insert(panel.Children.IndexOf(safetyRow) + 1, card);
             }
             catch (Exception ex) { Log.Error("Installing the fan response card failed: " + ex); }
         }
     }
 
     // Fan response as rows of buttons. A click saves at once; the active choice is highlighted.
+    // The presets are the main control; the four separate values are under 'Fine tuning'.
     public class FanResponseCard : Border
     {
         class OptRow
@@ -39,8 +42,8 @@ namespace RogControl
 
         static readonly Brush Idle = UiExtras.Br("#33363F");
         static readonly Brush Hover = UiExtras.Br("#454A5A");
-        static readonly Brush Active = UiExtras.Br("#3A5FCD");
-        static readonly Brush Grey = UiExtras.Br("#A8A8A8");
+        static readonly Brush Active = Ui.Accent;
+        static readonly Brush Grey = Ui.Muted;
 
         // Order of every preset: averaging seconds, spin up seconds, spin down seconds, jump degrees.
         static readonly string[] PresetNames = { "Quiet", "Balanced", "Responsive", "Instant" };
@@ -55,22 +58,18 @@ namespace RogControl
         readonly MainWindow _w;
         readonly List<OptRow> _rows = new List<OptRow>();
         readonly List<Border> _presetButtons = new List<Border>();
-        readonly TextBlock _status = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 4, 0, 0) };
+        readonly TextBlock _status = Ui.Status();
+        readonly TextBlock _presetCustom = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4), Text = "Custom values are in use (see fine tuning).", Visibility = Visibility.Collapsed };
 
         public FanResponseCard(MainWindow w)
         {
             _w = w;
-            UiExtras.CardStyle(this, new Thickness(0, 10, 0, 6));
+            GeneralExtras.Style(this);
             var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = "Fan response", FontSize = 15, FontWeight = FontWeights.SemiBold });
-            stack.Children.Add(new TextBlock
-            {
-                Text = "How quickly the fans follow the temperature while linked fans are on. Click a button; it is saved and used at the next poll. The safety temperature above always forces 100% at once.",
-                Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 6)
-            });
+            stack.Children.Add(Ui.Title("Fan response"));
+            stack.Children.Add(Ui.Note("How quickly the fans follow the temperature while linked fans are on. A click is saved and used at the next poll; the safety temperature above always forces 100% at once."));
 
-            stack.Children.Add(new TextBlock { Text = "Presets", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 4, 0, 6) });
-            var presetWrap = new WrapPanel();
+            var presetWrap = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
             for (int p = 0; p < PresetNames.Length; p++)
             {
                 int index = p;
@@ -79,20 +78,23 @@ namespace RogControl
                 presetWrap.Children.Add(b);
             }
             stack.Children.Add(presetWrap);
+            stack.Children.Add(_presetCustom);
 
-            AddRow(stack, "Temperature averaging", "G-Helper averages over about 6 seconds, which stops the fans from jumping on short spikes.",
+            var fine = new StackPanel();
+            AddRow(fine, "Temperature averaging", "G-Helper averages over about 6 seconds, which stops the fans from jumping on short spikes.",
                 new[] { "Off", "3 s", "6 s", "10 s", "15 s" }, new double[] { 0, 3, 6, 10, 15 },
                 s => s.FanTempAvgSeconds, (s, v) => s.FanTempAvgSeconds = v);
-            AddRow(stack, "Spin up", "Time the fans need to go from 0 to 100% when it gets hotter.",
+            AddRow(fine, "Spin up", "Time the fans need to go from 0 to 100% when it gets hotter.",
                 new[] { "Instant", "2 s", "4 s", "8 s", "15 s" }, new double[] { 0, 2, 4, 8, 15 },
                 s => s.FanRampUpSeconds, (s, v) => s.FanRampUpSeconds = v);
-            AddRow(stack, "Spin down", "Time the fans need to go from 100% to 0 when it cools down.",
+            AddRow(fine, "Spin down", "Time the fans need to go from 100% to 0 when it cools down.",
                 new[] { "Instant", "10 s", "20 s", "40 s", "90 s" }, new double[] { 0, 10, 20, 40, 90 },
                 s => s.FanRampDownSeconds, (s, v) => s.FanRampDownSeconds = v);
-            AddRow(stack, "Jump on sudden heat", "Skip the spin-up and go straight to the curve value when the temperature rises this much within one poll.",
+            AddRow(fine, "Jump on sudden heat", "Skip the spin-up and go straight to the curve value when the temperature rises this much within one poll.",
                 new[] { "Off", "3 \u00B0C", "4 \u00B0C", "6 \u00B0C", "10 \u00B0C" }, new double[] { 0, 3, 4, 6, 10 },
                 s => s.FanSuddenRiseC, (s, v) => s.FanSuddenRiseC = v);
 
+            stack.Children.Add(Ui.Advanced(fine, "Fine tuning"));
             stack.Children.Add(_status);
             Child = stack;
             SettingsEvents.Replaced += Refresh;
@@ -125,8 +127,12 @@ namespace RogControl
         void AddRow(StackPanel host, string title, string hint, string[] names, double[] values, Func<AppSettings, double> get, Action<AppSettings, double> set)
         {
             var row = new OptRow { Values = values, Get = get };
-            host.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 8, 0, 0) });
-            host.Children.Add(new TextBlock { Text = hint, Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) });
+            var head = Ui.Section(title);
+            head.Margin = new Thickness(0, 8, 0, 0);
+            host.Children.Add(head);
+            var note = Ui.Note(hint);
+            note.Margin = new Thickness(0, 2, 0, 6);
+            host.Children.Add(note);
             var wrap = new WrapPanel();
             for (int i = 0; i < names.Length; i++)
             {
@@ -177,14 +183,17 @@ namespace RogControl
                 r.Custom.Text = any ? "" : "Current custom value: " + cur.ToString("0.##", CultureInfo.InvariantCulture);
                 r.Custom.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
             }
+            bool anyPreset = false;
             for (int p = 0; p < PresetNames.Length; p++)
             {
                 bool sel = true;
                 for (int k = 0; k < 4 && k < _rows.Count; k++)
                     if (Math.Abs(_rows[k].Get(s) - PresetValues[p][k]) >= 0.01) sel = false;
+                anyPreset = anyPreset || sel;
                 _presetButtons[p].Tag = sel;
                 Paint(_presetButtons[p], sel, false);
             }
+            _presetCustom.Visibility = anyPreset ? Visibility.Collapsed : Visibility.Visible;
         }
     }
 }

@@ -38,7 +38,6 @@ namespace RogControl
     // A simple read-only table: one header row and text cells, updated in place.
     public class TextTable : Grid
     {
-        static readonly Brush Head = UiExtras.Br("#A8A8A8");
         static readonly Brush Line = UiExtras.Br("#2E2E2E");
         static readonly FontFamily TextFont = new FontFamily("Segoe UI"), NumberFont = new FontFamily("Consolas");
         readonly int _cols;
@@ -52,7 +51,7 @@ namespace RogControl
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             for (int c = 0; c < _cols; c++)
             {
-                var t = new TextBlock { Text = headers[c], Foreground = Head, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 14, 4) };
+                var t = new TextBlock { Text = headers[c], Foreground = Ui.Muted, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 14, 4) };
                 SetColumn(t, c);
                 Children.Add(t);
             }
@@ -94,44 +93,40 @@ namespace RogControl
     // Curve Optimizer tester.
     public class CpuTestView : StackPanel
     {
-        static readonly Brush Grey = UiExtras.Br("#A8A8A8");
-        static readonly Brush Amber = UiExtras.Br("#FFB74D");
-        static readonly Brush Red = UiExtras.Br("#FF6E6E");
-
         readonly MainWindow _w;
         readonly Engine _e;
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
 
-        readonly TextBlock _statHead = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap };
-        readonly TextBlock _prefNote = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
+        readonly TextBlock _statHead = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap };
+        readonly TextBlock _prefNote = Ui.Status();
         readonly TextTable _stats = new TextTable("Core", "CCD", "Preferred", "Threads", "Clock now", "Min", "Avg", "Max", "Temp max", "Load avg", "Power max");
         readonly TextTable _threads = new TextTable("Thread", "Core", "Load now", "Load avg", "Load max", "");
         List<PreferredCores.Rank> _ranks = new List<PreferredCores.Rank>();
         string _rankSource = "reading...";
 
-        readonly TextBox _scanSec = Num(), _allSec = Num();
-        readonly TextBlock _testStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        readonly TextBox _scanSec = Ui.Number(), _allSec = Ui.Number();
+        readonly TextBlock _testStatus = Ui.Status();
         readonly TextTable _results = new TextTable("Core", "1-core avg", "1-core max", "Rank", "1-core temp", "1-core power", "All-core avg", "All-core max", "All-core temp", "Errors");
-        readonly TextBlock _resultHead = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+        readonly TextBlock _resultHead = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
 
-        readonly TextBox _tuneMin = Num(), _tuneStep = Num(), _tuneMargin = Num(), _tuneFloor = Num();
+        readonly TextBox _tuneMin = Ui.Number(), _tuneStep = Ui.Number(), _tuneMargin = Ui.Number(), _tuneFloor = Ui.Number();
         readonly RadioButton _modeFind = new RadioButton { Content = "Find the lowest stable value for every core (automatic)", GroupName = "TuneMode", Margin = new Thickness(0, 4, 0, 0) };
         readonly RadioButton _modeVerify = new RadioButton { Content = "Only check the start values (pass or fail per core)", GroupName = "TuneMode", Margin = new Thickness(0, 2, 0, 0) };
-        readonly RadioButton _fromZero = new RadioButton { Content = "Start at 0 on every core (recommended)", GroupName = "TuneStart", Margin = new Thickness(0, 4, 0, 0) };
+        readonly RadioButton _fromZero = new RadioButton { Content = "Start at 0 on every core (recommended)", GroupName = "TuneStart", Margin = new Thickness(0, 8, 0, 0) };
         readonly RadioButton _fromSettings = new RadioButton { Content = "Start at my Curve Optimizer settings (Advanced tab)", GroupName = "TuneStart", Margin = new Thickness(0, 2, 0, 0) };
-        readonly CheckBox _refine = new CheckBox { Content = "After the first failure, go on in single steps from the last value that passed", Margin = new Thickness(0, 6, 0, 0) };
+        readonly CheckBox _refine = Ui.Check("After the first failure, go on in single steps from the last value that passed");
         readonly RadioButton _loadBuiltin = new RadioButton { Content = "Built-in load (light, AVX and cache phases with short idle pauses; checks every result)", GroupName = "TuneLoad", Margin = new Thickness(0, 4, 0, 0) };
         readonly RadioButton _loadYc = new RadioButton { Content = "y-cruncher stress test (download it yourself; pick the binary below)", GroupName = "TuneLoad", Margin = new Thickness(0, 2, 0, 0) };
         readonly TextBox _ycPath = new TextBox { MinWidth = 420, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
-        readonly TextBlock _estimate = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-        readonly TextBlock _tuneStatus = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        readonly TextBlock _estimate = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+        readonly TextBlock _tuneStatus = Ui.Status();
         readonly TextTable _tuneTable = new TextTable("Core", "CCD", "Last passed", "Testing now", "Tests", "Result", "Notes");
         readonly TextBox _tuneLog = new TextBox { Height = 160, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new FontFamily("Consolas"), Margin = new Thickness(0, 6, 0, 0) };
         readonly Button _start = new Button { Content = "Start" }, _stop = new Button { Content = "Stop" }, _continue = new Button { Content = "Continue" }, _use = new Button { Content = "Use these results" }, _clear = new Button { Content = "Clear" };
         readonly TextTable _quality = new TextTable("Core", "CCD", "CPPC highest", "Chip rank", "Max clock (fused)", "Windows preferred", "1-core test max", "Curve Optimizer result", "");
-        readonly TextBlock _qualityNote = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        readonly TextBlock _qualityNote = Ui.Status();
         readonly Button _qualityBtn = new Button { Content = "Read from the CPU again" };
-        readonly TextBox _extendFloor = Num();
+        readonly TextBox _extendFloor = Ui.Number();
         readonly Button _extendBtn = new Button { Content = "Test these cores further" };
         readonly TextBlock _floorCores = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         readonly Button _scanBtn = new Button { Content = "Single-core boost test" }, _allBtn = new Button { Content = "All-core test" }, _stopTests = new Button { Content = "Stop" };
@@ -140,100 +135,87 @@ namespace RogControl
         // When a message from a button was shown in the Curve Optimizer status line; the timer leaves it there for a while.
         DateTime _tuneMsgAt = DateTime.MinValue;
 
-        static TextBox Num() { return new TextBox { Width = 60, Margin = new Thickness(0, 2, 8, 2), TextAlignment = TextAlignment.Right, VerticalContentAlignment = VerticalAlignment.Center }; }
-        static TextBlock Note(string t) { return new TextBlock { Text = t, Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) }; }
-        static TextBlock Title(string t) { return new TextBlock { Text = t, FontSize = 15, FontWeight = FontWeights.SemiBold }; }
-
-        static StackPanel Row(params UIElement[] items)
-        {
-            var r = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 3) };
-            foreach (var i in items) r.Children.Add(i);
-            return r;
-        }
-
-        static TextBlock Label(string t) { return new TextBlock { Text = t, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }; }
-
-        Border Card(UIElement child)
-        {
-            var b = new Border { Child = child };
-            UiExtras.CardStyle(b, new Thickness(0, 0, 0, 12));
-            b.Padding = new Thickness(14, 10, 14, 12);
-            return b;
-        }
+        // A unit after a number box ("s", "min").
+        static TextBlock Unit(string t) { return new TextBlock { Text = t, Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) }; }
 
         public CpuTestView(MainWindow w)
         {
             _w = w;
             _e = w.Engine;
-            Margin = new Thickness(16);
+            Margin = new Thickness(18);
 
             // ---- statistics ----
-            var st = new StackPanel();
-            var head = new DockPanel();
             var reset = new Button { Content = "Reset statistics" };
             reset.Click += (s, a) => { CpuStats.Reset(); UpdateStats(); };
-            DockPanel.SetDock(reset, Dock.Right);
-            head.Children.Add(reset);
-            head.Children.Add(Title("Core statistics"));
-            st.Children.Add(head);
-            st.Children.Add(Note("Collected from every sensor reading (one per poll, every few seconds) since RogControl started or since Reset. 'Min' is usually the idle clock, 'Max' the highest boost seen. Temperatures are per CCD when the CPU has no per-core sensor. 'Preferred' is the order Windows uses to place work on the fastest cores (CPPC preferred cores, set by the firmware); Ryzen Master's 'best core' stars are a different, electrical ranking, so the two can differ."));
-            st.Children.Add(_statHead);
-            st.Children.Add(_stats);
-            st.Children.Add(_prefNote);
-            st.Children.Add(new TextBlock { Text = "Threads", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 0) });
-            st.Children.Add(_threads);
-            Children.Add(Card(st));
+            Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title("Core statistics", reset),
+                Ui.Note("Collected from every sensor reading since RogControl started or since Reset. 'Min' is usually the idle clock, 'Max' the highest boost seen."),
+                _statHead,
+                _stats,
+                Ui.Advanced(_threads, "Threads"),
+                Ui.Advanced(Ui.Note("Readings come once per poll, every few seconds. Temperatures are per CCD when the CPU has no per-core sensor. 'Preferred' is the order Windows uses to place work on the fastest cores (CPPC preferred cores, set by the firmware); Ryzen Master's 'best core' stars are a different, electrical ranking, so the two can differ."),
+                    "About these numbers"),
+                _prefNote)));
 
             // ---- chip quality ----
-            var q = new StackPanel();
-            var qh = new DockPanel();
-            DockPanel.SetDock(_qualityBtn, Dock.Right);
-            qh.Children.Add(_qualityBtn);
-            qh.Children.Add(Title("Chip quality"));
-            q.Children.Add(qh);
-            q.Children.Add(Note("Read straight from the processor. Every core carries a 'highest performance' value fused at the factory from how well that core runs (CPPC capabilities, MSR 0xC00102B0 - the same value AMD's preferred-core order and Linux's amd-pstate driver use). A higher value means a better core that boosts higher; nominal clock x highest / nominal gives the core's maximum boost clock. Next to it: Windows' preferred-core order, the clock each core held in the single-core boost test, and how far each core went in the Curve Optimizer test. Good cores often take less undervolt, not more - the Curve Optimizer test is what really tells."));
-            q.Children.Add(_quality);
-            q.Children.Add(_qualityNote);
-            Children.Add(Card(q));
+            Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title("Chip quality", _qualityBtn),
+                Ui.Note("Every core's factory-fused 'highest performance' value, read straight from the processor: a higher value means a better core that boosts higher."),
+                _quality,
+                Ui.Advanced(Ui.Note("The value comes from the CPPC capabilities (MSR 0xC00102B0), the same value AMD's preferred-core order and Linux's amd-pstate driver use; nominal clock x highest / nominal gives the core's maximum boost clock. Next to it: Windows' preferred-core order, the clock each core held in the single-core boost test, and how far each core went in the Curve Optimizer test. Good cores often take less undervolt, not more - the Curve Optimizer test is what really tells."),
+                    "How to read this table"),
+                _qualityNote)));
             _qualityBtn.Click += (s, a) => ReadQuality();
 
             // ---- boost and all-core tests ----
-            var tests = new StackPanel();
-            tests.Children.Add(Title("Core tests"));
-            tests.Children.Add(Note("Single-core boost test: a light load runs on one core at a time and the clock it holds is recorded; the fastest cores are usually the preferred ones. All-core test: every thread is loaded with RogControl's checked calculations, which shows the all-core clock, temperatures and power and finds cores that calculate wrongly under full load. Nothing is written to the CPU; Auto switches to Turbo while a test runs."));
-            tests.Children.Add(Row(Label("Seconds per core"), _scanSec, _scanBtn, new TextBlock { Width = 24 }, Label("All-core seconds"), _allSec, _allBtn, new TextBlock { Width = 24 }, _stopTests));
-            tests.Children.Add(_testStatus);
-            tests.Children.Add(_resultHead);
-            tests.Children.Add(_results);
-            Children.Add(Card(tests));
+            Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title("Core tests"),
+                Ui.Note("Nothing is written to the CPU; Auto switches to Turbo while a test runs."),
+                Ui.Buttons(_scanBtn, _allBtn, _stopTests),
+                Ui.Advanced(Ui.Stack(
+                    Ui.Row("Single-core boost test, per core", _scanSec, Unit("s")),
+                    Ui.Row("All-core test", _allSec, Unit("s")),
+                    Ui.Note("Single-core boost test: a light load runs on one core at a time and the clock it holds is recorded; the fastest cores are usually the preferred ones. All-core test: every thread is loaded with RogControl's checked calculations, which shows the all-core clock, temperatures and power and finds cores that calculate wrongly under full load.")),
+                    "Test length and how the tests work"),
+                _resultHead,
+                _results,
+                _testStatus)));
             _scanBtn.Click += (s, a) => { SaveChoices(); Show(_testStatus, CoreTuner.StartScan(_e.Settings.CpuScanSecondsPerCore)); };
             _allBtn.Click += (s, a) => { SaveChoices(); Show(_testStatus, CoreTuner.StartAllCore(_e.Settings.CpuAllCoreSeconds)); };
             _stopTests.Click += (s, a) => CoreTuner.Stop();
 
             // ---- Curve Optimizer tester ----
-            var tune = new StackPanel();
-            tune.Children.Add(Title("Curve Optimizer test per core (PBO undervolt) - EXPERIMENTAL"));
-            tune.Children.Add(Note("Finds how far each core can be undervolted, the way CoreCycler's automatic mode and Hydra work: one core at a time runs a single-thread load at a more negative value while the other cores stay at values that already passed, so a failure points at that core. A step fails on a wrong calculation, a WHEA hardware error in the Windows log, a stalled core, or a freeze or restart of the PC. After a failure the core gets its last passed value plus the safety margin (less negative). Then the next core goes on."));
-            tune.Children.Add(new TextBlock { Text = "Expect the PC to freeze or restart during this test: save and close your work first. After such a restart, RogControl marks the value as failed and waits for you to press Continue. The values are only used after you press 'Use these results' and then apply them in the Advanced tab.", Foreground = Amber, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) });
-            tune.Children.Add(_modeFind);
-            tune.Children.Add(_modeVerify);
-            tune.Children.Add(_fromZero);
-            tune.Children.Add(_fromSettings);
-            tune.Children.Add(Row(Label("Minutes per core and step"), _tuneMin, Label("Step"), _tuneStep, Label("Safety margin"), _tuneMargin, Label("Lowest value to try"), _tuneFloor));
-            tune.Children.Add(_refine);
-            tune.Children.Add(_loadBuiltin);
-            tune.Children.Add(_loadYc);
             var browse = new Button { Content = "Choose y-cruncher binary..." };
             browse.Click += (s, a) => Browse();
-            tune.Children.Add(Row(_ycPath, browse));
-            tune.Children.Add(Note("y-cruncher: pick a file from its Binaries folder, for example '24-ZN5 ~ Komari.exe' (AVX-512, heaviest on this CPU), '19-ZN2 ~ Kagari.exe' (AVX2) or '00-x86.exe' (lightest, highest boost). RogControl runs its stress test pinned to the core and notices an error when y-cruncher stops working or ends; it cannot read y-cruncher's own messages."));
-            tune.Children.Add(_estimate);
-            var bar = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-            foreach (var b in new[] { _start, _stop, _continue, _use, _clear }) { b.Margin = new Thickness(0, 0, 8, 0); bar.Children.Add(b); }
-            tune.Children.Add(bar);
-            tune.Children.Add(_tuneStatus);
-            tune.Children.Add(_tuneTable);
-            tune.Children.Add(Row(_floorCores, Label("down to"), _extendFloor, _extendBtn));
+            Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title("Curve Optimizer test per core (PBO undervolt, experimental)"),
+                Ui.Note("Finds how far each core can be undervolted, one core at a time, the way CoreCycler's automatic mode and Hydra work."),
+                new TextBlock { Text = "Expect the PC to freeze or restart during this test: save and close your work first. After such a restart, RogControl marks the value as failed and waits for you to press Continue. The values are only used after you press 'Use these results' and then apply them in the Advanced tab.", Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) },
+                _modeFind,
+                _modeVerify,
+                _fromZero,
+                _fromSettings,
+                Ui.Advanced(Ui.Stack(
+                    Ui.Row("Minutes per core and step", _tuneMin, Unit("min")),
+                    Ui.Row("Step", _tuneStep),
+                    Ui.Row("Safety margin", _tuneMargin),
+                    Ui.Row("Lowest value to try", _tuneFloor),
+                    _refine),
+                    "Step, safety margin and lowest value"),
+                Ui.Advanced(Ui.Stack(
+                    _loadBuiltin,
+                    _loadYc,
+                    Ui.Row("", _ycPath, browse),
+                    Ui.Note("y-cruncher: pick a file from its Binaries folder, for example '24-ZN5 ~ Komari.exe' (AVX-512, heaviest on this CPU), '19-ZN2 ~ Kagari.exe' (AVX2) or '00-x86.exe' (lightest, highest boost). RogControl runs its stress test pinned to the core and notices an error when y-cruncher stops working or ends; it cannot read y-cruncher's own messages.")),
+                    "Test load (built-in or y-cruncher)"),
+                Ui.Advanced(Ui.Note("One core at a time runs a single-thread load at a more negative value while the other cores stay at values that already passed, so a failure points at that core. A step fails on a wrong calculation, a WHEA hardware error in the Windows log, a stalled core, or a freeze or restart of the PC. After a failure the core gets its last passed value plus the safety margin (less negative). Then the next core goes on."),
+                    "How the test works"),
+                _estimate,
+                Ui.Buttons(_start, _stop, _continue, _use, _clear),
+                _tuneTable,
+                Ui.Row("", _floorCores, new TextBlock { Text = "down to", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _extendFloor, _extendBtn),
+                Ui.Advanced(_tuneLog, "Test log"),
+                _tuneStatus)));
             _extendBtn.Click += (s, a) =>
             {
                 int f = -(int)Math.Abs(D(_extendFloor, -50, -1000, 1000));
@@ -242,8 +224,6 @@ namespace RogControl
                 ShowTune(CoreTuner.ExtendBelow(f));
                 UpdateTune();
             };
-            tune.Children.Add(_tuneLog);
-            Children.Add(Card(tune));
 
             _start.Click += (s, a) => StartTune();
             _stop.Click += (s, a) => CoreTuner.Stop();
@@ -323,7 +303,7 @@ namespace RogControl
                 + (ChipQuality.Fused.Count > 0 ? Environment.NewLine + "Factory (fused) limits reported by the SMU, raw values, format not verified: " + string.Join("; ", ChipQuality.Fused) + "." : "");
         }
 
-        static void Show(TextBlock t, string msg) { if (msg != null) { t.Text = msg; t.Foreground = Amber; } }
+        static void Show(TextBlock t, string msg) { if (msg != null) { t.Text = msg; t.Foreground = Ui.Warn; } }
         void ShowTune(string msg) { if (msg != null) { Show(_tuneStatus, msg); _tuneMsgAt = DateTime.Now; } }
 
         static string Ghz(double mhz) { return double.IsNaN(mhz) ? "-" : (mhz / 1000).ToString("0.00", CultureInfo.InvariantCulture); }
@@ -454,8 +434,8 @@ namespace RogControl
             _scanBtn.IsEnabled = !busy;
             _allBtn.IsEnabled = !busy;
             _stopTests.IsEnabled = busy && !CoreTuner.LastJobIsTune;
-            if (CoreTuner.LastJob.Length > 0 && !CoreTuner.LastJobIsTune) { _testStatus.Text = CoreTuner.Status; _testStatus.Foreground = Brushes.White; }
-            else if (busy) { _testStatus.Text = "The Curve Optimizer test is running (below)."; _testStatus.Foreground = Grey; }
+            if (CoreTuner.LastJob.Length > 0 && !CoreTuner.LastJobIsTune) { _testStatus.Text = CoreTuner.Status; _testStatus.Foreground = Ui.Text; }
+            else if (busy) { _testStatus.Text = "The Curve Optimizer test is running (below)."; _testStatus.Foreground = Ui.Muted; }
 
             var res = CoreTuner.Results;
             var scan = res.Scan ?? new List<CoreScanResult>();
@@ -509,12 +489,12 @@ namespace RogControl
 
             string why = CoreTuner.CannotTune(s);
             if (!tuning && (DateTime.Now - _tuneMsgAt).TotalSeconds < 20) { } // keep the message a button just showed
-            else if (tuning) { _tuneStatus.Text = CoreTuner.Status; _tuneStatus.Foreground = Brushes.White; }
-            else if (CoreTuner.Active) { _tuneStatus.Text = "A core test is running (above); start the Curve Optimizer test when it is done."; _tuneStatus.Foreground = Grey; }
-            else if (t != null && t.WaitingAfterCrash) { _tuneStatus.Text = CoreTuner.Status.Length > 0 ? CoreTuner.Status : "Waiting after a crash: press Continue."; _tuneStatus.Foreground = Red; }
-            else if (why != null && (t == null || t.Finished)) { _tuneStatus.Text = why; _tuneStatus.Foreground = Amber; }
-            else if (t != null && t.Finished) { _tuneStatus.Text = "Finished " + history.LastOrDefault(); _tuneStatus.Foreground = Brushes.White; }
-            else if (t != null) { _tuneStatus.Text = "Stopped. Press Continue to go on where it stopped."; _tuneStatus.Foreground = Amber; }
+            else if (tuning) { _tuneStatus.Text = CoreTuner.Status; _tuneStatus.Foreground = Ui.Text; }
+            else if (CoreTuner.Active) { _tuneStatus.Text = "A core test is running (above); start the Curve Optimizer test when it is done."; _tuneStatus.Foreground = Ui.Muted; }
+            else if (t != null && t.WaitingAfterCrash) { _tuneStatus.Text = CoreTuner.Status.Length > 0 ? CoreTuner.Status : "Waiting after a crash: press Continue."; _tuneStatus.Foreground = Ui.Bad; }
+            else if (why != null && (t == null || t.Finished)) { _tuneStatus.Text = why; _tuneStatus.Foreground = Ui.Warn; }
+            else if (t != null && t.Finished) { _tuneStatus.Text = "Finished " + history.LastOrDefault(); _tuneStatus.Foreground = Ui.Text; }
+            else if (t != null) { _tuneStatus.Text = "Stopped. Press Continue to go on where it stopped."; _tuneStatus.Foreground = Ui.Warn; }
             else _tuneStatus.Text = "";
 
             var rows = new List<string[]>();

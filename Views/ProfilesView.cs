@@ -199,34 +199,24 @@ namespace RogControl
     public class ProfileCard : Border
     {
         readonly MainWindow _w;
-        readonly ComboBox _list = new ComboBox { MinWidth = 220, Margin = new Thickness(0, 0, 8, 0) };
-        readonly TextBox _name = new TextBox { Width = 220, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
-        readonly TextBlock _status = new TextBlock { Foreground = UiExtras.Br("#A8A8A8"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        readonly ComboBox _list = new ComboBox { MinWidth = 220, Margin = new Thickness(0, 2, 8, 2), VerticalAlignment = VerticalAlignment.Center };
+        readonly TextBox _name = new TextBox { Width = 220, Margin = new Thickness(0, 2, 8, 2), VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        readonly TextBlock _status = Ui.Status();
 
         public ProfileCard(MainWindow w)
         {
             _w = w;
             GeneralExtras.Style(this);
-            Margin = new Thickness(0, 0, 0, 8);
-            var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = "Profiles", FontSize = 15, FontWeight = FontWeights.SemiBold });
-            stack.Children.Add(GeneralExtras.Note("A profile stores all RogControl settings: power and games, fans, battery, display, keyboard, undervolt, power limits and display colour. Loading one replaces the current settings and applies them. Dry run, the undervolt risk box, start with Windows and the update settings are never changed by a profile. Profiles can also be switched on the Dashboard and in the tray menu."));
-
-            var loadRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
             var load = new Button { Content = "Load" };
-            var del = new Button { Content = "Delete", Margin = new Thickness(6, 0, 0, 0) };
-            loadRow.Children.Add(_list);
-            loadRow.Children.Add(load);
-            loadRow.Children.Add(del);
-            stack.Children.Add(loadRow);
-
-            var saveRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+            var del = new Button { Content = "Delete" };
             var save = new Button { Content = "Save current settings as profile" };
-            saveRow.Children.Add(_name);
-            saveRow.Children.Add(save);
-            stack.Children.Add(saveRow);
-            stack.Children.Add(_status);
-            Child = stack;
+            Child = Ui.Stack(
+                Ui.Title("Profiles"),
+                Ui.Note("Loading a profile replaces the current settings and applies them. Profiles can also be switched on the Dashboard and in the tray menu."),
+                Ui.Row(null, _list, load, del),
+                Ui.Row(null, _name, save),
+                Ui.Advanced(Ui.Note("A profile stores all RogControl settings: power and games, fans, battery, display, keyboard, undervolt, power limits and display colour. Dry run, the undervolt risk box, start with Windows and the update settings are never changed by a profile."), "What a profile includes"),
+                _status);
 
             load.Click += (s, a) =>
             {
@@ -271,7 +261,7 @@ namespace RogControl
     {
         readonly MainWindow _w;
         readonly ComboBox _list = new ComboBox { MinWidth = 200, Margin = new Thickness(8, 0, 8, 0) };
-        readonly TextBlock _status = new TextBlock { Foreground = UiExtras.Br("#A8A8A8"), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        readonly TextBlock _status = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
         bool _filling;
 
         public ProfileBar(MainWindow w)
@@ -280,7 +270,7 @@ namespace RogControl
             UiExtras.CardStyle(this, new Thickness(0, 0, 8, 10));
             Padding = new Thickness(12, 6, 12, 6);
             var row = new DockPanel();
-            var label = new TextBlock { Text = "Profile", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            var label = new TextBlock { Text = "Profile", FontWeight = FontWeights.SemiBold, Foreground = Ui.Text, VerticalAlignment = VerticalAlignment.Center };
             DockPanel.SetDock(label, Dock.Left);
             DockPanel.SetDock(_list, Dock.Left);
             row.Children.Add(label);

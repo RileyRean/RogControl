@@ -70,49 +70,42 @@ namespace RogControl
     // General tab: when the undervolt and the power limits may be applied automatically (start delay and crash guard).
     public class StartupSafetyCard : Border
     {
-        static readonly Brush Grey = UiExtras.Br("#A8A8A8");
-
         readonly MainWindow _w;
-        readonly TextBox _box = new TextBox { Width = 54, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(2, 1, 4, 1) };
-        readonly CheckBox _guard = new CheckBox { Content = "Crash guard: if the PC went down while undervolt or power limits were active, apply nothing automatically until I confirm", Margin = new Thickness(0, 10, 0, 0) };
-        readonly TextBlock _alert = new TextBlock { Foreground = UiExtras.Br("#FF6E6E"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+        readonly TextBox _box = Ui.Number();
+        readonly CheckBox _guard = Ui.Check("Crash guard: if the PC went down while undervolt or power limits were active, apply nothing automatically until I confirm");
+        readonly TextBlock _alert = new TextBlock { Foreground = Ui.Bad, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
         readonly Button _clear = new Button { Content = "I checked my settings - allow automatic apply again", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
-        readonly TextBlock _status = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        readonly TextBlock _status = Ui.Status();
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
 
         public StartupSafetyCard(MainWindow w)
         {
             _w = w;
-            UiExtras.CardStyle(this, new Thickness(0, 14, 0, 6));
-            var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = "Safety: when undervolt and power limits are applied", FontSize = 15, FontWeight = FontWeights.SemiBold });
-            stack.Children.Add(new TextBlock
-            {
-                Text = "Start delay: when 'apply automatically' is ticked for the Curve Optimizer (Advanced tab) or the power limits are switched on (Power limits tab), RogControl waits this many minutes after Windows - or RogControl, whichever started later - before it applies them. If a value ever crashes the PC, it then crashes later than the boot, which leaves time to open RogControl and turn it off. 0 applies them at once. After sleep they are applied again straight away. 'Apply now' buttons are never delayed.",
-                Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8)
-            });
+            // Same look as Ui.Card (this card is a Border itself so the General tab can hold it directly).
+            UiExtras.CardStyle(this, new Thickness(0, 0, 0, 12));
+            Padding = new Thickness(14, 10, 14, 12);
 
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            row.Children.Add(new TextBlock { Text = "Delay in minutes", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
-            row.Children.Add(_box);
+            var row = Ui.Row("Start delay", _box, new TextBlock { Text = "min", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
             foreach (int m in new[] { 0, 3, 5, 10, 15, 30 })
             {
                 int minutes = m;
-                var b = new Button { Content = m == 0 ? "At once" : m + " min", Margin = new Thickness(8, 0, 0, 0), Padding = new Thickness(10, 3, 10, 3) };
+                var b = new Button { Content = m == 0 ? "At once" : m + " min", Margin = new Thickness(6, 0, 0, 0), Padding = new Thickness(10, 3, 10, 3) };
                 b.Click += (s, a) => SetMinutes(minutes);
                 row.Children.Add(b);
             }
-            stack.Children.Add(row);
-            stack.Children.Add(_guard);
-            stack.Children.Add(new TextBlock
-            {
-                Text = "RogControl leaves a marker while values are active and removes it when it closes normally, also when Windows shuts down. A marker left over after a restart means the PC crashed, froze or was switched off with the power button while the values were active.",
-                Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(22, 2, 0, 0)
-            });
-            stack.Children.Add(_alert);
-            stack.Children.Add(_clear);
-            stack.Children.Add(_status);
-            Child = stack;
+
+            Child = Ui.Stack(
+                Ui.Title("Start-up safety for undervolt and power limits"),
+                Ui.Note("Automatic undervolt and power-limit writes wait this long after Windows or RogControl started, so a value that crashes the PC crashes after the boot and leaves time to turn it off. 'Apply now' buttons are never delayed."),
+                row,
+                _guard,
+                _alert,
+                _clear,
+                Ui.Advanced(Ui.Stack(
+                    Ui.Note("Start delay: when 'apply automatically' is ticked for the Curve Optimizer (Advanced tab) or the power limits are switched on (Power limits tab), RogControl waits this many minutes after Windows - or RogControl, whichever started later - before it applies them. 0 applies them at once. After sleep they are applied again straight away."),
+                    Ui.Note("Crash guard: RogControl leaves a marker while values are active and removes it when it closes normally, also when Windows shuts down. A marker left over after a restart means the PC crashed, froze or was switched off with the power button while the values were active.")),
+                    "How the start delay and crash guard work"),
+                _status);
 
             _guard.Click += (s, a) =>
             {
@@ -240,7 +233,6 @@ namespace RogControl
     // Nothing is written until a row is ticked and the master box is on; automatic writes follow the start delay and the crash guard.
     public class PowerLimitsView : StackPanel
     {
-        static readonly Brush Grey = UiExtras.Br("#A8A8A8");
         const uint GpuBase = 0x00120099;
 
         static readonly PlRow[] AcpiRows =
@@ -275,17 +267,17 @@ namespace RogControl
         };
 
         readonly MainWindow _w;
-        readonly CheckBox _on = new CheckBox { Content = "Apply the ticked limits (after the start delay, after sleep and every 5 minutes)", Margin = new Thickness(0, 10, 0, 6) };
+        readonly CheckBox _on = Ui.Check("Apply the ticked limits (after the start delay, after sleep and every 5 minutes)");
         readonly StackPanel _acpiPanel = new StackPanel();
         readonly StackPanel _smuPanel = new StackPanel();
-        readonly TextBlock _status = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+        readonly TextBlock _status = Ui.Status();
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         readonly List<PlRow> _shown = new List<PlRow>();
         readonly List<Action> _rowRefresh = new List<Action>();
         readonly Dictionary<string, Slider> _sliders = new Dictionary<string, Slider>();
         readonly Dictionary<string, TextBlock> _hints = new Dictionary<string, TextBlock>();
         readonly StackPanel _smuRows = new StackPanel();
-        readonly CheckBox _showSmu = new CheckBox { Content = "Show and send the SMU limits anyway (advanced)", Margin = new Thickness(0, 6, 0, 0) };
+        readonly CheckBox _showSmu = Ui.Check("Show and send the SMU limits anyway");
         bool _firmwareCpuLimits;
         RyzenSmu.PmLimits _pm;
         DateTime _last = DateTime.MinValue;
@@ -294,15 +286,8 @@ namespace RogControl
         public PowerLimitsView(MainWindow w)
         {
             _w = w;
-            Margin = new Thickness(16);
+            Margin = new Thickness(18);
             PowerLimitStore.Load();
-
-            Children.Add(new TextBlock { Text = "Power limits", FontSize = 18, FontWeight = FontWeights.SemiBold });
-            Children.Add(new TextBlock
-            {
-                Text = "Limits for CPU and GPU power and temperature. Higher limits mean more heat, more fan noise and more power drawn from the charger; keep within what your cooling and charger can handle. Armoury Crate or a change of firmware mode can put the values back, which is why they are re-applied every 5 minutes. Nothing is written in dry run or until you tick a row and the box below. The live power draw is on the Dashboard. Not yet verified on this laptop.",
-                Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4)
-            });
 
             _on.IsChecked = PowerLimitStore.Data.Enabled;
             _on.Click += (s, a) =>
@@ -312,10 +297,7 @@ namespace RogControl
                 _applied = false;
                 _status.Text = PowerLimitStore.Data.Enabled ? "Limits will be applied at the next check (within 30 seconds, once the start delay has passed), or press Apply now." : "Limits are off. Values already sent stay until a restart or a mode change.";
             };
-            Children.Add(_on);
 
-            Children.Add(Head("ASUS firmware (same as G-Helper)"));
-            Children.Add(_acpiPanel);
             var acpi = w.Engine.Acpi;
             if (acpi.TryOpen())
             {
@@ -330,12 +312,9 @@ namespace RogControl
                 }
                 _firmwareCpuLimits = acpi.IsSupported(0x001200A0);
             }
-            if (_acpiPanel.Children.Count == 0) _acpiPanel.Children.Add(Note("The firmware did not answer any of these controls, or the ASUS driver could not be opened."));
+            if (_acpiPanel.Children.Count == 0) _acpiPanel.Children.Add(Ui.Note("The firmware did not answer any of these controls, or the ASUS driver could not be opened."));
 
-            Children.Add(Head("AMD processor (SMU, like Universal x86 Tuning Utility) - EXPERIMENTAL"));
-            Children.Add(Note("Sent straight to the CPU's System Management Unit, below the ASUS firmware. G-Helper only uses these when the firmware has no CPU limits of its own; on this laptop the firmware limits above are the normal way, and both at once can fight each other. The ranges stop at Universal x86 Tuning Utility's highest preset for this CPU family."));
-            Children.Add(_smuPanel);
-            _smuPanel.Children.Add(Note("Checking the CPU..."));
+            _smuPanel.Children.Add(Ui.Note("Checking the CPU..."));
             Task.Run(() =>
             {
                 var smu = RyzenSmu.Shared;
@@ -345,7 +324,6 @@ namespace RogControl
                 Dispatcher.BeginInvoke(new Action(() => { _pm = pm; FitGpuRow(gpuMax, baseW); BuildSmuRows(); }));
             });
 
-            var bar = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
             var now = new Button { Content = "Apply now" };
             var read = new Button { Content = "Show what the firmware reports" };
             now.Click += async (s, a) =>
@@ -357,10 +335,25 @@ namespace RogControl
                 _status.Text = await Task.Run(() => Apply(dry));
             };
             read.Click += (s, a) => _status.Text = Report();
-            bar.Children.Add(now);
-            bar.Children.Add(read);
-            Children.Add(bar);
-            Children.Add(_status);
+
+            Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title("Power limits", now, read),
+                Ui.Note("CPU and GPU power and temperature limits. Nothing is written in dry run, or until you tick a row and the switch below."),
+                new TextBlock
+                {
+                    Text = "Higher limits mean more heat, more fan noise and more power drawn from the charger; keep within what your cooling and charger can handle. Not yet verified on this laptop.",
+                    Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4)
+                },
+                _on,
+                Ui.Section("ASUS firmware (same as G-Helper)"),
+                _acpiPanel,
+                Ui.Advanced(Ui.Stack(
+                    Ui.Note("Sent straight to the CPU's System Management Unit, below the ASUS firmware. G-Helper only uses these when the firmware has no CPU limits of its own; on this laptop the firmware limits above are the normal way, and both at once can fight each other. The ranges stop at Universal x86 Tuning Utility's highest preset for this CPU family."),
+                    _smuPanel),
+                    "AMD processor limits (SMU, like Universal x86 Tuning Utility, experimental)", SmuActive),
+                Ui.Advanced(Ui.Note("Armoury Crate or a change of firmware mode can put the values back, which is why they are re-applied every 5 minutes while the switch above is on. The live CPU and GPU power draw is on the Dashboard. 'Show what the firmware reports' lists the raw firmware values and the NVIDIA driver's power limit."),
+                    "About these limits"),
+                _status)));
 
             _timer.Tick += async (s, a) => await Tick();
             _timer.Start();
@@ -374,9 +367,6 @@ namespace RogControl
             };
             w.Engine.Resumed += () => Dispatcher.BeginInvoke(new Action(() => _applied = false));
         }
-
-        static TextBlock Head(string t) { return new TextBlock { Text = t, FontSize = 15, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 2) }; }
-        static TextBlock Note(string t) { return new TextBlock { Text = t, Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) }; }
 
         static PlRow Copy(PlRow p)
         {
@@ -426,11 +416,11 @@ namespace RogControl
             var smu = RyzenSmu.Shared;
             if (!smu.CanLimits)
             {
-                _smuPanel.Children.Add(Note("Not available: " + (smu.Error.Length > 0 ? smu.Error : "this processor's SMU limits are not supported.")));
+                _smuPanel.Children.Add(Ui.Note("Not available: " + (smu.Error.Length > 0 ? smu.Error : "this processor's SMU limits are not supported.")));
                 return;
             }
-            _smuPanel.Children.Add(Note("Found: " + smu.Describe() + "."));
-            _smuPanel.Children.Add(Note(_pm != null
+            _smuPanel.Children.Add(Ui.Note("Found: " + smu.Describe() + "."));
+            _smuPanel.Children.Add(Ui.Note(_pm != null
                 ? "The CPU works with these limits now (read from its PM table, version 0x" + _pm.Version.ToString("X6") + "): STAPM " + _pm.Stapm.ToString("0") + " W, slow " + _pm.Slow.ToString("0") + " W, fast " + _pm.Fast.ToString("0") + " W, Tctl " + _pm.Tctl.ToString("0") + " \u00B0C."
                 : "The CPU's current limits could not be read from its PM table."));
             foreach (var proto in SmuRows)
@@ -447,7 +437,7 @@ namespace RogControl
             }
             if (_firmwareCpuLimits)
             {
-                _smuPanel.Children.Add(Note("Hidden and not sent, because the firmware limits above already control the CPU power (G-Helper does the same)."));
+                _smuPanel.Children.Add(Ui.Note("Hidden and not sent, because the firmware limits above already control the CPU power (G-Helper does the same)."));
                 _showSmu.IsChecked = PowerLimitStore.Data.ShowSmu;
                 _showSmu.Click += (s, a) =>
                 {
@@ -488,14 +478,17 @@ namespace RogControl
             var row = new Grid();
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(34) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
 
             var use = new CheckBox { Content = r.Title, IsChecked = e.Use, VerticalAlignment = VerticalAlignment.Center };
             var slider = new Slider { Minimum = r.Min, Maximum = r.Max, Value = e.Value, VerticalAlignment = VerticalAlignment.Center, TickFrequency = r.Step, IsSnapToTickEnabled = r.Step > 1 };
             _sliders[r.Key] = slider;
-            var box = new TextBox { Width = 54, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(2, 1, 4, 1), Text = e.Value.ToString(CultureInfo.InvariantCulture) };
-            var unit = new TextBlock { Text = r.Unit, Foreground = Grey, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) };
+            var box = Ui.Number();
+            box.Margin = new Thickness(10, 2, 6, 2);
+            box.VerticalAlignment = VerticalAlignment.Center;
+            box.Text = e.Value.ToString(CultureInfo.InvariantCulture);
+            var unit = new TextBlock { Text = r.Unit, Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center };
             bool loading = false;
 
             Action<int> set = v =>
@@ -551,7 +544,7 @@ namespace RogControl
             row.Children.Add(box);
             row.Children.Add(unit);
             holder.Children.Add(row);
-            var hintBlock = new TextBlock { Text = r.Hint + " Range " + r.Min + " to " + r.Max + " " + r.Unit + ".", Foreground = Grey, FontSize = 11, Margin = new Thickness(22, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
+            var hintBlock = new TextBlock { Text = r.Hint + " Range " + r.Min + " to " + r.Max + " " + r.Unit + ".", Foreground = Ui.Muted, FontSize = 11, Margin = new Thickness(22, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
             _hints[r.Key] = hintBlock;
             holder.Children.Add(hintBlock);
             return holder;

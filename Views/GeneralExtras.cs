@@ -18,7 +18,10 @@ namespace RogControl
                 var panel = FindPanel(w.chkStartWin);
                 if (panel == null) { Log.Warn("General tab layout not recognised: reset and update cards not added"); return; }
                 panel.Children.Insert(0, new ProfileCard(w));
-                panel.Children.Add(new ResetCard(w));
+                // The first card after the tab's own controls keeps some space above it.
+                var reset = new ResetCard(w);
+                reset.Margin = new Thickness(0, 18, 0, 12);
+                panel.Children.Add(reset);
                 panel.Children.Add(new UpdateCard(w));
                 panel.Children.Add(new PrerequisitesCard(w));
             }
@@ -37,26 +40,32 @@ namespace RogControl
             return null;
         }
 
+        // Kept for the cards that still call it; same as Ui.Note.
         internal static TextBlock Note(string t)
         {
-            return new TextBlock { Text = t, Foreground = UiExtras.Br("#A8A8A8"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 8) };
+            return Ui.Note(t);
         }
 
+        // The Ui.Card look for cards that are Border subclasses (Ui.Card wraps a child in a new Border instead).
         internal static void Style(Border b)
         {
-            b.Background = UiExtras.Br("#242424");
-            b.BorderBrush = UiExtras.Br("#373737");
-            b.BorderThickness = new Thickness(1);
-            b.CornerRadius = new CornerRadius(6);
+            UiExtras.CardStyle(b, new Thickness(0, 0, 0, 12));
             b.Padding = new Thickness(14, 10, 14, 12);
-            b.Margin = new Thickness(0, 18, 0, 0);
+        }
+
+        // A warning line that must stay visible (dry run, restart, data loss, crash risk).
+        internal static TextBlock Warning(string t)
+        {
+            var n = Ui.Note(t);
+            n.Foreground = Ui.Warn;
+            return n;
         }
     }
 
     public class ResetCard : Border
     {
         readonly MainWindow _w;
-        readonly TextBlock _status = new TextBlock { Foreground = UiExtras.Br("#A8A8A8"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        readonly TextBlock _status = Ui.Status();
 
         public ResetCard(MainWindow w)
         {
@@ -66,15 +75,16 @@ namespace RogControl
             var factory = new Button { Content = "Reset Windows power plans to factory defaults" };
             restore.Click += Restore;
             factory.Click += Factory;
-            var row = new WrapPanel();
-            row.Children.Add(restore);
-            row.Children.Add(factory);
-            var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = "Hand control back to Windows", FontSize = 15, FontWeight = FontWeights.SemiBold });
-            stack.Children.Add(GeneralExtras.Note("First button: switches RogControl's automation off (power manager, energy saver, refresh rate, fan control, charge limit, Eco, VRR) and puts Windows values back: CPU boost (the values saved at start, otherwise Enabled), energy saver off if RogControl turned it on and its threshold back to battery 20% / plugged in never, transparency and animations back to your values, maximum processor state 100%, power mode Balanced, refresh rate maximum, charge limit 100%, NVIDIA GPU on, fans back to firmware. Your RogControl settings are switched off, not deleted; tick them again on the Power tab (restart RogControl so the tab shows the new state). Automatic power limits are switched off (values already sent stay until a restart) and a Curve Optimizer undervolt is set back to 0 if you used it. The ASUS firmware performance mode and keyboard lighting are not touched. Second button: Windows' own reset of all power plans; custom power plans are lost."));
-            stack.Children.Add(row);
-            stack.Children.Add(_status);
-            Child = stack;
+            Child = Ui.Stack(
+                Ui.Title("Hand control back to Windows"),
+                Ui.Note("Switches RogControl's automation off and puts the Windows values back. Your RogControl settings are switched off, not deleted."),
+                Ui.Buttons(restore, factory),
+                GeneralExtras.Warning("Resetting the power plans deletes custom power plans, also ones installed by the laptop maker."),
+                Ui.Advanced(Ui.Stack(
+                    Ui.Note("Restore Windows values switches off the power manager, energy saver, refresh rate, fan control, charge limit, Eco and VRR, and puts back: CPU boost (the values saved at start, otherwise Enabled), energy saver off if RogControl turned it on and its threshold back to battery 20% / plugged in never, transparency and animations back to your values, maximum processor state 100%, power mode Balanced, refresh rate maximum, charge limit 100%, NVIDIA GPU on, fans back to firmware."),
+                    Ui.Note("Automatic power limits are switched off (values already sent stay until a restart) and a Curve Optimizer undervolt is set back to 0 if you used it. The ASUS firmware performance mode and keyboard lighting are not touched. To use RogControl again, tick the settings on the Power tab (restart RogControl so the tab shows the new state)."),
+                    Ui.Note("Reset Windows power plans is Windows' own reset of all power plans.")), "What exactly is restored"),
+                _status);
         }
 
         async void Restore(object sender, RoutedEventArgs a)
@@ -117,13 +127,13 @@ namespace RogControl
 
         readonly MainWindow _w;
         readonly UpdateService _u;
-        readonly TextBlock _ver = new TextBlock { Margin = new Thickness(0, 0, 0, 4) };
-        readonly TextBlock _status = new TextBlock { Foreground = UiExtras.Br("#A8A8A8"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-        readonly TextBlock _notes = new TextBlock { Foreground = UiExtras.Br("#A8A8A8"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-        readonly ComboBox _mode = new ComboBox { MinWidth = 300, HorizontalAlignment = HorizontalAlignment.Left };
-        readonly TextBox _every = new TextBox { Width = 50 };
+        readonly TextBlock _ver = new TextBlock { Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
+        readonly TextBlock _status = Ui.Status();
+        readonly TextBlock _notes = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        readonly ComboBox _mode = new ComboBox { MinWidth = 300, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 4, 0, 2) };
+        readonly TextBox _every = Ui.Number();
         readonly ComboBox _unit = new ComboBox { Width = 110 };
-        readonly CheckBox _auto = new CheckBox { Content = "Install a found update automatically (RogControl restarts itself). Off = it only tells you." };
+        readonly CheckBox _auto = Ui.Check("Install a found update automatically (RogControl restarts itself). Off = it only tells you.");
         readonly TextBox _repo = new TextBox();
         readonly TextBox _token = new TextBox();
         readonly Button _check = new Button { Content = "Check now" };
@@ -140,33 +150,24 @@ namespace RogControl
             _mode.Items.Add("Check automatically every ...");
             foreach (var u in Units) _unit.Items.Add(u);
 
-            var every = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-            every.Children.Add(new TextBlock { Text = "Every", Margin = new Thickness(0, 5, 8, 0) });
-            every.Children.Add(_every);
-            every.Children.Add(new TextBlock { Text = " ", Margin = new Thickness(4, 0, 0, 0) });
-            every.Children.Add(_unit);
-
-            var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
-            buttons.Children.Add(_check);
-            buttons.Children.Add(_install);
-            buttons.Children.Add(_page);
-            buttons.Children.Add(_save);
-
-            var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = "Updates", FontSize = 15, FontWeight = FontWeights.SemiBold });
-            stack.Children.Add(GeneralExtras.Note("Updates come from the latest GitHub Release of the repository below (a tag like v10.0.1 with a RogControl .zip file, ideally plus RogControl.zip.sha256). The old version is kept in a folder next to the program with the ending .previous. Nothing is downloaded or installed while DRY RUN is on. Because the repository is private, a read-only access token is needed."));
-            stack.Children.Add(_ver);
-            stack.Children.Add(_mode);
-            stack.Children.Add(every);
-            stack.Children.Add(_auto);
-            stack.Children.Add(new TextBlock { Text = "Repository (owner/name)", Margin = new Thickness(0, 8, 0, 3) });
-            stack.Children.Add(_repo);
-            stack.Children.Add(new TextBlock { Text = "GitHub access token (fine-grained, read-only Contents access to this one repository). Stored in settings.json as plain text.", Margin = new Thickness(0, 8, 0, 3), TextWrapping = TextWrapping.Wrap });
-            stack.Children.Add(_token);
-            stack.Children.Add(buttons);
-            stack.Children.Add(_status);
-            stack.Children.Add(_notes);
-            Child = stack;
+            Child = Ui.Stack(
+                Ui.Title("Updates", _check, _install, _page),
+                Ui.Note("Updates come from the latest GitHub release of the repository in the update settings. Nothing is downloaded or installed while dry run is on."),
+                _ver,
+                _notes,
+                Ui.Advanced(Ui.Stack(
+                    Ui.Section("Automatic checks"),
+                    _mode,
+                    Ui.Row("Every", _every, _unit),
+                    _auto,
+                    Ui.Section("Source"),
+                    Ui.Note("A release is a tag like v10.0.1 with a RogControl .zip file, ideally plus RogControl.zip.sha256. The old version is kept in a folder next to the program with the ending .previous."),
+                    new TextBlock { Text = "Repository (owner/name)", Margin = new Thickness(0, 4, 0, 3) },
+                    _repo,
+                    new TextBlock { Text = "GitHub access token (fine-grained, read-only Contents access to this one repository; needed because the repository is private). Stored in settings.json as plain text.", Margin = new Thickness(0, 8, 0, 3), TextWrapping = TextWrapping.Wrap },
+                    _token,
+                    Ui.Buttons(_save)), "Update settings"),
+                _status);
 
             _check.Click += CheckNow;
             _install.Click += InstallNow;

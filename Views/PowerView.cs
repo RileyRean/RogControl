@@ -44,51 +44,57 @@ namespace RogControl
         readonly Engine _e;
         readonly List<Action> _loads = new List<Action>();
         readonly List<Action> _saves = new List<Action>();
-        readonly TextBlock _status = new TextBlock { Foreground = UiExtras.Br("#A8A8A8"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
+        readonly TextBlock _status = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
         readonly TextBlock _live = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0) };
-        readonly TextBlock _check = new TextBlock { Foreground = UiExtras.Br("#A8A8A8"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        readonly TextBlock _check = Ui.Status();
         readonly Border[] _segs = new Border[4];
         readonly UserMode[] _segModes = { UserMode.Auto, UserMode.ForceSaver, UserMode.ForceBalanced, UserMode.ForcePerformance };
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
 
+        // Power profiles
         readonly ComboBox _bSaver = Combo(BoostItems), _bBal = Combo(BoostItems), _bPerf = Combo(BoostItems);
         readonly ComboBox _oSaver = Combo(OvLabels), _oBal = Combo(OvLabels), _oPerf = Combo(OvLabels);
-        readonly CheckBox _chkOverlay = Chk("Switch the Windows power mode with the profile (Best power efficiency / Balanced / Best performance)");
-        readonly CheckBox _chkBoostOv = Chk("Also write boost and CPU limits into the Windows power mode itself (needed when the power mode overrides the plan)");
-        readonly CheckBox _chkFw = Chk("Also set the ASUS firmware performance mode (Silent / Balanced / Turbo, same endpoint as G-Helper, experimental)");
-        readonly CheckBox _chkEnergy = Chk("Windows energy saver: keep it on whenever no game runs, and off while a game runs");
-        readonly TextBox _tbEsDelay = Num();
-        readonly CheckBox _chkEsSilent = Chk("...but only in Silent (off in Balanced and Turbo)", 24);
-        readonly CheckBox _chkEsLoad = Chk("Also keep it off during heavy work: the benchmark, rendering and encoding apps listed in the Games card, or sustained load above", 24);
-        readonly TextBox _tbEsCpu = Num(), _tbEsGpu = Num();
-        readonly CheckBox _chkVisual = Chk("Together with energy saver turn off transparency and animation effects (your own settings come back when energy saver goes off)", 24);
+        readonly CheckBox _chkOverlay = Ui.Check("Switch the Windows power mode with the profile (Best power efficiency / Balanced / Best performance)");
+        readonly CheckBox _chkBoostOv = Ui.Check("Also write boost and CPU limits into the Windows power mode itself (needed when the power mode overrides the plan)");
+        readonly CheckBox _chkFw = Ui.Check("Also set the ASUS firmware performance mode (Silent / Balanced / Turbo, same endpoint as G-Helper, experimental)");
 
-        readonly CheckBox _chkAuto = Chk("Enable automatic power manager (Auto mode)");
+        // Energy saver
+        readonly CheckBox _chkEnergy = Ui.Check("Keep Windows energy saver on whenever no game runs, and off while a game runs");
+        readonly CheckBox _chkEsSilent = Ui.Check("...but only in Silent (off in Balanced and Turbo)", 24);
+        readonly TextBox _tbEsDelay = Ui.Number();
+        readonly CheckBox _chkEsLoad = Ui.Check("Also keep it off during heavy work: the apps in the heavy-work list (Games and heavy work card), or sustained load above");
+        readonly TextBox _tbEsCpu = Ui.Number(), _tbEsGpu = Ui.Number();
+        readonly CheckBox _chkVisual = Ui.Check("Together with energy saver turn off transparency and animation effects (your own settings come back when energy saver goes off)");
+
+        // Automatic switching
+        readonly CheckBox _chkAuto = Ui.Check("Enable the automatic power manager (Auto mode)");
         readonly ComboBox _cmbIdle = Combo(new[] { "Silent (saves power)", "Balanced" });
-        readonly CheckBox _chkBatt = Chk("Use Silent while on battery");
-        readonly CheckBox _chkLow = Chk("Use Silent when a low-wattage charger is connected");
-        readonly TextBox _tbLowW = Num();
-        readonly CheckBox _chkUsbC = Chk("A USB-C charger always counts as low-wattage (read from the ASUS firmware)", 24);
-        readonly CheckBox _chkFb = Chk("If Windows does not report the wattage, detect a weak charger when the battery drains while plugged in", 24);
-        readonly CheckBox _chkFbGame = Chk("...but never use that detection while a game is running", 48);
-        readonly CheckBox _chkGame = Chk("Detect games (Steam libraries, extra folders, manual list)");
-        readonly CheckBox _chkGpu = Chk("GPU load above the threshold means Turbo");
-        readonly TextBox _tbGpu = Num();
-        readonly CheckBox _chkCpu = Chk("Sustained CPU load above the threshold means Turbo (CPU-heavy games such as Stellaris)");
-        readonly TextBox _tbCpu = Num();
-        readonly TextBox _tbToIdle = Num();
-        readonly TextBox _tbToPerf = Num();
-        readonly CheckBox _chkNoCap = Chk("Never limit the CPU in Silent while a game is running (uses the Turbo settings instead)");
+        readonly CheckBox _chkBatt = Ui.Check("Use Silent while on battery");
+        readonly CheckBox _chkLow = Ui.Check("Use Silent when a low-wattage charger is connected");
+        readonly TextBox _tbLowW = Ui.Number();
+        readonly CheckBox _chkUsbC = Ui.Check("A USB-C charger always counts as low-wattage (read from the ASUS firmware)");
+        readonly CheckBox _chkFb = Ui.Check("If Windows does not report the wattage, detect a weak charger when the battery drains while plugged in");
+        readonly CheckBox _chkFbGame = Ui.Check("...but never use that detection while a game is running", 24);
+        readonly CheckBox _chkGame = Ui.Check("Detect games (Steam libraries, extra folders, manual list)");
+        readonly CheckBox _chkGpu = Ui.Check("GPU load above the threshold means Turbo");
+        readonly TextBox _tbGpu = Ui.Number();
+        readonly CheckBox _chkCpu = Ui.Check("Sustained CPU load above the threshold means Turbo (CPU-heavy games such as Stellaris)");
+        readonly TextBox _tbCpu = Ui.Number();
+        readonly TextBox _tbToIdle = Ui.Number();
+        readonly TextBox _tbToPerf = Ui.Number();
+        readonly CheckBox _chkNoCap = Ui.Check("Never limit the CPU in Silent while a game is running (uses the Turbo settings instead)");
 
-        readonly CheckBox _chkCap = Chk("Windows CPU limits: cap the maximum processor state and set the energy preference (does not touch CPU power limits)");
-        readonly TextBox _tbCapS = Num(), _tbEppS = Num(), _tbCapP = Num(), _tbEppP = Num();
-        readonly CheckBox _chkEco = Chk("In Silent switch off the NVIDIA GPU (ASUS Eco mode: AMD graphics only)");
+        // Windows CPU limits and Eco
+        readonly CheckBox _chkCap = Ui.Check("Windows CPU limits: cap the maximum processor state and set the energy preference (does not touch CPU power limits)");
+        readonly TextBox _tbCapS = Ui.Number(), _tbEppS = Ui.Number(), _tbCapP = Ui.Number(), _tbEppP = Ui.Number();
+        readonly CheckBox _chkEco = Ui.Check("In Silent switch off the NVIDIA GPU (ASUS Eco mode: AMD graphics only)");
 
-        readonly TextBox _tbSteam = new TextBox();
+        // Games and heavy work
+        readonly TextBox _tbSteam = new TextBox { VerticalContentAlignment = VerticalAlignment.Center };
         readonly TextBox _tbFolders = new TextBox { Height = 70, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         readonly TextBox _tbManual = new TextBox { Height = 60, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         readonly TextBox _tbIgnore = new TextBox { Height = 70, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        readonly CheckBox _chkHeavy = Chk("Detect heavy work: benchmarks, rendering, encoding and stress tests (list below)");
+        readonly CheckBox _chkHeavy = Ui.Check("Detect heavy work: benchmarks, rendering, encoding and stress tests (list under 'Heavy-work list')");
         readonly TextBox _tbHeavy = new TextBox { Height = 110, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         readonly TextBox _tbInstalled = new TextBox { Height = 140, IsReadOnly = true, TextWrapping = TextWrapping.NoWrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
@@ -99,12 +105,13 @@ namespace RogControl
             var root = new StackPanel { Margin = new Thickness(18) };
             root.Children.Add(BuildMode());
             root.Children.Add(BuildProfiles());
+            root.Children.Add(BuildEnergySaver());
             root.Children.Add(BuildAuto());
             root.Children.Add(BuildExtras());
             root.Children.Add(BuildGames());
 
             var barRow = new StackPanel { Orientation = Orientation.Horizontal };
-            var applyAll = new Button { Content = "Apply all power settings" };
+            var applyAll = new Button { Content = "Apply all power settings", Margin = new Thickness(0, 0, 8, 0) };
             applyAll.Click += (s, a) => { foreach (var f in _saves) f(); Commit("All power"); };
             var revert = new Button { Content = "Revert unsaved changes" };
             revert.Click += (s, a) => { foreach (var f in _loads) f(); _status.Text = "Reverted to the saved values"; };
@@ -137,24 +144,22 @@ namespace RogControl
             return c;
         }
 
-        static CheckBox Chk(string text, double indent = 0)
+        // A unit or connecting word after a number box ("W", "%", "min").
+        static TextBlock Unit(string t)
         {
-            return new CheckBox { Content = text, Margin = new Thickness(indent, 4, 0, 4) };
+            return new TextBlock { Text = t, Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
         }
 
-        static TextBox Num() { return new TextBox { Width = 70, Margin = new Thickness(0, 2, 8, 2) }; }
-
-        static TextBlock Note(string t)
+        // A label above a text box.
+        static TextBlock Label(string t)
         {
-            return new TextBlock { Text = t, Foreground = UiExtras.Br("#A8A8A8"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 6) };
+            return new TextBlock { Text = t, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 3) };
         }
 
-        static StackPanel Row(string label, params UIElement[] items)
+        static StackPanel Indent(StackPanel row, double left)
         {
-            var r = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 3) };
-            r.Children.Add(new TextBlock { Text = label, Margin = new Thickness(0, 5, 10, 0) });
-            foreach (var i in items) r.Children.Add(i);
-            return r;
+            row.Margin = new Thickness(left, 3, 0, 3);
+            return row;
         }
 
         static void Put(Grid g, UIElement el, int row, int col)
@@ -208,35 +213,17 @@ namespace RogControl
             return c.Tag as string ?? "";
         }
 
-        Border Frame(UIElement child)
-        {
-            return new Border
-            {
-                Background = UiExtras.Br("#242424"), BorderBrush = UiExtras.Br("#373737"), BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(6), Padding = new Thickness(14, 10, 14, 12), Margin = new Thickness(0, 0, 0, 12), Child = child
-            };
-        }
-
+        // A settings card: title with Apply and Reset on the right, a short note, then the body (main settings first,
+        // Advanced sections last). The page's status line is in the bar at the bottom.
         Border Card(string title, string hint, UIElement body, Action save, Action load)
         {
-            var apply = new Button { Content = "Apply", Margin = new Thickness(0, 0, 6, 0) };
-            var reset = new Button { Content = "Reset", Margin = new Thickness(0) };
+            var apply = new Button { Content = "Apply" };
+            var reset = new Button { Content = "Reset" };
             apply.Click += (s, a) => { save(); Commit(title); };
             reset.Click += (s, a) => { load(); _status.Text = title + " reset to the saved values"; };
-            var btns = new StackPanel { Orientation = Orientation.Horizontal };
-            btns.Children.Add(apply);
-            btns.Children.Add(reset);
-            var head = new DockPanel();
-            DockPanel.SetDock(btns, Dock.Right);
-            head.Children.Add(btns);
-            head.Children.Add(new TextBlock { Text = title, FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-            var stack = new StackPanel();
-            stack.Children.Add(head);
-            if (!string.IsNullOrEmpty(hint)) stack.Children.Add(Note(hint));
-            stack.Children.Add(body);
             _saves.Add(save);
             _loads.Add(load);
-            return Frame(stack);
+            return Ui.Card(Ui.Stack(Ui.Title(title, apply, reset), string.IsNullOrEmpty(hint) ? null : Ui.Note(hint), body));
         }
 
         void Commit(string what)
@@ -263,24 +250,21 @@ namespace RogControl
 
         Border BuildMode()
         {
-            var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = "Mode", FontSize = 15, FontWeight = FontWeights.SemiBold });
-            stack.Children.Add(Note("Auto switches by itself (battery, charger, games, CPU and GPU load). Silent, Balanced and Turbo force that profile until you pick Auto again. The outlined button is the profile that is running now."));
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
-            string[] names = { "Auto", "Silent", "Balanced", "Turbo" };
-            for (int i = 0; i < 4; i++) { _segs[i] = Seg(names[i], _segModes[i]); row.Children.Add(_segs[i]); }
-            stack.Children.Add(row);
-            stack.Children.Add(_live);
-            var tools = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
             var reapply = new Button { Content = "Re-apply power now" };
             reapply.Click += (s, a) => { _e.ReapplyPower(); _status.Text = "Re-applying power settings"; Log.Info("Re-applying power settings now"); };
             var check = new Button { Content = "Check boost in Windows" };
             check.Click += CheckBoost;
-            tools.Children.Add(reapply);
-            tools.Children.Add(check);
-            stack.Children.Add(tools);
-            stack.Children.Add(_check);
-            return Frame(stack);
+
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+            string[] names = { "Auto", "Silent", "Balanced", "Turbo" };
+            for (int i = 0; i < 4; i++) { _segs[i] = Seg(names[i], _segModes[i]); row.Children.Add(_segs[i]); }
+
+            return Ui.Card(Ui.Stack(
+                Ui.Title("Mode", reapply, check),
+                Ui.Note("Auto switches by itself (battery, charger, games, CPU and GPU load); Silent, Balanced and Turbo stay until you pick Auto again. The outlined button is the profile running now."),
+                row,
+                _live,
+                _check));
         }
 
         async void CheckBoost(object sender, RoutedEventArgs a)
@@ -298,10 +282,10 @@ namespace RogControl
                 for (int i = 0; i < 4; i++)
                 {
                     bool sel = e.Mode == _segModes[i];
-                    _segs[i].Background = UiExtras.Br(sel ? "#3A5FCD" : "#33363F");
+                    _segs[i].Background = sel ? Ui.Accent : UiExtras.Br("#33363F");
                     PState ps = i == 1 ? PState.Saver : i == 2 ? PState.Balanced : i == 3 ? PState.Performance : PState.Unknown;
                     bool running = ps != PState.Unknown && e.Power.Current == ps;
-                    _segs[i].BorderBrush = running ? UiExtras.Br("#E6E6E6") : Brushes.Transparent;
+                    _segs[i].BorderBrush = running ? Ui.Text : Brushes.Transparent;
                 }
                 string cpu = double.IsNaN(e.Power.CpuAverage) ? "n/a" : e.Power.CpuAverage.ToString("0") + "%";
                 _live.Text = "Running now: " + PowerManager.Label(e.Power.Current) + (e.Settings.DryRun ? "   (DRY RUN - nothing is written)" : "") + Environment.NewLine
@@ -327,25 +311,16 @@ namespace RogControl
             Put(grid, _oSaver, 2, 1); Put(grid, _oBal, 2, 2); Put(grid, _oPerf, 2, 3);
             Put(grid, new TextBlock { Text = "ASUS firmware mode", Margin = new Thickness(0, 7, 0, 0) }, 3, 0);
             string[] fw = { "Silent", "Balanced", "Turbo" };
-            for (int i = 0; i < 3; i++) Put(grid, new TextBlock { Text = fw[i], Foreground = UiExtras.Br("#A8A8A8"), Margin = new Thickness(0, 7, 0, 0) }, 3, i + 1);
+            for (int i = 0; i < 3; i++) Put(grid, new TextBlock { Text = fw[i], Foreground = Ui.Muted, Margin = new Thickness(0, 7, 0, 0) }, 3, i + 1);
 
-            var body = new StackPanel();
-            body.Children.Add(grid);
-            body.Children.Add(Note("Boost: 'Don't change' leaves the Windows value alone, so Silent can never switch boost off unless you choose 0 here. Windows boost values: 0 disabled, 1 enabled, 2 aggressive, 3 efficient enabled, 4 efficient aggressive."));
-            body.Children.Add(_chkOverlay);
-            body.Children.Add(_chkBoostOv);
-            body.Children.Add(_chkFw);
-            body.Children.Add(_chkEnergy);
-            var esRow = Row("Turn it on this many minutes after a game ends (also after RogControl starts)", _tbEsDelay);
-            esRow.Margin = new Thickness(24, 3, 0, 3);
-            body.Children.Add(esRow);
-            body.Children.Add(_chkEsSilent);
-            body.Children.Add(_chkEsLoad);
-            var loadRow = Row("CPU (%)", _tbEsCpu, new TextBlock { Text = "or GPU (%)", Margin = new Thickness(4, 5, 10, 0) }, _tbEsGpu);
-            loadRow.Margin = new Thickness(48, 3, 0, 3);
-            body.Children.Add(loadRow);
-            body.Children.Add(_chkVisual);
-            body.Children.Add(Note("Energy saver is set two ways: the power plan's energy saver threshold goes to 100% (Windows then keeps energy saver on all the time, plugged in and on battery) and the Energy saver switch in Quick Settings is turned on at once. While a game runs the threshold is 0% and the switch is off. Heavy work (the listed apps, or load above the values for about half a minute) counts like a game here, and also for Auto (Turbo). If you switch energy saver by hand, RogControl leaves it until the next change. Plugged in, energy saver needs Windows 11 24H2 or later."));
+            var body = Ui.Stack(
+                grid,
+                _chkOverlay,
+                _chkFw,
+                Ui.Advanced(Ui.Stack(
+                    _chkBoostOv,
+                    Ui.Note("Boost: 'Don't change' leaves the Windows value alone, so Silent can never switch boost off unless you choose 0 here. Windows boost values: 0 disabled, 1 enabled, 2 aggressive, 3 efficient enabled, 4 efficient aggressive.")),
+                    "Power mode and boost details"));
 
             Action load = () =>
             {
@@ -355,7 +330,39 @@ namespace RogControl
                 SetBoost(_bPerf, s.PerformanceBoostWrite, s.PerformanceBoostMode);
                 SetOv(_oSaver, s.SaverOverlay); SetOv(_oBal, s.BalancedOverlay); SetOv(_oPerf, s.PerformanceOverlay);
                 _chkOverlay.IsChecked = s.UseOverlay; _chkBoostOv.IsChecked = s.WriteBoostToOverlay;
-                _chkFw.IsChecked = s.FirmwareModeEnabled; _chkEnergy.IsChecked = s.UseEnergySaver;
+                _chkFw.IsChecked = s.FirmwareModeEnabled;
+            };
+            Action save = () =>
+            {
+                var s = _e.Settings;
+                s.SaverBoostWrite = _bSaver.SelectedIndex > 0; if (_bSaver.SelectedIndex > 0) s.SaverBoostMode = _bSaver.SelectedIndex - 1;
+                s.BalancedBoostWrite = _bBal.SelectedIndex > 0; if (_bBal.SelectedIndex > 0) s.BalancedBoostMode = _bBal.SelectedIndex - 1;
+                s.PerformanceBoostWrite = _bPerf.SelectedIndex > 0; if (_bPerf.SelectedIndex > 0) s.PerformanceBoostMode = _bPerf.SelectedIndex - 1;
+                s.SaverOverlay = GetOv(_oSaver); s.BalancedOverlay = GetOv(_oBal); s.PerformanceOverlay = GetOv(_oPerf);
+                s.UseOverlay = _chkOverlay.IsChecked == true; s.WriteBoostToOverlay = _chkBoostOv.IsChecked == true;
+                s.FirmwareModeEnabled = _chkFw.IsChecked == true;
+            };
+            return Card("Power profiles", "What Silent, Balanced and Turbo set; 'Don't change' leaves the Windows value alone. Saved app profiles (all settings) are in the General tab. Nothing is written while dry run is on.", body, save, load);
+        }
+
+        // ---------- energy saver ----------
+        Border BuildEnergySaver()
+        {
+            var body = Ui.Stack(
+                _chkEnergy,
+                _chkEsSilent,
+                Ui.Advanced(Ui.Stack(
+                    Ui.Row("Turn it on after a game ends (also after RogControl starts)", _tbEsDelay, Unit("min")),
+                    _chkEsLoad,
+                    Indent(Ui.Row("CPU", _tbEsCpu, Unit("% or GPU"), _tbEsGpu, Unit("%")), 24),
+                    _chkVisual,
+                    Ui.Note("Energy saver is set two ways: the power plan's energy saver threshold goes to 100% (Windows then keeps energy saver on all the time, plugged in and on battery) and the Energy saver switch in Quick Settings is turned on at once. While a game runs the threshold is 0% and the switch is off. Heavy work (the listed apps, or load above the values for about half a minute) counts like a game here, and also for Auto (Turbo). If you switch energy saver by hand, RogControl leaves it until the next change.")),
+                    "Delay, heavy work and visual effects"));
+
+            Action load = () =>
+            {
+                var s = _e.Settings;
+                _chkEnergy.IsChecked = s.UseEnergySaver;
                 _chkVisual.IsChecked = s.SaverVisualEffects;
                 _chkEsSilent.IsChecked = s.EnergySaverOnlyInSilent;
                 _chkEsLoad.IsChecked = s.EnergySaverOffOnLoad;
@@ -366,12 +373,7 @@ namespace RogControl
             Action save = () =>
             {
                 var s = _e.Settings;
-                s.SaverBoostWrite = _bSaver.SelectedIndex > 0; if (_bSaver.SelectedIndex > 0) s.SaverBoostMode = _bSaver.SelectedIndex - 1;
-                s.BalancedBoostWrite = _bBal.SelectedIndex > 0; if (_bBal.SelectedIndex > 0) s.BalancedBoostMode = _bBal.SelectedIndex - 1;
-                s.PerformanceBoostWrite = _bPerf.SelectedIndex > 0; if (_bPerf.SelectedIndex > 0) s.PerformanceBoostMode = _bPerf.SelectedIndex - 1;
-                s.SaverOverlay = GetOv(_oSaver); s.BalancedOverlay = GetOv(_oBal); s.PerformanceOverlay = GetOv(_oPerf);
-                s.UseOverlay = _chkOverlay.IsChecked == true; s.WriteBoostToOverlay = _chkBoostOv.IsChecked == true;
-                s.FirmwareModeEnabled = _chkFw.IsChecked == true; s.UseEnergySaver = _chkEnergy.IsChecked == true;
+                s.UseEnergySaver = _chkEnergy.IsChecked == true;
                 s.SaverVisualEffects = _chkVisual.IsChecked == true;
                 s.EnergySaverOnlyInSilent = _chkEsSilent.IsChecked == true;
                 s.EnergySaverOffOnLoad = _chkEsLoad.IsChecked == true;
@@ -379,29 +381,33 @@ namespace RogControl
                 s.EnergySaverGpuLoad = PI(_tbEsGpu, 50, 5, 100);
                 s.EnergySaverDelayMinutes = Math.Min(120, PD(_tbEsDelay, 2));
             };
-            return Card("Power profiles (Silent, Balanced, Turbo)", "What each power profile sets. Saved app profiles (all settings) are in the General tab. Nothing is written while DRY RUN is on.", body, save, load);
+            return Card("Energy saver", "Windows energy saver stays on while nothing busy runs and goes off for games and heavy work. Plugged in, it needs Windows 11 24H2 or later.", body, save, load);
         }
 
         // ---------- automatic switching ----------
         Border BuildAuto()
         {
-            var body = new StackPanel();
-            body.Children.Add(_chkAuto);
-            body.Children.Add(Row("When nothing needs performance, use", _cmbIdle));
-            body.Children.Add(_chkBatt);
-            body.Children.Add(_chkLow);
-            body.Children.Add(Row("A charger counts as low-wattage below (W)", _tbLowW));
-            body.Children.Add(_chkUsbC);
-            body.Children.Add(_chkFb);
-            body.Children.Add(_chkFbGame);
-            body.Children.Add(_chkGame);
-            body.Children.Add(_chkGpu);
-            body.Children.Add(Row("GPU threshold (%)", _tbGpu));
-            body.Children.Add(_chkCpu);
-            body.Children.Add(Row("CPU threshold (%)", _tbCpu));
-            body.Children.Add(Row("Go back to the idle profile after the load is gone (minutes)", _tbToIdle));
-            body.Children.Add(Row("Go to Turbo after the load starts (minutes)", _tbToPerf));
-            body.Children.Add(_chkNoCap);
+            var body = Ui.Stack(
+                _chkAuto,
+                Ui.Row("When nothing needs performance, use", _cmbIdle),
+                _chkBatt,
+                _chkLow,
+                _chkGame,
+                _chkGpu,
+                _chkCpu,
+                _chkNoCap,
+                Ui.Advanced(Ui.Stack(
+                    Ui.Row("GPU load threshold", _tbGpu, Unit("%")),
+                    Ui.Row("CPU load threshold", _tbCpu, Unit("%")),
+                    Ui.Row("Go to Turbo after the load starts", _tbToPerf, Unit("min")),
+                    Ui.Row("Go back to the idle profile after the load is gone", _tbToIdle, Unit("min"))),
+                    "Load thresholds and delays"),
+                Ui.Advanced(Ui.Stack(
+                    Ui.Row("A charger counts as low-wattage below", _tbLowW, Unit("W")),
+                    _chkUsbC,
+                    _chkFb,
+                    _chkFbGame),
+                    "Charger detection"));
 
             Action load = () =>
             {
@@ -438,14 +444,16 @@ namespace RogControl
         // ---------- Windows CPU limits and Eco ----------
         Border BuildExtras()
         {
-            var body = new StackPanel();
-            body.Children.Add(_chkCap);
-            body.Children.Add(Row("Silent: maximum processor state (%)", _tbCapS));
-            body.Children.Add(Row("Silent: energy preference (100 = efficiency)", _tbEppS));
-            body.Children.Add(Row("Balanced and Turbo: maximum processor state (%)", _tbCapP));
-            body.Children.Add(Row("Balanced and Turbo: energy preference (0 = performance)", _tbEppP));
-            body.Children.Add(_chkEco);
-            body.Children.Add(Note("Eco turns the NVIDIA GPU back on when a game starts. A game that is already running keeps using AMD graphics until you restart it."));
+            var body = Ui.Stack(
+                _chkCap,
+                _chkEco,
+                Ui.Note("Eco turns the NVIDIA GPU back on when a game starts. A game that is already running keeps using AMD graphics until you restart it."),
+                Ui.Advanced(Ui.Stack(
+                    Ui.Row("Silent: maximum processor state", _tbCapS, Unit("%")),
+                    Ui.Row("Silent: energy preference (100 = efficiency)", _tbEppS),
+                    Ui.Row("Balanced and Turbo: maximum processor state", _tbCapP, Unit("%")),
+                    Ui.Row("Balanced and Turbo: energy preference (0 = performance)", _tbEppP)),
+                    "CPU limit values"));
             Action load = () =>
             {
                 var s = _e.Settings;
@@ -468,27 +476,30 @@ namespace RogControl
         // ---------- games ----------
         Border BuildGames()
         {
-            var body = new StackPanel();
-            body.Children.Add(new TextBlock { Text = "Steam folder", Margin = new Thickness(0, 4, 0, 3) });
-            body.Children.Add(_tbSteam);
-            body.Children.Add(new TextBlock { Text = "Extra game folders (one per line - Epic, GOG, etc.)", Margin = new Thickness(0, 10, 0, 3) });
-            body.Children.Add(_tbFolders);
-            body.Children.Add(new TextBlock { Text = "Manual game processes (one per line, without .exe, for example stellaris)", Margin = new Thickness(0, 10, 0, 3) });
-            body.Children.Add(_tbManual);
-            body.Children.Add(new TextBlock { Text = "Ignored processes (never count as a game, for example Wallpaper Engine)", Margin = new Thickness(0, 10, 0, 3) });
-            body.Children.Add(_tbIgnore);
-            body.Children.Add(new TextBlock { Text = "Heavy work (one process name per line, without .exe; a name ending in * matches every name that starts with it)", Margin = new Thickness(0, 10, 0, 3), TextWrapping = TextWrapping.Wrap });
-            body.Children.Add(_chkHeavy);
-            body.Children.Add(_tbHeavy);
-            body.Children.Add(Note("While one of these runs, Auto uses Turbo and energy saver stays off, like for a game. The gaming refresh rate is not used for them."));
-            var resetHeavy = new Button { Content = "Default heavy-work list", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 2, 0, 4) };
+            var resetHeavy = new Button { Content = "Default heavy-work list" };
             resetHeavy.Click += (s, a) => _tbHeavy.Text = string.Join(Environment.NewLine, AppSettings.DefaultHeavy());
-            body.Children.Add(resetHeavy);
-            var rescan = new Button { Content = "Rescan Steam games", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 4) };
+            var rescan = new Button { Content = "Rescan Steam games" };
             rescan.Click += (s, a) => { _e.Games.Configure(_e.Settings); ShowInstalled(); };
-            body.Children.Add(rescan);
-            body.Children.Add(new TextBlock { Text = "Installed Steam games found (read-only)", Margin = new Thickness(0, 4, 0, 3) });
-            body.Children.Add(_tbInstalled);
+
+            var body = Ui.Stack(
+                Label("Steam folder"),
+                _tbSteam,
+                Label("Manual game processes (one per line, without .exe, for example stellaris)"),
+                _tbManual,
+                _chkHeavy,
+                Ui.Buttons(rescan),
+                Ui.Advanced(Ui.Stack(
+                    Label("Extra game folders (one per line: Epic, GOG and so on)"),
+                    _tbFolders,
+                    Label("Ignored processes (never count as a game, for example Wallpaper Engine)"),
+                    _tbIgnore),
+                    "Extra game folders and ignored processes"),
+                Ui.Advanced(Ui.Stack(
+                    Ui.Note("One process name per line, without .exe; a name ending in * matches every name that starts with it. While one of these runs, Auto uses Turbo and energy saver stays off, like for a game. The gaming refresh rate is not used for them."),
+                    _tbHeavy,
+                    Ui.Buttons(resetHeavy)),
+                    "Heavy-work list"),
+                Ui.Advanced(_tbInstalled, "Installed Steam games found (read-only)"));
             Action load = () =>
             {
                 var s = _e.Settings;
