@@ -322,7 +322,7 @@ namespace RogControl.Services
 
             l.Add(Check(KB, "Keyboard lighting (USB HID)", () =>
             {
-                string result = new KeyboardLightingService().Test(s);
+                string result = new KeyboardLightingService().Test();
                 return result.StartsWith("OK") ? P(result) : W(result, "Close Armoury Crate and try again");
             }));
 

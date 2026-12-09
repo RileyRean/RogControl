@@ -40,11 +40,6 @@ namespace RogControl
             return null;
         }
 
-        // Kept for the cards that still call it; same as Ui.Note.
-        internal static TextBlock Note(string t)
-        {
-            return Ui.Note(t);
-        }
 
         // The Ui.Card look for cards that are Border subclasses (Ui.Card wraps a child in a new Border instead).
         internal static void Style(Border b)
@@ -103,7 +98,7 @@ namespace RogControl
                 PowerLimitStore.Data.Enabled = false;
                 PowerLimitStore.Save();
                 e.SettingsChanged();
-                _w.SyncOldPowerControls();
+                _w.ReloadXamlControls();
             }
             _status.Text = "Working...";
             try { _status.Text = await Task.Run(() => ResetService.RestoreWindowsValues(e)); }
@@ -222,7 +217,7 @@ namespace RogControl
             if (_u == null) return;
             Save();
             _check.IsEnabled = false;
-            try { await _u.CheckAsync(false); }
+            try { await _u.CheckAsync(); }
             finally { _check.IsEnabled = true; Refresh(); }
         }
 

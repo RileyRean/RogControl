@@ -93,7 +93,6 @@ namespace RogControl
     // Curve Optimizer tester.
     public class CpuTestView : StackPanel
     {
-        readonly MainWindow _w;
         readonly Engine _e;
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
 
@@ -140,7 +139,6 @@ namespace RogControl
 
         public CpuTestView(MainWindow w)
         {
-            _w = w;
             _e = w.Engine;
             Margin = new Thickness(18);
 
