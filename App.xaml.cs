@@ -20,6 +20,8 @@ namespace RogControl
             if (!PawnIoCheck.Confirm()) { Shutdown(); return; }
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             _win = new MainWindow();
+            try { _win.Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new System.Uri("pack://application:,,,/Assets/RogControl.ico")); }
+            catch (System.Exception ex) { Log.Debug("Window icon not set: " + ex.Message); }
             MainWindow = _win;
             Updater = new UpdateService(_win.Engine, () => _win.ExitApp());
             AddSelfTestTab(_win);

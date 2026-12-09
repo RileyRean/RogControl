@@ -346,6 +346,7 @@ namespace RogControl.Launcher
             BackColor = Color.FromArgb(36, 36, 36);
             ForeColor = Color.FromArgb(230, 230, 230);
             Font = new Font("Segoe UI", 10f);
+            try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             Opacity = 0;
             ShowInTaskbar = false;
             Controls.Add(_text);
