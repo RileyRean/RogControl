@@ -107,24 +107,55 @@ namespace RogControl.Services
             _e = e;
             try { if (File.Exists(FilePath)) Results = JsonSerializer.Deserialize<TestResults>(File.ReadAllText(FilePath), Json) ?? new TestResults(); }
             catch (Exception ex) { Log.Warn("CPU test results could not be read: " + ex.Message); Results = new TestResults(); }
-            var t = Results.Tune;
-            if (t != null && t.RunningCore.HasValue)
+            // A damaged file must not stop the app from starting (Init runs in App.OnStartup).
+            try
             {
-                var c = t.Cores.FirstOrDefault(x => x.Core == t.RunningCore.Value);
-                bool pcDown = t.RunningSince.ToUniversalTime() < TuningGuard.BootUtc.AddMinutes(-1);
-                if (c != null && pcDown)
+                var t = Results.Tune;
+                if (t != null && (t.Cores == null || t.History == null)) { Log.Warn("CPU test: the saved Curve Optimizer test is incomplete and was dropped."); Results.Tune = t = null; }
+                if (t != null && t.RunningCore.HasValue)
                 {
-                    Fail(t, c, t.RunningValue, "the PC crashed, froze or restarted");
-                    t.WaitingAfterCrash = true;
-                    LastJob = "Curve Optimizer test";
-                    Status = "The PC went down while core " + (c.Core + 1) + " was tested at " + t.RunningValue + ". That value is marked as failed. Press Continue when you are ready.";
-                    lock (Results) t.History.Add(DateTime.Now.ToString("HH:mm:ss") + "  " + Status);
-                    Log.Warn("CPU test: " + Status);
+                    var c = t.Cores.FirstOrDefault(x => x.Core == t.RunningCore.Value);
+                    bool pcDown = t.RunningSince.ToUniversalTime() < TuningGuard.BootUtc.AddMinutes(-1);
+                    if (c != null && pcDown)
+                    {
+                        Fail(t, c, t.RunningValue, "the PC crashed, froze or restarted");
+                        t.WaitingAfterCrash = true;
+                        LastJob = "Curve Optimizer test";
+                        Status = "The PC went down while core " + (c.Core + 1) + " was tested at " + t.RunningValue + ". That value is marked as failed. Press Continue when you are ready.";
+                        lock (Results) t.History.Add(DateTime.Now.ToString("HH:mm:ss") + "  " + Status);
+                        Log.Warn("CPU test: " + Status);
+                    }
+                    else
+                    {
+                        LastJob = "Curve Optimizer test"; Status = "The last Curve Optimizer test was interrupted (RogControl closed). Press Continue to go on.";
+                        // Windows kept running, so the SMU may still hold the test values (one core at an untested value).
+                        if (!pcDown) ResetAfterAbort();
+                    }
+                    t.RunningCore = null;
+                    Save();
                 }
-                else { LastJob = "Curve Optimizer test"; Status = "The last Curve Optimizer test was interrupted (RogControl closed). Press Continue to go on."; }
-                t.RunningCore = null;
-                Save();
             }
+            catch (Exception ex) { Log.Warn("CPU test state could not be checked: " + ex.Message); }
+        }
+
+        static Task _reset;
+
+        // RogControl ended during a step without a Windows restart: sets every core back to 0 (off the UI thread, like every
+        // other SMU call). A test started later waits for it, so this cannot overwrite the values of a new step.
+        static void ResetAfterAbort()
+        {
+            var s = _e.Settings;
+            if (s.DryRun) { Log.Warn("CPU test: RogControl ended during a Curve Optimizer step; dry run is on, so the values were not set back. Restart the PC to clear them."); return; }
+            _reset = Task.Run(() =>
+            {
+                try
+                {
+                    string r = UndervoltService.SendVector(CpuTopology.Cores.Select(c => 0).ToList(), s);
+                    if (r == null) Log.Info("CPU test: RogControl ended during a Curve Optimizer step; every core was set back to 0.");
+                    else Log.Warn("CPU test: the Curve Optimizer could not be set back to 0 after the interrupted step (" + r + "). Restart the PC to clear the test values.");
+                }
+                catch (Exception ex) { Log.Warn("CPU test: setting the Curve Optimizer back to 0 failed: " + ex.Message); }
+            });
         }
 
         // Marks a failed step: refine with single steps, or finish the core with the safety margin.
@@ -141,9 +172,9 @@ namespace RogControl.Services
         static void Run(string name, Action<CancellationToken> body)
         {
             if (Active) return;
-            Active = true;
             JobName = name;
             LastJob = name;
+            Active = true;
             _cts = new CancellationTokenSource();
             var token = _cts.Token;
             _job = Task.Run(() =>
@@ -156,9 +187,10 @@ namespace RogControl.Services
                 finally
                 {
                     Native.SetThreadExecutionState(Native.ES_CONTINUOUS);
-                    Active = false;
-                    JobName = "";
                     Save();
+                    // Active last: a new job may start as soon as it is false, and must not get its JobName cleared here.
+                    JobName = "";
+                    Active = false;
                     var h = Changed;
                     if (h != null) h();
                 }
@@ -174,7 +206,14 @@ namespace RogControl.Services
         public static void Shutdown()
         {
             Stop();
-            try { if (_job != null) _job.Wait(8000); } catch { }
+            bool ended = true;
+            try { if (_job != null) ended = _job.Wait(8000); } catch { }
+            // The Curve Optimizer test did not finish in time (a slow WHEA query or load): put the values back from here, so
+            // the app does not exit with a value under test still active. The SMU is closed right after this (Engine.Shutdown).
+            if (!ended && Active && JobName.StartsWith("Curve"))
+            {
+                try { RestoreUserValues(); } catch (Exception ex) { Log.Warn("CPU test: values not set back at exit: " + ex.Message); }
+            }
         }
 
         // Waits for the next sensor reading of the Engine (one per poll) and returns it.
@@ -197,7 +236,12 @@ namespace RogControl.Services
             while (DateTime.UtcNow < end)
             {
                 token.ThrowIfCancellationRequested();
+                var before = DateTime.UtcNow;
                 Thread.Sleep(250);
+                // A 250 ms pause that took far longer means the PC was asleep (sleep is only blocked for idle timeouts, not for
+                // the lid or the power button) or stood still: the step did not run its full time, so it must not count as passed.
+                double gap = (DateTime.UtcNow - before).TotalSeconds;
+                if (gap > 30) throw new Exception("the PC was asleep or stood still for " + gap.ToString("0") + " s, so the test did not run its full time");
                 if (check != null)
                 {
                     string err = check();
@@ -341,6 +385,9 @@ namespace RogControl.Services
             var cores = CpuTopology.Cores;
             var start = fromSettings ? UndervoltService.Planned(s) : cores.Select(c => 0).ToList();
             setup.Floor = Math.Max(s.UvFloor, Math.Min(0, setup.Floor));
+            // A negative margin would put the result below the value that passed; a step of almost no time would pass anything.
+            setup.Margin = Math.Max(0, setup.Margin);
+            setup.MinutesPerStep = Math.Max(0.5, setup.MinutesPerStep);
             setup.Started = DateTime.Now;
             setup.Cores = cores.Select(c => new CoreTune { Core = c.Index, Stable = Math.Max(setup.Floor, start[c.Index]), Step = Math.Max(1, setup.StepSize) }).ToList();
             setup.History = new List<string>();
@@ -377,8 +424,16 @@ namespace RogControl.Services
         {
             var s = _e.Settings;
             var vals = _e.Undervolt.AppliedAt != DateTime.MinValue && s.UvAck ? UndervoltService.Planned(s) : CpuTopology.Cores.Select(c => 0).ToList();
-            string r = UndervoltService.SendVector(vals, s);
-            Log.Info("CPU test: Curve Optimizer set back to " + string.Join(" ", vals) + (r == null ? "" : " (" + r + ")"));
+            // A sensor tool holding the PCI bus makes a write fail as busy; the values under test must not stay active.
+            string r = null;
+            for (int i = 0; i < 4; i++)
+            {
+                r = UndervoltService.SendVector(vals, s);
+                if (r == null) break;
+                Thread.Sleep(500);
+            }
+            if (r == null) Log.Info("CPU test: Curve Optimizer set back to " + string.Join(" ", vals));
+            else Log.Warn("CPU test: Curve Optimizer NOT fully set back to " + string.Join(" ", vals) + " (" + r + "). The test values stay active until the PC restarts or the undervolt is applied again.");
         }
 
         static void RunTune()
@@ -387,6 +442,9 @@ namespace RogControl.Services
             Run("Curve Optimizer test", token =>
             {
                 var cpuOf = CpuTopology.Cores.ToDictionary(c => c.Index, c => c.Threads[0]);
+                // The reset after an interrupted step (Init) must not land after this test's first values.
+                var reset = _reset;
+                if (reset != null) reset.Wait(token);
                 // Results to compare against, worked out with the Curve Optimizer at 0 on every core.
                 string r0 = UndervoltService.SendVector(CpuTopology.Cores.Select(c => 0).ToList(), _e.Settings);
                 if (r0 != null) throw new Exception("the Curve Optimizer could not be set: " + r0);
@@ -403,12 +461,15 @@ namespace RogControl.Services
                         foreach (var c in round)
                         {
                             token.ThrowIfCancellationRequested();
+                            // Dry run, the risk box or the crash guard may have been switched off meanwhile: no more test values then.
+                            string block = CannotTune(_e.Settings);
+                            if (block != null) throw new Exception("stopped before the next step: " + block);
                             int value;
                             if (t.Mode == "verify") value = c.Stable;
                             else
                             {
                                 if (c.Stable <= t.Floor) { c.Done = true; c.Final = c.Stable; c.Last = "reached the lowest value to try (" + t.Floor + ") without an error"; Save(); continue; }
-                                value = Math.Max(t.Floor, c.Stable - c.Step);
+                                value = Math.Max(t.Floor, c.Stable - Math.Max(1, c.Step));
                             }
                             string err = TestOne(t, c, value, cpuOf[c.Core], token);
                             c.Tests++;
@@ -443,14 +504,15 @@ namespace RogControl.Services
         static string TestOne(TuneSession t, CoreTune c, int value, int cpu, CancellationToken token)
         {
             var vec = Vector(t, c.Core, value);
-            string sent = UndervoltService.SendVector(vec, _e.Settings);
-            if (sent != null) throw new Exception("the Curve Optimizer could not be set: " + sent);
+            // Saved before the value is sent: a crash right at the switch to the new value must also be put down to it.
             t.RunningCore = c.Core;
             t.RunningValue = value;
             t.RunningSince = DateTime.Now;
             Save();
+            var since = DateTime.UtcNow;
+            string sent = UndervoltService.SendVector(vec, _e.Settings);
+            if (sent != null) throw new Exception("the Curve Optimizer could not be set: " + sent);
             Say("Testing core " + (c.Core + 1) + " (CPU " + cpu + ") at " + value + " for " + t.MinutesPerStep + " min.", false);
-            var since = DateTime.Now;
             ICoreLoad load = t.Load == "ycruncher" && File.Exists(t.YCruncherExe) ? (ICoreLoad)new YCruncherLoad(t.YCruncherExe) : new BuiltinLoad();
             try
             {
@@ -461,7 +523,8 @@ namespace RogControl.Services
                     string e = load.Check();
                     if (e != null) return e;
                     var r = _e.Cpu;
-                    if (r != null && !double.IsNaN(r.MaxTemp) && r.MaxTemp >= 100) return "the CPU reached " + r.MaxTemp.ToString("0") + " °C (stopped for safety)";
+                    // Too hot is not an error of the value under test: stop the whole test (Continue tests this value again).
+                    if (r != null && !double.IsNaN(r.MaxTemp) && r.MaxTemp >= 100) throw new Exception("the CPU reached " + r.MaxTemp.ToString("0") + " °C (stopped for safety)");
                     if ((DateTime.UtcNow - lastWhea).TotalSeconds >= 20)
                     {
                         lastWhea = DateTime.UtcNow;
@@ -478,9 +541,9 @@ namespace RogControl.Services
         }
 
         // WHEA hardware errors (corrected ones too, like CoreCycler) logged since the step started.
-        static string WheaSince(DateTime since)
+        static string WheaSince(DateTime sinceUtc)
         {
-            long ms = (long)Math.Max(1000, (DateTime.Now - since).TotalMilliseconds + 2000);
+            long ms = (long)Math.Max(1000, (DateTime.UtcNow - sinceUtc).TotalMilliseconds + 2000);
             string o;
             int c = Proc.Run("wevtutil", "qe System /q:\"*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger'] and TimeCreated[timediff(@SystemTime) <= " + ms + "]]]\" /c:5 /rd:true /f:xml", out o, 15000);
             if (c != 0 || string.IsNullOrWhiteSpace(o) || o.IndexOf("<Event", StringComparison.Ordinal) < 0) return null;

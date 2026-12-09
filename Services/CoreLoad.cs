@@ -73,10 +73,11 @@ namespace RogControl.Services
             _prepared = true;
         }
 
-        static void Pin(int cpu)
+        // False when Windows refused the mask (then the thread would run on any core and test the wrong one).
+        static bool Pin(int cpu)
         {
             Thread.BeginThreadAffinity();
-            Native.SetThreadAffinityMask(Native.GetCurrentThread(), new UIntPtr(1UL << cpu));
+            return Native.SetThreadAffinityMask(Native.GetCurrentThread(), new UIntPtr(1UL << cpu)) != UIntPtr.Zero;
         }
 
         // Integer: multiply, rotate and xor in registers; about 100 ms on a fast core.
@@ -163,7 +164,7 @@ namespace RogControl.Services
         {
             try
             {
-                Pin(cpu);
+                if (!Pin(cpu)) { _error = "the test thread could not be pinned to CPU " + cpu; return; }
                 var phase = Stopwatch.StartNew();
                 int step = 0;
                 while (!_stop)
@@ -252,8 +253,8 @@ namespace RogControl.Services
             var psi = new ProcessStartInfo(_exe, "priority:-1 config \"" + cfg + "\"") { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Minimized, WorkingDirectory = dir };
             _p = Process.Start(psi);
             try { _p.ProcessorAffinity = new IntPtr(1L << cpu); } catch (Exception ex) { Log.Warn("y-cruncher could not be pinned to CPU " + cpu + ": " + ex.Message); }
-            _started = DateTime.Now;
-            _lastCpuAt = DateTime.Now;
+            _started = DateTime.UtcNow;
+            _lastCpuAt = DateTime.UtcNow;
             _lastCpu = TimeSpan.Zero;
         }
 
@@ -265,13 +266,13 @@ namespace RogControl.Services
                 _p.Refresh();
                 if (_p.HasExited) return "y-cruncher ended by itself (exit code " + _p.ExitCode + ") - an error or a crash of the test";
                 var now = _p.TotalProcessorTime;
-                if ((DateTime.Now - _lastCpuAt).TotalSeconds >= 5)
+                if ((DateTime.UtcNow - _lastCpuAt).TotalSeconds >= 5)
                 {
-                    double used = (now - _lastCpu).TotalSeconds / (DateTime.Now - _lastCpuAt).TotalSeconds;
+                    double used = (now - _lastCpu).TotalSeconds / (DateTime.UtcNow - _lastCpuAt).TotalSeconds;
                     _lastCpu = now;
-                    _lastCpuAt = DateTime.Now;
+                    _lastCpuAt = DateTime.UtcNow;
                     // y-cruncher prepares for some seconds at the start; after that one core should stay busy.
-                    if ((DateTime.Now - _started).TotalSeconds > 30 && used < 0.3) _idleChecks++; else _idleChecks = 0;
+                    if ((DateTime.UtcNow - _started).TotalSeconds > 30 && used < 0.3) _idleChecks++; else _idleChecks = 0;
                     if (_idleChecks >= 3) return "y-cruncher stopped using the CPU (it stops at the first error found)";
                 }
             }
@@ -281,7 +282,8 @@ namespace RogControl.Services
 
         public void Dispose()
         {
-            try { if (_p != null && !_p.HasExited) _p.Kill(true); } catch { }
+            // Waits for the end, so the next step does not start while this one still runs on the old core.
+            try { if (_p != null && !_p.HasExited) { _p.Kill(true); _p.WaitForExit(5000); } } catch { }
             try { if (_p != null) _p.Dispose(); } catch { }
             _p = null;
         }
