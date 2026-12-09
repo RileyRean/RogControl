@@ -219,7 +219,7 @@ namespace RogControl
                     Ui.Note("Ultimate uses more power on battery, and Eco mode (NVIDIA off, Power tab) is not possible in Ultimate. External monitors on ports wired to the NVIDIA GPU keep G-Sync in both modes.")), "About G-Sync and the GPU modes"),
                 _note);
             Probe();
-            IsVisibleChanged += (s, a) => { if (IsVisible) Probe(); };
+            Shell.WhenShown(this, Probe);
         }
 
         void Probe()
@@ -319,7 +319,7 @@ namespace RogControl
                 _status);
 
             _vrr.Click += (s, a) => Save();
-            IsVisibleChanged += (s, a) => { if (IsVisible) Load(); };
+            Shell.WhenShown(this, Load);
             SettingsEvents.Replaced += Load;
             Load();
         }

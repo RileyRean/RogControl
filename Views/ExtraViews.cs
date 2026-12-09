@@ -152,7 +152,7 @@ namespace RogControl
 
         void UpdateView(bool force)
         {
-            if (!force && !IsVisible) return;
+            if (!force && !Shell.OnScreen(this)) return;
             double t = _e.Fans.EffectiveTemp;
             _value.Text = double.IsNaN(t) ? "firmware control" : t.ToString("0") + " C effective";
             _state.Text = string.IsNullOrEmpty(_e.FanStatus) ? "waiting for the first reading..." : _e.FanStatus;
@@ -300,7 +300,7 @@ namespace RogControl
             p.Children.Add(new CurveOptimizerCard(e));
 
             Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = p };
-            IsVisibleChanged += (s, a) => { if (IsVisible) Load(); };
+            Shell.WhenShown(this, Load);
             SettingsEvents.Replaced += Load;
             Load();
         }

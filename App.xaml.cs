@@ -35,6 +35,8 @@ namespace RogControl
             DisplayColorExtras.Install(_win);
             LimitsExtras.Install(_win);
             CpuTestExtras.Install(_win);
+            // Last: turns all tabs into one scrolling page with a left menu and the search box.
+            Shell.Install(_win);
             Updater.Start();
             PrerequisiteService.Start(_win.Engine);
             CoreTuner.Init(_win.Engine);

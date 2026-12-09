@@ -184,7 +184,7 @@ namespace RogControl
             _modeAll.Checked += (s, a) => ShowMode();
             _modeCore.Checked += (s, a) => ShowMode();
             BuildGrid(warn);
-            IsVisibleChanged += (s, a) => { if (IsVisible) Load(); };
+            Shell.WhenShown(this, Load);
             SettingsEvents.Replaced += Load;
             Load();
             Task.Run(() => RyzenSmu.Shared.Describe()).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() => ShowCpu())));

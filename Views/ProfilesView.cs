@@ -316,9 +316,9 @@ namespace RogControl
         public static void Start(FrameworkElement owner, Action check)
         {
             var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-            timer.Tick += (s, a) => { if (owner.IsVisible) check(); };
-            owner.IsVisibleChanged += (s, a) => { if (owner.IsVisible) { check(); timer.Start(); } else timer.Stop(); };
-            if (owner.IsVisible) timer.Start();
+            timer.Tick += (s, a) => { if (Shell.OnScreen(owner)) check(); };
+            Shell.WhenShown(owner, check);
+            timer.Start();
         }
     }
 

@@ -48,7 +48,7 @@ namespace RogControl
                 ConfigService.Save(_w.Engine.Settings);
                 Log.Info("Daily prerequisite updates " + (_w.Engine.Settings.PrereqAutoUpdate ? "on" : "off"));
             };
-            IsVisibleChanged += (s, a) => { if (IsVisible) Load(); };
+            Shell.WhenShown(this, Load);
             SettingsEvents.Replaced += Load;
             Load();
         }

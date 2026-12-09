@@ -65,7 +65,7 @@ namespace RogControl
 
         void Refresh(bool force)
         {
-            if (!force && !IsVisible) return;
+            if (!force && !Shell.OnScreen(this)) return;
             try
             {
                 _value.Text = _text();
@@ -412,7 +412,7 @@ namespace RogControl
         {
             try
             {
-                if (!force && !IsVisible) return;
+                if (!force && !Shell.OnScreen(this)) return;
                 var c = _e.Cpu;
                 if (c == null) return;
                 var clocks = c.Cores.Where(x => !double.IsNaN(x.Mhz)).Select(x => x.Mhz).ToList();
