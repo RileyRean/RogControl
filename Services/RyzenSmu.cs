@@ -436,6 +436,18 @@ namespace RogControl.Services
             }
         }
 
+        // Factory (fused) limits the SMU reports on AM5 / Dragon Range / Fire Range. Command numbers from Universal x86 Tuning
+        // Utility's AM5 table: get-pbo-fused-vrmsoc-current 0xD9, -apu-slow-limit 0xDA, -vrmtdc-limit 0xDB, -slow-limit 0xDC,
+        // -tctl-temp 0xDE (all on the second mailbox). Only these read commands are allowed here; the reply format is not verified.
+        public static readonly uint[] FusedQueries = { 0xD9, 0xDA, 0xDB, 0xDC, 0xDE };
+
+        public SmuResult ReadFused(uint msg, out uint reply)
+        {
+            reply = 0;
+            if (Family != SmuFamily.Raphael || Array.IndexOf(FusedQueries, msg) < 0) return SmuResult.NotSupported;
+            return Mailbox(false, msg, 0, out reply);
+        }
+
         public bool Supports(SmuLimit l)
         {
             if (!CanLimits) return false;
