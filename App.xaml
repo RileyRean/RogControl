@@ -188,6 +188,51 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- Left menu of the one-page layout (Views/ShellLayout.cs): one RadioButton per section; the checked one is the section in view. -->
+        <Style x:Key='NavItem' TargetType='RadioButton'>
+            <Setter Property='Foreground' Value='#DDDDDD'/>
+            <Setter Property='Cursor' Value='Hand'/>
+            <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+            <Setter Property='Template'>
+                <Setter.Value>
+                    <ControlTemplate TargetType='RadioButton'>
+                        <Grid Margin='0,1'>
+                            <Border x:Name='B' Background='Transparent' CornerRadius='6' Padding='12,7'>
+                                <ContentPresenter VerticalAlignment='Center'/>
+                            </Border>
+                            <Border x:Name='Bar' Width='3' HorizontalAlignment='Left' Margin='0,7' CornerRadius='2' Background='#E22E3A' Visibility='Collapsed'/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#26262B'/></Trigger>
+                            <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='B' Property='Background' Value='#26262B'/></Trigger>
+                            <Trigger Property='IsChecked' Value='True'>
+                                <Setter TargetName='B' Property='Background' Value='#2E2F36'/>
+                                <Setter TargetName='Bar' Property='Visibility' Value='Visible'/>
+                                <Setter Property='FontWeight' Value='SemiBold'/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Rows of the search results list under the search box. -->
+        <Style x:Key='SearchItem' TargetType='ListBoxItem'>
+            <Setter Property='Foreground' Value='#E6E6E6'/>
+            <Setter Property='Cursor' Value='Hand'/>
+            <Setter Property='Template'>
+                <Setter.Value>
+                    <ControlTemplate TargetType='ListBoxItem'>
+                        <Border x:Name='B' Background='Transparent' CornerRadius='4' Padding='10,6'>
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#2E2F36'/></Trigger>
+                            <Trigger Property='IsSelected' Value='True'><Setter TargetName='B' Property='Background' Value='#3A5FCD'/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <!-- Fold-out sections (Ui.Advanced): a flat header with a chevron that turns when open, on the dark theme. -->
         <Style TargetType='Expander'>
             <Setter Property='Foreground' Value='#E6E6E6'/>

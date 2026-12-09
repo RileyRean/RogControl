@@ -123,7 +123,7 @@ namespace RogControl
                 Commit();
                 Keyboard.ClearFocus();
             };
-            _timer.Tick += (s, a) => { if (IsVisible) Refresh(); };
+            _timer.Tick += (s, a) => { if (Shell.OnScreen(this)) Refresh(); };
             _timer.Start();
             SettingsEvents.Replaced += Refresh;
             Refresh();

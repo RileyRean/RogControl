@@ -44,6 +44,12 @@ None of the changes below has been run on a real laptop yet. The code has not be
 ### Never a positive Curve Optimizer value
 - Besides the limits in the settings, the tester and the Curve Optimizer card, the last step before the CPU now refuses any value above 0 (or below -100) and logs it. A positive value, which would raise the voltage, can never be sent, even from a damaged settings file.
 
+### One page with a menu on the left and search
+- All settings are on one page that scrolls. The tabs became a menu on the left; click a section to jump to it, and the section in view is marked.
+- A search box at the top (Ctrl+F) finds any setting, button or fold-out by its text. Choosing a result opens the fold-outs around it, scrolls to it and marks it for a moment.
+- The mouse wheel scrolls the page also over text boxes, unless the box itself still has text to scroll.
+- Live values (CPU tab, power limits, dashboard tiles) only update while their section is on screen, as before with tabs.
+
 ### Profiles show unsaved changes
 - When the settings differ from the active profile as saved, the Dashboard's profile bar and the Profiles card say "changed since saved" and name the areas (for example fans, power limits, undervolt). **Save changes** writes the current settings into that profile after a confirmation. In the tray menu the active profile shows "(changed, not saved)".
 - The CPU tab's test choices and view options do not count as changes.

@@ -29,6 +29,8 @@ The token is stored as plain text in `settings.json`, so use a token that can on
 
 RogControl has its own logo, used for the program files, the window, the taskbar, the tray icon and the starter.
 
+Everything is on one page that scrolls. The menu on the left lists the sections (Dashboard, Power, Power limits, CPU, Display, Battery, Fans, Keyboard lighting, General, Self-test, Advanced, Diagnostics, Log): click one to jump there; the section you are looking at is marked. The **search box** at the top (Ctrl+F) finds any setting, button or fold-out by its text. Pick a result with the mouse or the arrow keys and Enter: RogControl opens the fold-outs around it, scrolls to it and marks it for a moment. Esc clears the search. Below, "tab" means a section of the page.
+
 Most cards are laid out the same way: a title with the card's buttons on the right, a short note, the main settings, then fold-out sections (click the header with the arrow) for settings most people never change, and a status line at the bottom. Fold-outs usually start closed. Safety warnings are never folded away.
 
 ### Dashboard
@@ -141,7 +143,7 @@ flowchart LR
     starter -- "then starts" --> app
 
     subgraph ui["Window"]
-        mw["MainWindow<br/>XAML tabs, poll timer"]
+        mw["MainWindow<br/>one page, left menu, search, poll timer"]
         views["Views installed at start<br/>Self-test, Advanced, Diagnostics,<br/>Power, Power limits, CPU,<br/>cards on Dashboard, Display, Fans,<br/>Keyboard and General"]
     end
     app --> mw

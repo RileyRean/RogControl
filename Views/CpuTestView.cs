@@ -242,7 +242,7 @@ namespace RogControl
             LoadChoices();
             SettingsEvents.Replaced += LoadChoices;
             CoreTuner.Changed += () => Dispatcher.BeginInvoke(new Action(() => { UpdateTests(); UpdateTune(); }));
-            _timer.Tick += (s, a) => { if (IsVisible) { UpdateStats(); UpdateTests(); UpdateTune(); } };
+            _timer.Tick += (s, a) => { if (Shell.OnScreen(this)) { UpdateStats(); UpdateTests(); UpdateTune(); } };
             _timer.Start();
             Task.Run(() => { string src; var r = PreferredCores.Ranking(out src); return Tuple.Create(r, src); })
                 .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
@@ -532,7 +532,7 @@ namespace RogControl
             _extendBtn.IsEnabled = canExtend;
             _extendFloor.IsEnabled = canExtend;
             if (string.IsNullOrWhiteSpace(_extendFloor.Text)) _extendFloor.Text = Math.Max(s.UvFloor, Math.Min(-31, t != null ? t.Floor - 20 : -50)).ToString(CultureInfo.InvariantCulture);
-            if (IsVisible) UpdateQuality();
+            if (Shell.OnScreen(this)) UpdateQuality();
         }
     }
 }
