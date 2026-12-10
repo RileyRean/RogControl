@@ -167,10 +167,8 @@ namespace RogControl.Services
 
         static string[] Preferred()
         {
-            if (!X86Base.IsSupported) return new string[0];
-            var v = X86Base.CpuId(0, 0);
-            bool amd = v.Ebx == 0x68747541 && v.Edx == 0x69746E65 && v.Ecx == 0x444D4163; // "AuthenticAMD"
-            if (!amd) return new string[0];
+            // RogControl is AMD-only.
+            if (!X86Base.IsSupported || !RyzenSmu.IsAmd()) return new string[0];
             int eax = X86Base.CpuId(1, 0).Eax;
             int fam = (eax >> 8) & 0xF;
             if (fam == 0xF) fam += (eax >> 20) & 0xFF;

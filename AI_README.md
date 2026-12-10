@@ -3,7 +3,7 @@
 Notes for AI assistants working on this repo. Read before changing anything. This is the only AI notes file; a differently cased duplicate must never exist (it breaks Windows clones).
 
 ## What this is
-WPF / .NET 10 tray app (RogControl.App.exe) with a .NET Framework 4.8 starter (RogControl.exe) for one laptop, the ASUS ROG Strix G16 G614PW. The owner builds and tests locally. Assistants cannot compile or run it.
+WPF / .NET 10 tray app (RogControl.App.exe) with a .NET Framework 4.8 starter (RogControl.exe) for one laptop, the ASUS ROG Strix G16 G614PW (AMD Ryzen 9 9955HX, Fire Range, Zen 5). The app is AMD-only: do not add Intel code paths; CPU features check RyzenSmu.IsAmd() and show a note instead. The owner builds and tests locally. Assistants cannot compile or run it.
 
 ## Rules
 1. Never push placeholder text. Every push must contain the complete real file, and the user must have seen exactly that content first.

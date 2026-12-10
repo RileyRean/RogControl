@@ -9,6 +9,7 @@ RogControl is a small Windows tray app for the **ASUS ROG Strix G16 (G614PW)**. 
 What changed in each version is in [CHANGES.md](CHANGES.md). The projects RogControl builds on, and their licenses, are in [CREDITS.md](CREDITS.md).
 
 ## Requirements
+- An **AMD Ryzen** processor. RogControl is built for AMD only (made on the Ryzen 9 9955HX of the G614PW): the CPU section, Curve Optimizer, SMU power limits, chip quality and the y-cruncher download use AMD's SMU, CPPC registers and Zen builds. There is no Intel support.
 - Windows 10 or 11 with **winget** (the 'App Installer' from the Microsoft Store, built into Windows 11). The app asks for administrator rights.
 - The **.NET 10 Desktop Runtime** and the **PawnIO driver** are installed for you: `RogControl.exe` is a small starter (on .NET Framework 4.8, which every Windows already has) that installs what is missing with winget before it starts the app. While RogControl runs it asks winget once a day whether there are updates; the starter installs them at the next start, so no start is held up. To install them yourself: `winget install Microsoft.DotNet.DesktopRuntime.10` and `winget install namazso.PawnIO`. Building needs the .NET 10 SDK.
 - Without **PawnIO** (https://pawnio.eu) there is no CPU temperature (so linked fans stay off), no Curve Optimizer and no SMU power limits.
