@@ -66,6 +66,10 @@ None of the changes below has been run on a real laptop yet. The code has not be
 - After **Hand control back to Windows**, the Display, Battery, Fans and General tabs show the new values at once, so **Save all** does not undo the hand-back.
 - Unused code removed (an unused settings value, helper methods and parameters). "Rescan game folders" on the General tab writes the number of games found to the log; the list itself is on the Power tab.
 
+### License and credits
+- RogControl is now licensed under the GNU GPL v3.0 or later (LICENSE), like G-Helper and Universal x86 Tuning Utility.
+- CREDITS.md thanks the projects RogControl builds on and lists their licenses.
+
 ### Smaller fixes
 - The CPU tab's tables no longer risk a crash from the table font.
 - Typing 30 or -30 as the lowest value to try both mean -30.

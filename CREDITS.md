@@ -2,6 +2,8 @@
 
 RogControl stands on the work of these projects. Thank you to their authors.
 
+RogControl itself is licensed under the GNU General Public License v3.0 or later (see [LICENSE](LICENSE)), the same license as G-Helper, Universal x86 Tuning Utility and ZenStates-Core.
+
 The licenses below were read from each project's LICENSE or COPYING file in December 2026.
 
 ## Projects RogControl learned from
