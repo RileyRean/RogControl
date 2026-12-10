@@ -1,0 +1,599 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using RogControl.Services;
+
+namespace RogControl
+{
+    // Adds the Statistics section after the CPU section.
+    public static class StatsExtras
+    {
+        public static void Install(MainWindow w)
+        {
+            try
+            {
+                var tabs = App.FindTabs(w);
+                if (tabs == null) return;
+                int at = -1;
+                for (int i = 0; i < tabs.Items.Count; i++)
+                {
+                    var ti = tabs.Items[i] as TabItem;
+                    if (ti != null && ti.Header as string == "CPU") at = i;
+                }
+                var item = new TabItem { Header = "Statistics", Content = new StatsView(w) };
+                tabs.Items.Insert(at >= 0 ? at + 1 : Math.Max(0, tabs.Items.Count - 1), item);
+            }
+            catch (Exception ex) { Log.Error("Installing the Statistics section failed: " + ex); }
+        }
+    }
+
+    // Graphs of the measured values: live (the last hour, kept in memory) or a saved recording, with a cursor that shows
+    // every value at one moment, and playback of recordings.
+    public class StatsView : StackPanel
+    {
+        // Categorical series colours, fixed order (validated for colour-blind separation on the dark card surface).
+        internal static readonly Brush[] Slots = { UiExtras.Br("#338CED"), UiExtras.Br("#E76624"), UiExtras.Br("#00A888"), UiExtras.Br("#D28E05") };
+        static readonly int[] Ranges = { 5, 15, 30, 60, 0 };
+        static readonly string[] RangeNames = { "5 minutes", "15 minutes", "30 minutes", "1 hour", "Everything" };
+        static readonly double[] Speeds = { 1, 5, 20, 60 };
+
+        readonly MainWindow _w;
+        readonly Button _record = new Button { Content = "Start recording" };
+        readonly Button _saveRecent = new Button { Content = "Save the last 30 minutes" };
+        readonly ComboBox _source = new ComboBox { MinWidth = 260 };
+        readonly ComboBox _range = new ComboBox { MinWidth = 120 };
+        readonly CheckBox _auto = Ui.Check("Record automatically while a game or heavy work runs (stops a minute after it ends)");
+        readonly TextBlock _status = Ui.Status();
+        readonly TextBlock _recState = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap };
+
+        // Playback of a recording.
+        readonly Button _play = new Button { Content = "Play" };
+        readonly ComboBox _speed = new ComboBox { MinWidth = 70 };
+        readonly Slider _seek = new Slider { Minimum = 0, Maximum = 1, MinWidth = 200, VerticalAlignment = VerticalAlignment.Center, IsMoveToPointEnabled = true };
+        readonly TextBlock _posText = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 0, 0) };
+        readonly FrameworkElement _replayRow;
+        readonly DispatcherTimer _playTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
+        DateTime _playLast;
+        bool _setting;
+
+        readonly List<Chart> _charts = new List<Chart>();
+        readonly TextBlock _atHead = new TextBlock { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+        readonly TextBlock _atLine = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
+        readonly TextTable _cores = new TextTable("Core", "Clock", "Temperature", "Load");
+
+        // What is shown.
+        internal List<Sample> Data = new List<Sample>();
+        bool _live = true;
+        string _file = "";
+        DateTime? _hover;
+        DateTime _pos;
+        bool _filling;
+
+        public StatsView(MainWindow w)
+        {
+            _w = w;
+            Margin = new Thickness(18);
+            foreach (var r in RangeNames) _range.Items.Add(r);
+            foreach (var s in Speeds) _speed.Items.Add(s + "×");
+            _speed.SelectedIndex = 1;
+
+            var folder = new Button { Content = "Open recordings folder" };
+            var delete = new Button { Content = "Delete this recording" };
+            Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title("Statistics", _record, _saveRecent),
+                Ui.Note("At every poll RogControl measures temperatures, clocks, load, power and fan speeds. The last hour is kept in memory. A recording saves every sample to a CSV file that also opens in Excel."),
+                Ui.Row("Show", _source, _range),
+                _replayRow = Ui.Row(null, _play, _speed, _seek, _posText),
+                _auto,
+                _recState,
+                Ui.Advanced(Ui.Stack(
+                    Ui.Note("Recordings are kept in %APPDATA%\\RogControl\\recordings as CSV: one line per sample with the time, the power mode, the game or heavy work, the temperatures, clocks, load, power, fan speeds, battery and every core's clock, temperature and load. Empty cells were not measured."),
+                    Ui.Buttons(folder, delete)), "Recordings folder"),
+                _status)));
+
+            var charts = new StackPanel();
+            AddChart(charts, "Temperatures", "°C", "0",
+                new Series("CPU", s => s.CpuTemp), new Series("GPU", s => s.GpuTemp), new Series("Fan control", s => s.FanTemp));
+            AddChart(charts, "CPU clock", "MHz", "0",
+                new Series("Average core", s => s.CpuMhzAvg), new Series("Fastest core", s => s.CpuMhzMax));
+            AddChart(charts, "Load", "%", "0",
+                new Series("CPU", s => s.CpuLoad), new Series("GPU", s => s.GpuLoad));
+            AddChart(charts, "Power", "W", "0.#",
+                new Series("CPU package", s => s.CpuW), new Series("GPU", s => s.GpuW));
+            AddChart(charts, "Fan speed", "RPM", "0",
+                new Series("CPU fan", s => s.CpuFan), new Series("GPU fan", s => s.GpuFan), new Series("Mid fan", s => s.MidFan));
+            Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title("Graphs"),
+                Ui.Note("Point at a graph to see every value at that moment. For a recording, click a graph to move the playback there."),
+                charts)));
+
+            Children.Add(Ui.Card(Ui.Stack(_atHead, _atLine, _cores)));
+
+            _record.Click += (s, a) =>
+            {
+                _status.Text = Recorder.Recording ? Recorder.Stop() : Recorder.Start();
+                FillSources();
+            };
+            _saveRecent.Click += (s, a) => { _status.Text = Recorder.SaveRecent(30); FillSources(); };
+            _auto.Click += (s, a) => { _w.Engine.Settings.StatsAutoRecord = _auto.IsChecked == true; ConfigService.Save(_w.Engine.Settings); };
+            _range.SelectionChanged += (s, a) =>
+            {
+                if (_filling) return;
+                _w.Engine.Settings.StatsRangeMinutes = Ranges[Math.Max(0, _range.SelectedIndex)];
+                ConfigService.Save(_w.Engine.Settings);
+                Redraw();
+            };
+            _source.SelectionChanged += (s, a) => { if (!_filling) Open(); };
+            folder.Click += (s, a) =>
+            {
+                try { System.IO.Directory.CreateDirectory(Recorder.Dir); Process.Start("explorer.exe", "\"" + Recorder.Dir + "\""); }
+                catch (Exception ex) { _status.Text = ex.Message; }
+            };
+            delete.Click += (s, a) =>
+            {
+                if (_live || _file.Length == 0) { _status.Text = "Choose a recording under 'Show' first."; return; }
+                if (MessageBox.Show("Delete the recording '" + System.IO.Path.GetFileNameWithoutExtension(_file) + "'?", "Delete recording", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                _status.Text = Recorder.Delete(_file);
+                _source.SelectedIndex = 0;
+                FillSources();
+            };
+            _play.Click += (s, a) => { if (_playTimer.IsEnabled) Pause(); else Play(); };
+            _playTimer.Tick += (s, a) => PlayTick();
+            _seek.ValueChanged += (s, a) =>
+            {
+                if (_setting || Data.Count == 0) return;
+                _pos = Data[0].Time.AddSeconds(_seek.Value);
+                Redraw();
+            };
+
+            Recorder.Added += smp => { if (_live && Shell.OnScreen(this)) Refresh(); };
+            Recorder.StateChanged += () => Dispatcher.BeginInvoke(new Action(() => { ShowRecordState(); FillSources(); }));
+            SettingsEvents.Replaced += LoadChoices;
+            Shell.WhenShown(this, () => { FillSources(); Refresh(); });
+            LoadChoices();
+            FillSources();
+            Refresh();
+        }
+
+        void AddChart(StackPanel host, string title, string unit, string format, params Series[] series)
+        {
+            for (int i = 0; i < series.Length; i++) series[i].Color = Slots[i];
+            var chart = new Chart(this, unit, format, series);
+            var legend = new WrapPanel { Margin = new Thickness(0, 2, 0, 2) };
+            foreach (var s in series)
+            {
+                var item = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 16, 0) };
+                item.Children.Add(new Rectangle { Width = 14, Height = 3, RadiusX = 1.5, RadiusY = 1.5, Fill = s.Color, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
+                s.Label = new TextBlock { Foreground = Ui.Text };
+                item.Children.Add(s.Label);
+                legend.Children.Add(item);
+            }
+            host.Children.Add(new TextBlock { Text = title + " (" + unit + ")", FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 0) });
+            host.Children.Add(legend);
+            host.Children.Add(chart);
+            _charts.Add(chart);
+        }
+
+        void LoadChoices()
+        {
+            var s = _w.Engine.Settings;
+            _filling = true;
+            _range.SelectedIndex = Math.Max(0, Array.IndexOf(Ranges, s.StatsRangeMinutes));
+            _filling = false;
+            _auto.IsChecked = s.StatsAutoRecord;
+        }
+
+        void FillSources()
+        {
+            _filling = true;
+            try
+            {
+                string keep = _live ? "" : _file;
+                _source.Items.Clear();
+                _source.Items.Add(new ComboBoxItem { Content = "Live: last hour", Tag = "" });
+                int sel = 0;
+                foreach (var r in Recorder.List())
+                {
+                    string label = r.Name + "  (" + (r.Bytes / 1024 + 1) + " KB" + (Recorder.Recording && string.Equals(r.Path, Recorder.RecordingPath, StringComparison.OrdinalIgnoreCase) ? ", recording" : "") + ")";
+                    _source.Items.Add(new ComboBoxItem { Content = label, Tag = r.Path });
+                    if (string.Equals(r.Path, keep, StringComparison.OrdinalIgnoreCase)) sel = _source.Items.Count - 1;
+                }
+                if (!_live && sel == 0) { _live = true; _file = ""; }
+                _source.SelectedIndex = sel;
+            }
+            finally { _filling = false; }
+            ShowRecordState();
+        }
+
+        void Open()
+        {
+            Pause();
+            var item = _source.SelectedItem as ComboBoxItem;
+            string path = item != null ? item.Tag as string ?? "" : "";
+            _hover = null;
+            if (path.Length == 0) { _live = true; _file = ""; Refresh(); return; }
+            try
+            {
+                var data = Recorder.Load(path);
+                if (data.Count == 0) { _status.Text = "The recording is empty."; return; }
+                _live = false;
+                _file = path;
+                Data = data;
+                _pos = data[data.Count - 1].Time;
+                _setting = true;
+                _seek.Maximum = Math.Max(1, (data[data.Count - 1].Time - data[0].Time).TotalSeconds);
+                _seek.Value = _seek.Maximum;
+                _setting = false;
+                _status.Text = "Showing " + System.IO.Path.GetFileNameWithoutExtension(path) + ": " + data.Count + " samples, " + Dur(data[data.Count - 1].Time - data[0].Time) + ". Press Play to replay it from the start.";
+                Redraw();
+            }
+            catch (Exception ex) { _status.Text = "Could not open the recording: " + ex.Message; }
+        }
+
+        void ShowRecordState()
+        {
+            _record.Content = Recorder.Recording ? "Stop recording" : "Start recording";
+            _recState.Text = Recorder.Recording
+                ? "Recording" + (Recorder.AutoStarted ? " (game or heavy work)" : "") + " since " + Recorder.RecordingStarted.ToString("HH:mm:ss") + ": " + Recorder.RecordingSamples + " samples in " + System.IO.Path.GetFileName(Recorder.RecordingPath) + "."
+                : "Not recording.";
+            _recState.Foreground = Recorder.Recording ? Ui.Warn : Ui.Muted;
+            _replayRow.Visibility = _live ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        void Refresh()
+        {
+            if (_live) Data = Recorder.RecentSamples();
+            ShowRecordState();
+            Redraw();
+        }
+
+        // ---------- playback ----------
+
+        void Play()
+        {
+            if (_live || Data.Count == 0) return;
+            if (_pos >= Data[Data.Count - 1].Time) _pos = Data[0].Time;
+            _playLast = DateTime.UtcNow;
+            _playTimer.Start();
+            _play.Content = "Pause";
+        }
+
+        void Pause()
+        {
+            _playTimer.Stop();
+            _play.Content = "Play";
+        }
+
+        void PlayTick()
+        {
+            var now = DateTime.UtcNow;
+            double speed = Speeds[Math.Max(0, _speed.SelectedIndex)];
+            _pos = _pos.AddSeconds((now - _playLast).TotalSeconds * speed);
+            _playLast = now;
+            if (_pos >= Data[Data.Count - 1].Time) { _pos = Data[Data.Count - 1].Time; Pause(); }
+            Redraw();
+        }
+
+        // Moves the playback to a moment (click on a graph).
+        internal void Seek(DateTime t)
+        {
+            if (_live || Data.Count == 0) return;
+            _pos = t < Data[0].Time ? Data[0].Time : t > Data[Data.Count - 1].Time ? Data[Data.Count - 1].Time : t;
+            Redraw();
+        }
+
+        internal void Hover(DateTime? t)
+        {
+            _hover = t;
+            foreach (var c in _charts) c.InvalidateVisual();
+            ShowValues();
+        }
+
+        // ---------- what the graphs show ----------
+
+        // The time span drawn: for live data it ends now; for a recording at the playback position (or the whole file).
+        internal void Window(out DateTime start, out DateTime end)
+        {
+            int minutes = Ranges[Math.Max(0, _range.SelectedIndex)];
+            if (Data.Count == 0) { end = DateTime.Now; start = end.AddMinutes(-Math.Max(1, minutes)); return; }
+            DateTime first = Data[0].Time, last = Data[Data.Count - 1].Time;
+            end = _live ? (DateTime.Now > last ? DateTime.Now : last) : minutes == 0 ? last : _pos;
+            start = minutes == 0 ? first : end.AddMinutes(-minutes);
+            if (minutes != 0 && !_live && start < first) { start = first; end = first.AddMinutes(minutes); }
+            if (end <= start) end = start.AddSeconds(1);
+        }
+
+        // The moment the values below the graphs belong to: the pointer, the playback position, or the newest sample.
+        internal DateTime? CursorTime()
+        {
+            if (_hover.HasValue) return _hover;
+            if (!_live && Data.Count > 0) return _pos;
+            return null;
+        }
+
+        internal Sample At(DateTime t)
+        {
+            if (Data.Count == 0) return null;
+            int lo = 0, hi = Data.Count - 1;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) / 2;
+                if (Data[mid].Time < t) lo = mid + 1; else hi = mid;
+            }
+            if (lo > 0 && (t - Data[lo - 1].Time) < (Data[lo].Time - t)) lo--;
+            return Data[lo];
+        }
+
+        void Redraw()
+        {
+            if (!_live && Data.Count > 0)
+            {
+                _setting = true;
+                _seek.Value = (_pos - Data[0].Time).TotalSeconds;
+                _setting = false;
+                _posText.Text = _pos.ToString("HH:mm:ss") + "  (" + Dur(_pos - Data[0].Time) + " of " + Dur(Data[Data.Count - 1].Time - Data[0].Time) + ")";
+            }
+            foreach (var c in _charts) c.InvalidateVisual();
+            ShowValues();
+        }
+
+        void ShowValues()
+        {
+            var t = CursorTime();
+            var s = t.HasValue ? At(t.Value) : Data.LastOrDefault();
+            foreach (var c in _charts)
+                foreach (var se in c.Series)
+                    se.Label.Text = se.Name + "  " + (s == null ? "–" : c.Format(se.Get(s)));
+            if (s == null)
+            {
+                _atHead.Text = "No samples yet.";
+                _atLine.Text = "";
+                _cores.SetRows(new List<string[]>());
+                return;
+            }
+            _atHead.Text = (t.HasValue ? "Values at " : "Latest values, ") + s.Time.ToString("HH:mm:ss") + (s.Time.Date != DateTime.Today ? " on " + s.Time.ToString("d MMM yyyy") : "");
+            _atLine.Text = (s.Mode.Length > 0 ? s.Mode : "Mode unknown") + (s.Busy.Length > 0 ? ", running " + s.Busy : "")
+                + (double.IsNaN(s.Battery) ? "" : ", battery " + s.Battery.ToString("0") + "%");
+            var rows = new List<string[]>();
+            for (int i = 0; i < s.CoreMhz.Length; i++)
+                rows.Add(new[]
+                {
+                    "Core " + (i + 1),
+                    double.IsNaN(s.CoreMhz[i]) ? "–" : s.CoreMhz[i].ToString("0") + " MHz",
+                    i < s.CoreTemp.Length && !double.IsNaN(s.CoreTemp[i]) ? s.CoreTemp[i].ToString("0") + " °C" : "–",
+                    i < s.CoreLoad.Length && !double.IsNaN(s.CoreLoad[i]) ? s.CoreLoad[i].ToString("0") + " %" : "–"
+                });
+            _cores.SetRows(rows);
+        }
+
+        static string Dur(TimeSpan d)
+        {
+            return d.TotalHours >= 1 ? ((int)d.TotalHours) + ":" + d.ToString("mm\\:ss") : d.ToString("m\\:ss");
+        }
+    }
+
+    internal sealed class Series
+    {
+        public readonly string Name;
+        public readonly Func<Sample, double> Get;
+        public Brush Color;
+        public TextBlock Label;
+        public Series(string name, Func<Sample, double> get) { Name = name; Get = get; }
+    }
+
+    // One line chart with a single y axis. Lines break where samples are missing or more than 20 s apart.
+    internal sealed class Chart : FrameworkElement
+    {
+        static readonly Brush GridBrush = UiExtras.Br("#34353C");
+        static readonly Brush Surface = UiExtras.Br("#242424");
+        static readonly Pen GridPen = Freeze(new Pen(GridBrush, 1));
+        static readonly Pen CursorPen = Freeze(new Pen(UiExtras.Br("#9C9C9C"), 1));
+        static readonly Typeface Face = new Typeface("Segoe UI");
+        const double Left = 52, Right = 8, Top = 6, Bottom = 20;
+        static readonly TimeSpan Gap = TimeSpan.FromSeconds(20);
+
+        readonly StatsView _owner;
+        readonly string _unit, _format;
+        public readonly Series[] Series;
+
+        public Chart(StatsView owner, string unit, string format, Series[] series)
+        {
+            _owner = owner;
+            _unit = unit;
+            _format = format;
+            Series = series;
+            Height = 130;
+            ClipToBounds = true;
+            Cursor = Cursors.Cross;
+        }
+
+        static Pen Freeze(Pen p) { p.Freeze(); return p; }
+
+        public string Format(double v) { return double.IsNaN(v) ? "–" : v.ToString(_format, CultureInfo.CurrentCulture) + " " + _unit; }
+
+        FormattedText Text(string s, Brush b)
+        {
+            return new FormattedText(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face, 11, b, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        }
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            double w = ActualWidth, h = ActualHeight;
+            double pw = w - Left - Right, ph = h - Top - Bottom;
+            dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));
+            if (pw < 20 || ph < 20) return;
+            DateTime start, end;
+            _owner.Window(out start, out end);
+            var data = _owner.Data;
+            int i0 = First(data, start), i1 = First(data, end.AddTicks(1)) - 1;
+            if (i0 > 0) i0--;
+            if (i1 < data.Count - 1) i1++;
+            double span = (end - start).TotalSeconds;
+
+            double lo = double.MaxValue, hi = double.MinValue;
+            for (int i = Math.Max(0, i0); i <= i1 && i < data.Count; i++)
+                foreach (var s in Series)
+                {
+                    double v = s.Get(data[i]);
+                    if (double.IsNaN(v) || double.IsInfinity(v)) continue;
+                    if (v < lo) lo = v;
+                    if (v > hi) hi = v;
+                }
+            if (lo == double.MaxValue)
+            {
+                var t = Text("No data in this time span", Ui.Muted);
+                dc.DrawText(t, new Point(Left + (pw - t.Width) / 2, Top + (ph - t.Height) / 2));
+                DrawTimes(dc, start, end, pw, h);
+                return;
+            }
+            double step = Nice((hi - lo) / 3);
+            if (step <= 0) step = 1;
+            double ymin = Math.Floor(lo / step) * step, ymax = Math.Ceiling(hi / step) * step;
+            if (ymax - ymin < step) ymax = ymin + step;
+            if (lo >= 0 && ymin < 0) ymin = 0;
+            Func<double, double> Y = v => Top + ph - (v - ymin) / (ymax - ymin) * ph;
+            Func<DateTime, double> X = t => Left + (t - start).TotalSeconds / span * pw;
+
+            for (double g = ymin; g <= ymax + step / 2; g += step)
+            {
+                double y = Math.Round(Y(g)) + 0.5;
+                dc.DrawLine(GridPen, new Point(Left, y), new Point(Left + pw, y));
+                var t = Text(g.ToString(step < 1 ? "0.#" : "0", CultureInfo.CurrentCulture), Ui.Muted);
+                dc.DrawText(t, new Point(Left - 6 - t.Width, y - t.Height / 2));
+            }
+            DrawTimes(dc, start, end, pw, h);
+
+            dc.PushClip(new RectangleGeometry(new Rect(Left, 0, pw, h)));
+            foreach (var s in Series) DrawLine(dc, s, data, i0, i1, X, Y, pw);
+            var cur = _owner.CursorTime();
+            if (cur.HasValue && cur.Value >= start && cur.Value <= end)
+            {
+                var smp = _owner.At(cur.Value);
+                double x = Math.Round(X(cur.Value)) + 0.5;
+                dc.DrawLine(CursorPen, new Point(x, Top), new Point(x, Top + ph));
+                if (smp != null && Math.Abs((smp.Time - cur.Value).TotalSeconds) < Gap.TotalSeconds)
+                    foreach (var s in Series)
+                    {
+                        double v = s.Get(smp);
+                        if (double.IsNaN(v)) continue;
+                        var p = new Point(X(smp.Time), Y(v));
+                        dc.DrawEllipse(s.Color, new Pen(Surface, 2), p, 4, 4);
+                    }
+            }
+            dc.Pop();
+        }
+
+        void DrawTimes(DrawingContext dc, DateTime start, DateTime end, double pw, double h)
+        {
+            string fmt = (end - start).TotalMinutes > 10 ? "HH:mm" : "HH:mm:ss";
+            for (int k = 0; k <= 2; k++)
+            {
+                var t = start.AddSeconds((end - start).TotalSeconds * k / 2);
+                var ft = Text(t.ToString(fmt), Ui.Muted);
+                double x = Left + pw * k / 2 - (k == 0 ? 0 : k == 2 ? ft.Width : ft.Width / 2);
+                dc.DrawText(ft, new Point(x, h - Bottom + 4));
+            }
+        }
+
+        // Draws a series as a 2 px line. With more samples than pixels, each pixel column keeps its lowest and highest value
+        // so short peaks stay visible.
+        void DrawLine(DrawingContext dc, Series s, List<Sample> data, int i0, int i1, Func<DateTime, double> X, Func<double, double> Y, double pw)
+        {
+            var geo = new StreamGeometry();
+            using (var ctx = geo.Open())
+            {
+                bool open = false;
+                DateTime prev = DateTime.MinValue;
+                int lastCol = int.MinValue;
+                double cMin = 0, cMax = 0;
+                DateTime cMinT = DateTime.MinValue, cMaxT = DateTime.MinValue;
+                bool dense = i1 - i0 > pw * 2;
+                Action flush = () =>
+                {
+                    if (lastCol == int.MinValue) return;
+                    var a = cMinT <= cMaxT ? new Point(X(cMinT), Y(cMin)) : new Point(X(cMaxT), Y(cMax));
+                    var b = cMinT <= cMaxT ? new Point(X(cMaxT), Y(cMax)) : new Point(X(cMinT), Y(cMin));
+                    if (!open) { ctx.BeginFigure(a, false, false); open = true; } else ctx.LineTo(a, true, true);
+                    if (cMin != cMax) ctx.LineTo(b, true, true);
+                };
+                for (int i = Math.Max(0, i0); i <= i1 && i < data.Count; i++)
+                {
+                    var smp = data[i];
+                    double v = s.Get(smp);
+                    bool broken = double.IsNaN(v) || (prev != DateTime.MinValue && smp.Time - prev > Gap);
+                    if (broken)
+                    {
+                        if (dense) flush();
+                        lastCol = int.MinValue;
+                        open = false;
+                        if (double.IsNaN(v)) { prev = DateTime.MinValue; continue; }
+                    }
+                    prev = smp.Time;
+                    if (!dense)
+                    {
+                        var p = new Point(X(smp.Time), Y(v));
+                        if (!open) { ctx.BeginFigure(p, false, false); open = true; } else ctx.LineTo(p, true, true);
+                        continue;
+                    }
+                    int col = (int)X(smp.Time);
+                    if (col != lastCol)
+                    {
+                        flush();
+                        lastCol = col;
+                        cMin = cMax = v;
+                        cMinT = cMaxT = smp.Time;
+                    }
+                    else
+                    {
+                        if (v < cMin) { cMin = v; cMinT = smp.Time; }
+                        if (v > cMax) { cMax = v; cMaxT = smp.Time; }
+                    }
+                }
+                if (dense) flush();
+            }
+            geo.Freeze();
+            var pen = new Pen(s.Color, 2) { LineJoin = PenLineJoin.Round, StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+            pen.Freeze();
+            dc.DrawGeometry(null, pen, geo);
+        }
+
+        static int First(List<Sample> data, DateTime t)
+        {
+            int lo = 0, hi = data.Count;
+            while (lo < hi)
+            {
+                int mid = (lo + hi) / 2;
+                if (data[mid].Time < t) lo = mid + 1; else hi = mid;
+            }
+            return lo;
+        }
+
+        static double Nice(double raw)
+        {
+            if (raw <= 0 || double.IsNaN(raw)) return 1;
+            double mag = Math.Pow(10, Math.Floor(Math.Log10(raw)));
+            double n = raw / mag;
+            return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * mag;
+        }
+
+        DateTime TimeAt(double x)
+        {
+            DateTime start, end;
+            _owner.Window(out start, out end);
+            double f = Math.Max(0, Math.Min(1, (x - Left) / Math.Max(1, ActualWidth - Left - Right)));
+            return start.AddSeconds((end - start).TotalSeconds * f);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e) { _owner.Hover(TimeAt(e.GetPosition(this).X)); }
+        protected override void OnMouseLeave(MouseEventArgs e) { _owner.Hover(null); }
+        protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { _owner.Seek(TimeAt(e.GetPosition(this).X)); e.Handled = true; }
+    }
+}

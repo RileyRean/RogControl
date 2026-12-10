@@ -312,6 +312,9 @@ namespace RogControl.Services
                 FanStatus = Fans.Tick(CpuTemp, gpuForFans, s, Acpi, dry || fanLocked);
                 if (fanLocked && s.FanWritesEnabled && !dry) FanStatus += " [LOCKED: pass the fan self-test to enable writes]";
             }
+
+            // Statistics: one sample per poll, kept for an hour and written to a file while recording.
+            Recorder.Add(this);
         }
 
         public void FullChargeNow()

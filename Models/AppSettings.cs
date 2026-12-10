@@ -170,6 +170,9 @@ namespace RogControl.Models
         public string ActiveProfile { get; set; } = "";
         // Dashboard: threads grouped under their core (true) or listed by Windows CPU number (false).
         public bool DashThreadsByCore { get; set; } = true;
+        // Statistics section: record automatically while a game or heavy work runs; minutes shown in the charts (0 = all).
+        public bool StatsAutoRecord { get; set; } = false;
+        public int StatsRangeMinutes { get; set; } = 15;
         public bool StartMinimized { get; set; } = false;
 
         // Repairs values a hand-edited or old settings file (or profile) may hold: missing lists and broken fan curves.

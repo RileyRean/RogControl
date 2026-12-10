@@ -51,6 +51,12 @@ None of the changes below has been run on a real laptop yet. The code has not be
 - The mouse wheel scrolls the page also over text boxes, unless the box itself still has text to scroll.
 - Live values (CPU tab, power limits, dashboard tiles) only update while their section is on screen, as before with tabs.
 
+### Statistics (new)
+- Graphs of temperatures, CPU clock, load, power and fan speeds, measured at every poll. The last hour is always kept; choose how much to show.
+- Point at a graph to see every value at that moment: also each core's clock, temperature and load, the power mode and the game that ran.
+- **Start recording** saves every sample to a CSV file (it opens in Excel); **Save the last 30 minutes** saves what is in memory. Optionally RogControl records by itself while a game or heavy work runs.
+- Saved recordings can be opened again and replayed at 1×, 5×, 20× or 60×; the slider or a click on a graph jumps to a moment.
+
 ### Profiles show unsaved changes
 - When the settings differ from the active profile as saved, the Dashboard's profile bar and the Profiles card say "changed since saved" and name the areas (for example fans, power limits, undervolt). **Save changes** writes the current settings into that profile after a confirmation. In the tray menu the active profile shows "(changed, not saved)".
 - The CPU tab's test choices and view options do not count as changes.

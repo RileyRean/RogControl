@@ -29,7 +29,7 @@ The token is stored as plain text in `settings.json`, so use a token that can on
 
 RogControl has its own logo, used for the program files, the window, the taskbar, the tray icon and the starter.
 
-Everything is on one page that scrolls. The menu on the left lists the sections (Dashboard, Power, Power limits, CPU, Display, Battery, Fans, Keyboard lighting, General, Advanced, Self-test and diagnostics, Log): click one to jump there; the section you are looking at is marked. The **search box** at the top (Ctrl+F) finds any setting, button or fold-out by its text. Pick a result with the mouse or the arrow keys and Enter: RogControl opens the fold-outs around it, scrolls to it and marks it for a moment. Esc clears the search. Below, "tab" means a section of the page.
+Everything is on one page that scrolls. The menu on the left lists the sections (Dashboard, Power, Power limits, CPU, Statistics, Display, Battery, Fans, Keyboard lighting, General, Advanced, Self-test and diagnostics, Log): click one to jump there; the section you are looking at is marked. The **search box** at the top (Ctrl+F) finds any setting, button or fold-out by its text. Pick a result with the mouse or the arrow keys and Enter: RogControl opens the fold-outs around it, scrolls to it and marks it for a moment. Esc clears the search. Below, "tab" means a section of the page.
 
 Most cards are laid out the same way: a title with the card's buttons on the right, a short note, the main settings, then fold-out sections (click the header with the arrow) for settings most people never change, and a status line at the bottom. Fold-outs usually start closed. Safety warnings are never folded away.
 
@@ -98,6 +98,11 @@ stateDiagram-v2
         values back, or 0.
     end note
 ```
+
+### Statistics
+Graphs of what RogControl measures at every poll: temperatures (CPU, GPU, the fan control temperature), CPU clock (average and fastest core), load (CPU, GPU), power (CPU package, GPU) and fan speeds. The last hour is always kept in memory; choose how much to show (5 minutes to everything). Point at a graph to see every value at that moment, including each core's clock, temperature and load, the power mode and the game or heavy work that ran.
+
+**Start recording** writes every sample to a CSV file until you stop it; **Save the last 30 minutes** saves what is in memory, handy right after a stutter or a crash of a game. You can also let RogControl record by itself while a game or heavy work runs. Pick a recording under **Show** to see it again: **Play** replays it (1×, 5×, 20× or 60×), the slider or a click on a graph jumps to a moment. Recordings are in `%APPDATA%\RogControl\recordings` and open in Excel (numbers use a decimal point).
 
 ### Display and keyboard
 Refresh rate per situation (normal, gaming, battery, weak charger). Colour values can be typed in. **Local dimming** (Mini-LED) appears when the panel reports it, with panel overdrive. **Variable refresh rate** keeps the Windows switch on, and **G-Sync / GPU mode** switches the MUX between Ultimate (G-Sync on the built-in screen) and Standard; it needs a restart. Keyboard lighting has a colour wheel, typed values, brightness, presets, recent colours and saved favourites. Nothing is sent to the keyboard while dry run is on; the saved colour is sent when you turn dry run off.
@@ -176,7 +181,7 @@ flowchart LR
     svc --> win
     mw -- "keyboard lighting" --> hid
 
-    cfg[("%APPDATA%/RogControl<br/>settings.json, profiles, cpu-tests.json,<br/>prerequisites.txt, log.txt")]
+    cfg[("%APPDATA%/RogControl<br/>settings.json, profiles, cpu-tests.json,<br/>recordings,<br/>prerequisites.txt, log.txt")]
     engine <--> cfg
     bg <--> cfg
     starter <--> cfg
@@ -200,6 +205,7 @@ The tag becomes the app version, and the updater only installs a tag newer than 
 - Profiles: `profiles\*.json` next to the settings
 - RogControl crash details: `crash-*.txt` next to the settings (the last 10)
 - CPU tab test results and the Curve Optimizer test progress: `cpu-tests.json` next to the settings
+- Statistics recordings: `recordings\*.csv` next to the settings
 - Your own transparency and animation settings while energy saver has them off: `visual-effects-original.json` next to the settings
 - Last prerequisite check and updates waiting for the next start: `prerequisites.txt` next to the settings; the starter writes its lines into `log.txt` as `Starter:`
 - Previous version after an update: `<program folder>.previous`
