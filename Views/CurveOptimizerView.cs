@@ -92,6 +92,7 @@ namespace RogControl
         readonly TextBlock _status = Ui.Status();
         readonly Button _read = new Button { Content = "Read from CPU", IsEnabled = false };
         readonly Expander _limits;
+        string _loaded = "";
 
         public CurveOptimizerCard(Engine e)
         {
@@ -184,7 +185,9 @@ namespace RogControl
             _modeAll.Checked += (s, a) => ShowMode();
             _modeCore.Checked += (s, a) => ShowMode();
             BuildGrid(warn);
-            Shell.WhenShown(this, Load);
+            // Typed values are kept when the section is scrolled away and back; they are reloaded only when the saved
+            // values changed elsewhere (for example the CPU tab's 'Use these results') or all settings were replaced.
+            Shell.WhenShown(this, () => { if (Saved(_e.Settings) != _loaded) Load(); else ShowStatus(); });
             SettingsEvents.Replaced += Load;
             Load();
             Task.Run(() => RyzenSmu.Shared.Describe()).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() => ShowCpu())));
@@ -258,8 +261,20 @@ namespace RogControl
             _warn.Foreground = Ui.Warn;
             // The extended range is a crash risk: keep its section open while it is on, so it is never hidden.
             if (s.UvExtendedRange) _limits.IsExpanded = true;
-            _status.Text = "Last result: " + _e.Undervolt.Status + (_e.UvStartStatus.Length > 0 ? "  " + _e.UvStartStatus : "");
+            ShowStatus();
             ShowMode();
+            _loaded = Saved(s);
+        }
+
+        void ShowStatus()
+        {
+            _status.Text = "Last result: " + _e.Undervolt.Status + (_e.UvStartStatus.Length > 0 ? "  " + _e.UvStartStatus : "");
+        }
+
+        // The saved values this card shows in its edit controls (UvExtendedRange is saved by its own checkbox at once).
+        static string Saved(RogControl.Models.AppSettings s)
+        {
+            return string.Join("|", s.UvAck, s.UvPerCore, s.UvOffset, s.UvMin, s.UvApplyOnStart, string.Join(" ", s.UvCoreOffsets));
         }
 
         void Save()
@@ -272,6 +287,7 @@ namespace RogControl
             s.UvCoreOffsets = _cores.Select(t => NegativeBox.Parse(t.Text, 0)).ToList();
             s.UvApplyOnStart = _start.IsChecked == true;
             _e.SettingsChanged();
+            _loaded = Saved(s);
             var below = UndervoltService.Planned(s);
             int limit = Math.Max(s.UvFloor, s.UvMin);
             bool clamped = s.UvPerCore ? s.UvCoreOffsets.Any(v => v < limit) : s.UvOffset < limit;

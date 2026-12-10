@@ -206,7 +206,7 @@ namespace RogControl
                     _source.Items.Add(new ComboBoxItem { Content = label, Tag = r.Path });
                     if (string.Equals(r.Path, keep, StringComparison.OrdinalIgnoreCase)) sel = _source.Items.Count - 1;
                 }
-                if (!_live && sel == 0) { _live = true; _file = ""; }
+                if (!_live && sel == 0) { _live = true; _file = ""; Pause(); }
                 _source.SelectedIndex = sel;
             }
             finally { _filling = false; }
@@ -274,6 +274,7 @@ namespace RogControl
 
         void PlayTick()
         {
+            if (_live || Data.Count == 0) { Pause(); return; }
             var now = DateTime.UtcNow;
             double speed = Speeds[Math.Max(0, _speed.SelectedIndex)];
             _pos = _pos.AddSeconds((now - _playLast).TotalSeconds * speed);
@@ -454,16 +455,22 @@ namespace RogControl
                 DrawTimes(dc, start, end, pw, h);
                 return;
             }
+            bool positive = lo >= 0;
+            // A flat line (or one only a rounding error high) gets a padded range, so the grid step cannot drop below the values' precision.
+            if (hi - lo < 1e-9 * Math.Max(1, Math.Abs(hi))) { double pad = Math.Max(1, Math.Abs(hi) * 1e-3); lo -= pad; hi += pad; }
             double step = Nice((hi - lo) / 3);
             if (step <= 0) step = 1;
             double ymin = Math.Floor(lo / step) * step, ymax = Math.Ceiling(hi / step) * step;
             if (ymax - ymin < step) ymax = ymin + step;
-            if (lo >= 0 && ymin < 0) ymin = 0;
+            if (positive && ymin < 0) ymin = 0;
             Func<double, double> Y = v => Top + ph - (v - ymin) / (ymax - ymin) * ph;
             Func<DateTime, double> X = t => Left + (t - start).TotalSeconds / span * pw;
 
-            for (double g = ymin; g <= ymax + step / 2; g += step)
+            // Integer count: adding a tiny step to a large value may not change it.
+            int lines = (int)Math.Min(50, Math.Round((ymax - ymin) / step));
+            for (int k = 0; k <= lines; k++)
             {
+                double g = ymin + k * step;
                 double y = Math.Round(Y(g)) + 0.5;
                 dc.DrawLine(GridPen, new Point(Left, y), new Point(Left + pw, y));
                 var t = Text(g.ToString(step < 1 ? "0.#" : "0", CultureInfo.CurrentCulture), Ui.Muted);

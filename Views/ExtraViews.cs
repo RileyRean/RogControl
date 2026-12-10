@@ -316,7 +316,7 @@ namespace RogControl
             p.Children.Add(new CurveOptimizerCard(e));
 
             Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = p };
-            Shell.WhenShown(this, Load);
+            // Loaded at start and when all settings are replaced, not when scrolled into view (that would drop typed values).
             SettingsEvents.Replaced += Load;
             Load();
         }

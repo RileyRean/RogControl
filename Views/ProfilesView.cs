@@ -374,6 +374,8 @@ namespace RogControl
             _saveChanges.Click += (s, a) => { var r = ProfileStore.SaveActive(_w.Engine, _areas); if (r != null) { _status.Text = r; Check(); } };
             _list.SelectionChanged += (s, a) => { var n = _list.SelectedItem as string; if (n != null) _name.Text = n; };
             ProfileStore.Changed += () => Dispatcher.BeginInvoke(new Action(() => { Fill(); Check(); }));
+            // Reset to defaults clears ActiveProfile without ProfileStore.Changed.
+            SettingsEvents.Replaced += () => { Fill(); Check(); };
             Fill();
             Check();
             ProfileWatch.Start(this, Check);
@@ -436,6 +438,8 @@ namespace RogControl
             };
             _saveChanges.Click += (s, a) => { var r = ProfileStore.SaveActive(_w.Engine, _areas); if (r != null) { _status.Text = r; Check(); } };
             ProfileStore.Changed += () => Dispatcher.BeginInvoke(new Action(() => { Fill(); Check(); }));
+            // Reset to defaults clears ActiveProfile without ProfileStore.Changed.
+            SettingsEvents.Replaced += () => { Fill(); Check(); };
             Fill();
             Check();
             ProfileWatch.Start(this, Check);

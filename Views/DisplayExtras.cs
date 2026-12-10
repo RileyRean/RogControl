@@ -250,7 +250,7 @@ namespace RogControl
             }
         }
 
-        void Switch(int mux)
+        async void Switch(int mux)
         {
             string what = mux == 0 ? "Ultimate (NVIDIA GPU drives the screen)" : "Standard (Optimus)";
             var e = _w.Engine;
@@ -263,20 +263,40 @@ namespace RogControl
             var ok = MessageBox.Show("Switch the GPU mode to " + what + "?\n\nThe change takes effect after a Windows restart. Save your work first.", "GPU mode", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (ok != MessageBoxResult.Yes) return;
             var acpi = e.Acpi;
-            if (mux == 0 && acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1)
+            bool ecoOff = false;
+            if (mux == 0)
             {
-                int er = acpi.DeviceSet(AsusAcpi.DEV_GPU_ECO, 0);
-                System.Threading.Thread.Sleep(500);
-                if (acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1)
+                _buttons.IsEnabled = false;
+                _note.Text = "Checking Eco mode...";
+                // Off the UI thread: the Eco write and the wait for the NVIDIA GPU to come back.
+                (bool Was, bool Still, int Answer) eco;
+                try
                 {
-                    _note.Text = "The NVIDIA GPU could not be switched on (answer " + er + "), so Ultimate was not set. Close apps that use the GPU mode and try again.";
+                    eco = await Task.Run(() =>
+                    {
+                        if (acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) != 1) return (false, false, 0);
+                        int res = acpi.DeviceSet(AsusAcpi.DEV_GPU_ECO, 0);
+                        System.Threading.Thread.Sleep(500);
+                        return (true, acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1, res);
+                    });
+                }
+                catch (Exception ex) { _note.Text = "Eco mode could not be checked: " + ex.Message + ". The GPU mode was not changed."; return; }
+                finally { _buttons.IsEnabled = true; }
+                _note.Text = "";
+                if (eco.Still)
+                {
+                    _note.Text = "The NVIDIA GPU could not be switched on (answer " + eco.Answer + "), so Ultimate was not set. Close apps that use the GPU mode and try again.";
                     return;
                 }
-                e.Power.DgpuOff = false;
+                if (eco.Was) { ecoOff = true; e.Power.DgpuOff = false; Log.Info("Eco mode turned off before the switch to Ultimate (answer " + eco.Answer + ")"); }
             }
             int r = acpi.DeviceSet(AsusAcpi.DEV_GPU_MUX, mux);
             Log.Info("GPU mode (MUX) set to " + what + ": firmware answered " + r);
-            if (r != 1) { _note.Text = "The firmware answered " + r + " (1 means accepted). Nothing else was changed."; return; }
+            if (r != 1)
+            {
+                _note.Text = "The firmware answered " + r + " (1 means accepted). " + (ecoOff ? "Eco mode was already turned off (the NVIDIA GPU is on); the GPU mode was not changed." : "Nothing else was changed.");
+                return;
+            }
             _note.Text = "Accepted. Restart Windows to finish the switch.";
             var restart = MessageBox.Show("The GPU mode changes at the next restart.\n\nRestart Windows now?", "GPU mode", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (restart == MessageBoxResult.Yes)
@@ -319,7 +339,8 @@ namespace RogControl
                 _status);
 
             _vrr.Click += (s, a) => Save();
-            Shell.WhenShown(this, Load);
+            // The checkbox is reloaded only at start and when settings are replaced; scrolling back only refreshes the status.
+            Shell.WhenShown(this, ShowStatus);
             SettingsEvents.Replaced += Load;
             Load();
         }
@@ -327,8 +348,10 @@ namespace RogControl
         void Load()
         {
             _vrr.IsChecked = _w.Engine.Settings.VrrEnsure;
-            _status.Text = "Windows setting now: " + _w.Engine.Vrr.Status;
+            ShowStatus();
         }
+
+        void ShowStatus() { _status.Text = "Windows setting now: " + _w.Engine.Vrr.Status; }
 
         void Save()
         {
