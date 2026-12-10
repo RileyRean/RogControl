@@ -67,7 +67,7 @@ namespace RogControl
         readonly CheckBox _chkVisual = Ui.Check("Together with energy saver turn off transparency and animation effects (your own settings come back when energy saver goes off)");
 
         // Automatic switching
-        readonly CheckBox _chkAuto = Ui.Check("Enable the automatic power manager (Auto mode)");
+        readonly CheckBox _chkAuto = Ui.Check("Enable the automatic power manager (Auto mode; when off, Auto changes nothing and Silent, Balanced and Turbo apply only when picked)");
         readonly ComboBox _cmbIdle = Combo(new[] { "Silent (saves power)", "Balanced" });
         readonly CheckBox _chkBatt = Ui.Check("Use Silent while on battery");
         readonly CheckBox _chkLow = Ui.Check("Use Silent when a low-wattage charger is connected");
@@ -131,7 +131,9 @@ namespace RogControl
 
             foreach (var f in _loads) f();
             SettingsEvents.Replaced += () => { foreach (var f in _loads) f(); };
-            _timer.Tick += (s, a) => UpdateLive();
+            // The engine went back to Auto (power manager switched off): the dashboard's mode buttons follow.
+            _e.ModeReset += () => Dispatcher.BeginInvoke(new Action(() => { _w.SetMode(_e.Mode); UpdateLive(); }));
+            _timer.Tick += (s, a) => { if (Shell.OnScreen(this)) UpdateLive(); };
             _timer.Start();
             UpdateLive();
         }
@@ -260,7 +262,7 @@ namespace RogControl
 
             return Ui.Card(Ui.Stack(
                 Ui.Title("Mode", reapply, check),
-                Ui.Note("Auto switches by itself (battery, charger, games, CPU and GPU load); Silent, Balanced and Turbo stay until you pick Auto again. The outlined button is the profile running now."),
+                Ui.Note("Auto switches by itself (battery, charger, games, CPU and GPU load) while the power manager is on; Silent, Balanced and Turbo stay until you pick Auto again or switch the power manager off. The outlined button is the profile running now."),
                 row,
                 _live,
                 _check));
@@ -437,7 +439,7 @@ namespace RogControl
                 s.EnterSaverAfterMinutes = PD(_tbToIdle, 2); s.EnterPerformanceAfterMinutes = PD(_tbToPerf, 0.2);
                 s.NoCapInGame = _chkNoCap.IsChecked == true;
             };
-            return Card("Automatic switching", "Used in Auto mode. Battery and a low-wattage charger always win over the load triggers.", body, save, load);
+            return Card("Automatic switching", "Used in Auto mode. Battery and a low-wattage charger always win over the load triggers. Switching the power manager off goes back to Auto and puts boost, CPU limits, the power mode and the NVIDIA GPU back.", body, save, load);
         }
 
         // ---------- Windows CPU limits and Eco ----------
