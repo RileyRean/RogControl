@@ -24,7 +24,7 @@ The licenses below were read from each project's LICENSE or COPYING file in Dece
 | [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (`LibreHardwareMonitorLib` NuGet package) | LibreHardwareMonitor contributors | MPL-2.0 (some parts under other terms, see its THIRD-PARTY-LICENSES) | Ships with RogControl. CPU, GPU and core sensors; its embedded PawnIO modules are loaded from the library. |
 | [PawnIO](https://github.com/namazso/PawnIO) | namazso | GPL-2.0 | The signed kernel driver that gives access to the SMU and MSRs. The starter installs it with winget; it is not part of RogControl's files. |
 | [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | namazso | LGPL-2.1 | The RyzenSMU and AMDFamily17 modules, taken from the copies embedded in LibreHardwareMonitorLib. |
-| [y-cruncher](http://www.numberworld.org/y-cruncher/) | Alexander J. Yee | Freeware | Optional load for the Curve Optimizer test. You download it yourself; RogControl only starts it. |
+| [y-cruncher](http://www.numberworld.org/y-cruncher/) | Alexander J. Yee | Freeware | Optional load for the Curve Optimizer test. Not shipped: on request RogControl downloads the official release from [the author's GitHub page](https://github.com/Mysticial/y-cruncher/releases), checks it and starts it. |
 | NVIDIA Management Library (`nvml.dll`) | NVIDIA | Part of the NVIDIA driver | GPU load, temperature and power. Loaded from the installed driver, not shipped. |
 | [.NET](https://github.com/dotnet/runtime) and `System.Management` | Microsoft and the .NET Foundation | MIT | Runtime and WMI access. |
 | [winget](https://github.com/microsoft/winget-cli) | Microsoft | MIT | The starter installs and updates .NET and PawnIO with it. |

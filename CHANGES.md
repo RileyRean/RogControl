@@ -51,6 +51,9 @@ None of the changes below has been run on a real laptop yet. The code has not be
 - The mouse wheel scrolls the page also over text boxes, unless the box itself still has text to scroll.
 - Live values (CPU tab, power limits, dashboard tiles) only update while their section is on screen, as before with tabs.
 
+### y-cruncher download
+- **Download y-cruncher** (CPU section, Curve Optimizer test, 'Test load') downloads the latest y-cruncher from its author's GitHub releases, checks it against the SHA-256 GitHub publishes, unpacks it and selects the binary for this processor (Zen 5: 24-ZN5 ~ Komari). Not while dry run is on.
+
 ### Statistics (new)
 - Graphs of temperatures, CPU clock, load, power and fan speeds, measured at every poll. The last hour is always kept; choose how much to show.
 - Point at a graph to see every value at that moment: also each core's clock, temperature and load, the power mode and the game that ran.

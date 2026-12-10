@@ -115,8 +115,11 @@ namespace RogControl
         readonly RadioButton _fromSettings = new RadioButton { Content = "Start at my Curve Optimizer settings (Advanced tab)", GroupName = "TuneStart", Margin = new Thickness(0, 2, 0, 0) };
         readonly CheckBox _refine = Ui.Check("After the first failure, go on in single steps from the last value that passed");
         readonly RadioButton _loadBuiltin = new RadioButton { Content = "Built-in load (light, AVX and cache phases with short idle pauses; checks every result)", GroupName = "TuneLoad", Margin = new Thickness(0, 4, 0, 0) };
-        readonly RadioButton _loadYc = new RadioButton { Content = "y-cruncher stress test (download it yourself; pick the binary below)", GroupName = "TuneLoad", Margin = new Thickness(0, 2, 0, 0) };
+        readonly RadioButton _loadYc = new RadioButton { Content = "y-cruncher stress test (download it with the button below, or pick a binary you have)", GroupName = "TuneLoad", Margin = new Thickness(0, 2, 0, 0) };
         readonly TextBox _ycPath = new TextBox { MinWidth = 420, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
+        readonly Button _ycDownload = new Button { Content = "Download y-cruncher" };
+        readonly TextBlock _ycStatus = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap };
+        System.Threading.CancellationTokenSource _ycCts;
         readonly TextBlock _estimate = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
         readonly TextBlock _tuneStatus = Ui.Status();
         readonly TextTable _tuneTable = new TextTable("Core", "CCD", "Last passed", "Testing now", "Tests", "Result", "Notes");
@@ -185,6 +188,7 @@ namespace RogControl
             // ---- Curve Optimizer tester ----
             var browse = new Button { Content = "Choose y-cruncher binary..." };
             browse.Click += (s, a) => Browse();
+            _ycDownload.Click += (s, a) => DownloadYCruncher();
             Children.Add(Ui.Card(Ui.Stack(
                 Ui.Title("Curve Optimizer test per core (PBO undervolt, experimental)"),
                 Ui.Note("Finds how far each core can be undervolted, one core at a time, the way CoreCycler's automatic mode and Hydra work."),
@@ -204,7 +208,10 @@ namespace RogControl
                     _loadBuiltin,
                     _loadYc,
                     Ui.Row("", _ycPath, browse),
-                    Ui.Note("y-cruncher: pick a file from its Binaries folder, for example '24-ZN5 ~ Komari.exe' (AVX-512, heaviest on this CPU), '19-ZN2 ~ Kagari.exe' (AVX2) or '00-x86.exe' (lightest, highest boost). RogControl runs its stress test pinned to the core and notices an error when y-cruncher stops working or ends; it cannot read y-cruncher's own messages.")),
+                    Ui.Buttons(_ycDownload),
+                    _ycStatus,
+                    Ui.Note("Download y-cruncher gets the latest release from its author's GitHub page (about 45 MB), checks it against the checksum GitHub publishes, unpacks it to %LOCALAPPDATA%\\RogControl\\y-cruncher and picks the binary built for this processor (Zen 5: '24-ZN5 ~ Komari.exe'). y-cruncher is free software by Alexander J. Yee."),
+                    Ui.Note("Or pick a file from its Binaries folder, for example '24-ZN5 ~ Komari.exe' (AVX-512, heaviest on this CPU), '19-ZN2 ~ Kagari.exe' (AVX2) or '00-x86.exe' (lightest, highest boost). RogControl runs its stress test pinned to the core and notices an error when y-cruncher stops working or ends; it cannot read y-cruncher's own messages.")),
                     "Test load (built-in or y-cruncher)"),
                 Ui.Advanced(Ui.Note("One core at a time runs a single-thread load at a more negative value while the other cores stay at values that already passed, so a failure points at that core. A step fails on a wrong calculation, a WHEA hardware error in the Windows log, a stalled core, or a freeze or restart of the PC. After a failure the core gets its last passed value plus the safety margin (less negative). Then the next core goes on."),
                     "How the test works"),
@@ -358,6 +365,39 @@ namespace RogControl
             _tuneStep.Text = s.CpuTuneStep.ToString(CultureInfo.InvariantCulture);
             _tuneMargin.Text = s.CpuTuneMargin.ToString(CultureInfo.InvariantCulture);
             _tuneFloor.Text = s.CpuTuneFloor.ToString(CultureInfo.InvariantCulture);
+        }
+
+        // Downloads y-cruncher on request, then selects its binary for this CPU as the test load.
+        async void DownloadYCruncher()
+        {
+            if (_ycCts != null) { _ycCts.Cancel(); return; }
+            if (_e.Settings.DryRun) { _ycStatus.Text = "Dry run is on, so nothing is downloaded. Turn dry run off first (the Curve Optimizer test needs it off anyway)."; return; }
+            _ycCts = new System.Threading.CancellationTokenSource();
+            _ycDownload.Content = "Cancel download";
+            _ycStatus.Foreground = Ui.Muted;
+            var ui = Dispatcher;
+            try
+            {
+                string exe = await Task.Run(() => YCruncherDownload.Run(msg => ui.BeginInvoke(new Action(() => _ycStatus.Text = msg)), _ycCts.Token));
+                _ycPath.Text = exe;
+                _loadYc.IsChecked = true;
+                SaveChoices();
+                _ycStatus.Foreground = Ui.Good;
+                _ycStatus.Text = "Ready: " + Path.GetFileName(exe) + " in " + Path.GetDirectoryName(exe) + ". The test now uses y-cruncher.";
+            }
+            catch (OperationCanceledException) { _ycStatus.Text = "Download cancelled."; }
+            catch (Exception ex)
+            {
+                _ycStatus.Foreground = Ui.Bad;
+                _ycStatus.Text = "Download failed: " + ex.Message;
+                Log.Warn("y-cruncher download failed: " + ex.Message);
+            }
+            finally
+            {
+                _ycCts.Dispose();
+                _ycCts = null;
+                _ycDownload.Content = "Download y-cruncher";
+            }
         }
 
         void Browse()
