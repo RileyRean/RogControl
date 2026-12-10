@@ -51,6 +51,22 @@ None of the changes below has been run on a real laptop yet. The code has not be
 - The mouse wheel scrolls the page also over text boxes, unless the box itself still has text to scroll.
 - Live values (CPU tab, power limits, dashboard tiles) only update while their section is on screen, as before with tabs.
 
+### Full code review fixes
+A review of every part of the app found these problems; all are fixed. No path could send a positive Curve Optimizer value; the checks are now stricter still.
+- **Crash detection:** RogControl now records which Windows start an undervolt or test step was written in, so a crash and restart within seconds of a write is caught (before, the first minute after a write was blind and the tester could send the crashing value again).
+- **Curve Optimizer test:** never tests a value again that already failed; a core counts as reaching the lowest value only after a passed test; 'check the start values' refuses values below the lowest value to try; switching off the extended range stops the test instead of quietly sending -50 while recording -80; WHEA errors count from the exact step start and a failed event-log read stops the test; testing further after a crash needs Continue first; y-cruncher is ended together with RogControl.
+- **Undervolt:** the crash guard is armed before the first value is sent, also when a core refuses it.
+- **Fans:** RogControl's own fan curves are always handed back to the firmware: also in dry run, at exit, when fan writes or the mid fan are switched off, and when only one curve was accepted. The current performance mode is restored, not the one from the takeover. The Fans boxes untick when RogControl switches fan writes off after failures. The GPU temperature for linked fans is at most 5 seconds old.
+- **Power:** switching the power manager off puts the Windows values back once and returns to Auto; Silent, Balanced and Turbo picked by hand work with the manager off; unticking energy saver hands it back to Windows at once; a change applied during a power switch is no longer lost; exit restores are no longer skipped after a re-apply.
+- **Hand control back to Windows** updates every section, so a later Apply cannot turn the automation back on. **Reset all settings to defaults** no longer re-runs an old settings upgrade at the next start and updates the profile pickers.
+- **Updates:** refused in a shared or system folder (an update replaces the folder's contents); prepared in an administrators-only folder in ProgramData instead of the user's temp folder; refused without a checksum; the copy no longer retries for ever and puts the previous version back when it fails.
+- **Start with Windows** runs RogControl at normal priority (it ran below normal); only one starter runs at a time.
+- **Settings:** a settings file another program briefly locks is read again instead of being replaced by defaults.
+- **Display:** a colour ramp RogControl applied is reset also in dry run; switching the GPU mode no longer freezes the window.
+- **Statistics:** a graph of an almost flat line no longer freezes the window; playback stops when going back to live data.
+- **Page:** typed values are no longer lost when scrolling away and back; less work while the window is minimised.
+- **Release workflow:** a manual run builds the tag's commit; prerelease tags work.
+
 ### y-cruncher download
 - **Download y-cruncher** (CPU section, Curve Optimizer test, 'Test load') downloads the latest y-cruncher from its author's GitHub releases, checks it against the SHA-256 GitHub publishes, unpacks it and selects the binary for this processor (Zen 5: 24-ZN5 ~ Komari). Not while dry run is on.
 
