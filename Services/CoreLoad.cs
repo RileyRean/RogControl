@@ -26,6 +26,68 @@ namespace RogControl.Services
         public const uint ES_CONTINUOUS = 0x80000000, ES_SYSTEM_REQUIRED = 0x00000001;
     }
 
+    // A Windows job object with JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: the processes in it end when the handle closes, also when
+    // RogControl itself crashes or is ended (Windows closes its handles), so a stress test never keeps running on its own.
+    sealed class KillOnCloseJob : IDisposable
+    {
+        [StructLayout(LayoutKind.Sequential)]
+        struct BasicLimits
+        {
+            public long PerProcessUserTimeLimit, PerJobUserTimeLimit;
+            public uint LimitFlags;
+            public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize;
+            public uint ActiveProcessLimit;
+            public UIntPtr Affinity;
+            public uint PriorityClass, SchedulingClass;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct IoCounters { public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct ExtendedLimits
+        {
+            public BasicLimits Basic;
+            public IoCounters Io;
+            public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
+        }
+
+        const int JobObjectExtendedLimitInformation = 9;
+        const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
+
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        static extern Microsoft.Win32.SafeHandles.SafeWaitHandle CreateJobObjectW(IntPtr attributes, string name);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool SetInformationJobObject(Microsoft.Win32.SafeHandles.SafeWaitHandle job, int infoClass, ref ExtendedLimits info, uint length);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool AssignProcessToJobObject(Microsoft.Win32.SafeHandles.SafeWaitHandle job, IntPtr process);
+
+        Microsoft.Win32.SafeHandles.SafeWaitHandle _h;
+
+        // Null when the job could not be set up (the reason is logged); the caller then still stops the process itself.
+        public static KillOnCloseJob For(Process p)
+        {
+            var h = CreateJobObjectW(IntPtr.Zero, null);
+            if (h == null || h.IsInvalid) { Log.Warn("y-cruncher: job object not created (error " + Marshal.GetLastWin32Error() + ")."); return null; }
+            var info = new ExtendedLimits();
+            info.Basic.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if (!SetInformationJobObject(h, JobObjectExtendedLimitInformation, ref info, (uint)Marshal.SizeOf<ExtendedLimits>())
+                || !AssignProcessToJobObject(h, p.Handle))
+            {
+                Log.Warn("y-cruncher: not tied to RogControl's lifetime (job object error " + Marshal.GetLastWin32Error() + ").");
+                h.Dispose();
+                return null;
+            }
+            return new KillOnCloseJob { _h = h };
+        }
+
+        public void Dispose()
+        {
+            try { if (_h != null) _h.Dispose(); } catch { }
+            _h = null;
+        }
+    }
+
     // RogControl's own load, in the spirit of CoreCycler's single-thread tests: one thread pinned to the core, cycling
     // through a heavy vector phase (FMA on 256 or 512-bit registers), a light integer phase that lets the core boost highest,
     // a cache/memory phase, and a short idle pause (boost and idle transitions are where a too-low Curve Optimizer value
@@ -209,6 +271,7 @@ namespace RogControl.Services
     {
         readonly string _exe;
         Process _p;
+        KillOnCloseJob _job;
         TimeSpan _lastCpu;
         DateTime _lastCpuAt, _started;
         int _idleChecks;
@@ -252,6 +315,9 @@ namespace RogControl.Services
             });
             var psi = new ProcessStartInfo(_exe, "priority:-1 config \"" + cfg + "\"") { UseShellExecute = true, WindowStyle = ProcessWindowStyle.Minimized, WorkingDirectory = dir };
             _p = Process.Start(psi);
+            if (_p == null) return;
+            // Ends y-cruncher with RogControl, even if RogControl crashes or this load is never disposed.
+            try { _job = KillOnCloseJob.For(_p); } catch (Exception ex) { Log.Warn("y-cruncher: job object not set up: " + ex.Message); }
             try { _p.ProcessorAffinity = new IntPtr(1L << cpu); } catch (Exception ex) { Log.Warn("y-cruncher could not be pinned to CPU " + cpu + ": " + ex.Message); }
             _started = DateTime.UtcNow;
             _lastCpuAt = DateTime.UtcNow;
@@ -286,6 +352,9 @@ namespace RogControl.Services
             try { if (_p != null && !_p.HasExited) { _p.Kill(true); _p.WaitForExit(5000); } } catch { }
             try { if (_p != null) _p.Dispose(); } catch { }
             _p = null;
+            // Closing the job ends anything still in it.
+            if (_job != null) _job.Dispose();
+            _job = null;
         }
     }
 }

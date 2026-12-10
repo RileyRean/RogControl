@@ -11,12 +11,16 @@ namespace RogControl.Services
     public class UndervoltService
     {
         public const int MaxOffset = 0;
-        // -50, or -100 with the extended range (AppSettings.UvFloor). Values below it are sent as the floor.
+        // -50, or -100 with the extended range (AppSettings.UvFloor). Settings values below it are sent as the floor (Planned);
+        // SendVector refuses them instead.
         public string Status = "not applied";
         // The values the user's own settings last put on the CPU in this session (null = none). The Curve Optimizer tester
         // puts these back when it ends, so a reset to 0 before the test stays 0 afterwards.
         public static List<int> UserVector;
         public DateTime AppliedAt = DateTime.MinValue;
+        // Held while Curve Optimizer values are written (Send and SendVector), so a write from the settings that started before
+        // the tester cannot land between the tester's steps: Send checks CoreTuner.Active again inside it.
+        static readonly object WriteLock = new object();
 
         string Set(string m) { Status = m; return m; }
 
@@ -25,13 +29,16 @@ namespace RogControl.Services
         // The offset per physical core that the current settings ask for.
         public static List<int> Planned(AppSettings s)
         {
+            return Requested(s).Select(v => Clamp(v, s)).ToList();
+        }
+
+        // The settings' values per physical core before the limits are applied (Planned is what is sent).
+        public static List<int> Requested(AppSettings s)
+        {
             int n = CpuTopology.Cores.Count;
             var list = new List<int>();
             for (int i = 0; i < n; i++)
-            {
-                int v = s.UvPerCore ? (i < s.UvCoreOffsets.Count ? s.UvCoreOffsets[i] : s.UvOffset) : s.UvOffset;
-                list.Add(Clamp(v, s));
-            }
+                list.Add(s.UvPerCore ? (i < s.UvCoreOffsets.Count ? s.UvCoreOffsets[i] : s.UvOffset) : s.UvOffset);
             return list;
         }
 
@@ -41,6 +48,11 @@ namespace RogControl.Services
         public string Reset(AppSettings s, bool dry) { return Send(s, dry, true); }
 
         string Send(AppSettings s, bool dry, bool zero)
+        {
+            lock (WriteLock) return SendLocked(s, dry, zero);
+        }
+
+        string SendLocked(AppSettings s, bool dry, bool zero)
         {
             // The Curve Optimizer tester owns the values while it runs; anything else would spoil its results.
             if (CoreTuner.Active) return Set("Not changed: the Curve Optimizer test is running (CPU tab). Stop it first.");
@@ -57,6 +69,10 @@ namespace RogControl.Services
             }
             var smu = RyzenSmu.Shared;
             if (!smu.CanCurve) return Set("Not applied: " + (smu.Error.Length > 0 ? smu.Error : "the SMU is not available."));
+            // Armed before the first write: a crash during or right after it must be put down to these values.
+            if (!zero && plan.Any(v => v < 0)) TuningGuard.Arm();
+            // What was attempted, even if a core refused: the tester puts this back, never older values.
+            UserVector = perCore || zero ? plan.ToList() : cores.Select(c => plan.FirstOrDefault()).ToList();
 
             var sb = new StringBuilder();
             bool ok = true;
@@ -78,8 +94,6 @@ namespace RogControl.Services
                 sb.Append("Per core " + string.Join(" ", plan) + ": " + (bad.Count == 0 ? "all accepted." : string.Join("; ", bad) + "."));
             }
             AppliedAt = DateTime.Now;
-            if (ok) UserVector = perCore || zero ? plan.ToList() : cores.Select(c => plan.FirstOrDefault()).ToList();
-            if (ok && !zero && plan.Any(v => v != 0)) TuningGuard.Arm();
             string msg = sb + " " + DateTime.Now.ToString("HH:mm:ss") + ". The SMU forgets the values at a restart.";
             if (ok) Log.Info("Curve Optimizer set: " + sb);
             else Log.Warn("Curve Optimizer not fully accepted: " + sb);
@@ -87,22 +101,29 @@ namespace RogControl.Services
         }
 
         // Sends one value per physical core as given (the Curve Optimizer tester). Same limits as the settings: never positive,
-        // never below the floor. Returns null when every core accepted it, otherwise the problem.
+        // never below the floor. A value outside them is refused, not clamped (the tester must not record a value it did not
+        // send), and then nothing is sent. Returns null when every core accepted it, otherwise the problem.
         public static string SendVector(IList<int> values, AppSettings s)
         {
             var cores = CpuTopology.Cores;
+            if (values == null || values.Count < cores.Count) return "refused: a value is needed for each of the " + cores.Count + " cores";
+            for (int i = 0; i < cores.Count; i++)
+                if (values[i] > MaxOffset || values[i] < s.UvFloor) return "refused: core " + (i + 1) + " value " + values[i] + " is outside " + s.UvFloor + " to 0";
             var smu = RyzenSmu.Shared;
             if (!smu.CanCurve) return smu.Error.Length > 0 ? smu.Error : "the SMU is not available";
-            var bad = new List<string>();
-            for (int i = 0; i < cores.Count && i < values.Count; i++)
+            lock (WriteLock)
             {
-                int v = Math.Max(s.UvFloor, Math.Min(0, values[i]));
-                var c = cores[i];
-                var r = smu.SetCurveCore(smu.Family == SmuFamily.Raphael ? c.Ccd : 0, smu.Family == SmuFamily.Raphael ? c.CoreInCcd : c.Index, v);
-                if (r != SmuResult.Ok) bad.Add("core " + (i + 1) + " " + RyzenSmu.Text(r));
+                // Armed before the first write, like Send.
+                if (values.Take(cores.Count).Any(v => v < 0)) TuningGuard.Arm();
+                var bad = new List<string>();
+                for (int i = 0; i < cores.Count; i++)
+                {
+                    var c = cores[i];
+                    var r = smu.SetCurveCore(smu.Family == SmuFamily.Raphael ? c.Ccd : 0, smu.Family == SmuFamily.Raphael ? c.CoreInCcd : c.Index, values[i]);
+                    if (r != SmuResult.Ok) bad.Add("core " + (i + 1) + " " + RyzenSmu.Text(r));
+                }
+                return bad.Count == 0 ? null : string.Join("; ", bad);
             }
-            if (values.Any(v => v < 0)) TuningGuard.Arm();
-            return bad.Count == 0 ? null : string.Join("; ", bad);
         }
 
         // Reads back the value of every core (only where the SMU offers it).

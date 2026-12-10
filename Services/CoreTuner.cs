@@ -31,6 +31,8 @@ namespace RogControl.Services
         public int Tests { get; set; }
         public string Last { get; set; } = "";
         public int? FailedAt { get; set; }
+        // The last value a test passed at (null = none yet; a start value counts only once a test passed there).
+        public int? PassedAt { get; set; }
         // Reached the lowest value to try without any error: this core may go lower (see ExtendBelow).
         public bool ReachedFloor { get; set; }
     }
@@ -51,6 +53,9 @@ namespace RogControl.Services
         public int? RunningCore { get; set; }
         public int RunningValue { get; set; }
         public DateTime RunningSince { get; set; }
+        // TuningGuard.BootUtc when the step started (null in files of older versions): another value at the next start
+        // means Windows started again, so the PC went down during that step.
+        public DateTime? RunningBootUtc { get; set; }
         public bool WaitingAfterCrash { get; set; }
         public bool Finished { get; set; }
         public List<string> History { get; set; } = new List<string>();
@@ -117,7 +122,7 @@ namespace RogControl.Services
                 if (t != null && t.RunningCore.HasValue)
                 {
                     var c = t.Cores.FirstOrDefault(x => x.Core == t.RunningCore.Value);
-                    bool pcDown = t.RunningSince.ToUniversalTime() < TuningGuard.BootUtc.AddMinutes(-1);
+                    bool pcDown = t.RunningBootUtc.HasValue ? TuningGuard.OtherBoot(t.RunningBootUtc.Value) : t.RunningSince.ToUniversalTime() < TuningGuard.BootUtc.AddMinutes(-1);
                     if (c != null && pcDown)
                     {
                         Fail(t, c, t.RunningValue, "the PC crashed, froze or restarted");
@@ -166,7 +171,15 @@ namespace RogControl.Services
             c.Last = "failed at " + value + ": " + why;
             c.FailedAt = value;
             if (t.Mode == "verify") { c.Done = true; c.Final = null; return; }
+            // The start value itself failed: no value of this core has passed, so there is no result.
+            if (value >= c.Stable) { c.Done = true; c.Final = null; return; }
             if (t.Refine && c.Step > 1) { c.Step = 1; return; }
+            Finish(t, c);
+        }
+
+        // Ends the search of a core after a failure: the last passed value plus the safety margin.
+        static void Finish(TuneSession t, CoreTune c)
+        {
             c.Done = true;
             c.Final = Math.Min(0, c.Stable + t.Margin);
         }
@@ -363,14 +376,15 @@ namespace RogControl.Services
 
         // ---------- Curve Optimizer tester ----------
 
-        // What blocks a Curve Optimizer test, or null.
-        public static string CannotTune(AppSettings s)
+        // What blocks a Curve Optimizer test, or null. With a session, also checks that its lowest value is still allowed.
+        public static string CannotTune(AppSettings s, TuneSession t = null)
         {
             if (s.DryRun) return "Dry run is on: the test has to send Curve Optimizer values. Turn dry run off first.";
             if (!s.UvAck) return "Tick the undervolt risk box in the Advanced tab first.";
             if (!s.UvCrashGuard) return "Turn the crash guard on (General tab) first: it keeps a crashing value from being applied again at the next start.";
             var smu = RyzenSmu.Shared;
             if (!smu.CanCurve) return "The Curve Optimizer is not available: " + (smu.Error.Length > 0 ? smu.Error : "the SMU did not answer") + ".";
+            if (t != null && t.Floor < s.UvFloor) return "This test goes down to " + t.Floor + ", but the lowest allowed value is now " + s.UvFloor + " ('Allow offsets below -50' in the Advanced tab was switched off). Switch it on again, or start a new test.";
             return null;
         }
 
@@ -383,6 +397,19 @@ namespace RogControl.Services
             var cores = CpuTopology.Cores;
             var start = fromSettings ? UndervoltService.Planned(s) : cores.Select(c => 0).ToList();
             setup.Floor = Math.Max(s.UvFloor, Math.Min(0, setup.Floor));
+            if (setup.Mode == "verify")
+            {
+                // Checking the start values must test exactly those values: refuse instead of testing a clamped one.
+                var asked = fromSettings ? UndervoltService.Requested(s) : start;
+                for (int i = 0; i < cores.Count; i++)
+                {
+                    int v = i < asked.Count ? asked[i] : 0;
+                    if (v < s.UvFloor)
+                        return "Core " + (i + 1) + " is set to " + v + ", below the lowest allowed value (" + s.UvFloor + "). Change the Curve Optimizer settings, or allow offsets below -50 in the Advanced tab, first.";
+                    if (start[i] < setup.Floor)
+                        return "Core " + (i + 1) + " starts at " + start[i] + ", below the lowest value to try (" + setup.Floor + "). Lower the lowest value to try, or change the Curve Optimizer settings first.";
+                }
+            }
             // A negative margin would put the result below the value that passed; a step of almost no time would pass anything.
             setup.Margin = Math.Max(0, setup.Margin);
             setup.MinutesPerStep = Math.Max(0.5, setup.MinutesPerStep);
@@ -400,7 +427,7 @@ namespace RogControl.Services
             if (Active) return "A test is already running.";
             var t = Results.Tune;
             if (t == null || t.Finished) return "There is no unfinished Curve Optimizer test.";
-            string why = CannotTune(_e.Settings);
+            string why = CannotTune(_e.Settings, t);
             if (why != null) return why;
             if (t.WaitingAfterCrash)
             {
@@ -423,6 +450,8 @@ namespace RogControl.Services
             var s = _e.Settings;
             var user = UndervoltService.UserVector;
             var vals = user != null && user.Count == CpuTopology.Cores.Count && s.UvAck ? user.ToList() : CpuTopology.Cores.Select(c => 0).ToList();
+            // SendVector refuses values outside the allowed range (the extended range may have been switched off): 0 then.
+            if (vals.Any(v => v > 0 || v < s.UvFloor)) vals = CpuTopology.Cores.Select(c => 0).ToList();
             // A sensor tool holding the PCI bus makes a write fail as busy; the values under test must not stay active.
             string r = null;
             for (int i = 0; i < 4; i++)
@@ -461,19 +490,30 @@ namespace RogControl.Services
                         {
                             token.ThrowIfCancellationRequested();
                             // Dry run, the risk box or the crash guard may have been switched off meanwhile: no more test values then.
-                            string block = CannotTune(_e.Settings);
+                            string block = CannotTune(_e.Settings, t);
                             if (block != null) throw new Exception("stopped before the next step: " + block);
                             int value;
                             if (t.Mode == "verify") value = c.Stable;
                             else
                             {
-                                if (c.Stable <= t.Floor) { c.Done = true; c.Final = c.Stable; c.ReachedFloor = true; c.Last = "reached the lowest value to try (" + t.Floor + ") without an error - can be tested lower"; Save(); continue; }
-                                value = Math.Max(t.Floor, c.Stable - Math.Max(1, c.Step));
+                                // At the lowest value: done once a test passed there; a start value at the floor is tested first.
+                                if (c.Stable <= t.Floor && c.PassedAt == c.Stable) { c.Done = true; c.Final = c.Stable; c.ReachedFloor = true; c.Last = "reached the lowest value to try (" + t.Floor + ") without an error - can be tested lower"; Save(); continue; }
+                                value = c.Stable <= t.Floor ? t.Floor : Math.Max(t.Floor, c.Stable - Math.Max(1, c.Step));
+                                // Never test a value that failed (or a lower one) again: the refinement ends below the last passed value.
+                                if (c.FailedAt.HasValue && value <= c.FailedAt.Value)
+                                {
+                                    Finish(t, c);
+                                    c.Last = "passed at " + c.Stable + ", failed at " + c.FailedAt.Value + " -> result " + c.Final;
+                                    Say("Core " + (c.Core + 1) + " done: " + c.Last + ".");
+                                    Save();
+                                    continue;
+                                }
                             }
                             string err = TestOne(t, c, value, cpuOf[c.Core], token);
                             c.Tests++;
                             if (err == null)
                             {
+                                c.PassedAt = value;
                                 if (t.Mode == "verify") { c.Done = true; c.Final = value; c.Last = "passed at " + value; }
                                 else { c.Stable = value; c.Last = "passed at " + value; }
                                 Say("Core " + (c.Core + 1) + " passed at " + value + ".");
@@ -507,6 +547,7 @@ namespace RogControl.Services
             t.RunningCore = c.Core;
             t.RunningValue = value;
             t.RunningSince = DateTime.Now;
+            t.RunningBootUtc = TuningGuard.BootUtc;
             Save();
             var since = DateTime.UtcNow;
             string sent = UndervoltService.SendVector(vec, _e.Settings);
@@ -542,12 +583,20 @@ namespace RogControl.Services
         // WHEA processor errors logged since the step started: 18 (fatal machine check) and 19 (corrected machine check, which
         // CoreCycler also counts). Other WHEA events, such as 17 for corrected PCI Express errors of the GPU or SSD, say
         // nothing about the core under test.
+        // Only events from the exact step start on, so an error of the previous core is not put down to this one. A query
+        // that fails twice stops the test: the step counts neither as passed nor as failed (Continue tests it again).
         static string WheaSince(DateTime sinceUtc)
         {
-            long ms = (long)Math.Max(1000, (DateTime.UtcNow - sinceUtc).TotalMilliseconds + 2000);
-            string o;
-            int c = Proc.Run("wevtutil", "qe System /q:\"*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger'] and (EventID=18 or EventID=19) and TimeCreated[timediff(@SystemTime) <= " + ms + "]]]\" /c:5 /rd:true /f:xml", out o, 15000);
-            if (c != 0 || string.IsNullOrWhiteSpace(o) || o.IndexOf("<Event", StringComparison.Ordinal) < 0) return null;
+            string from = sinceUtc.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
+            string o = "";
+            int c = -1;
+            for (int i = 0; i < 2 && c != 0; i++)
+            {
+                if (i > 0) Thread.Sleep(1000);
+                c = Proc.Run("wevtutil", "qe System /q:\"*[System[Provider[@Name='Microsoft-Windows-WHEA-Logger'] and (EventID=18 or EventID=19) and TimeCreated[@SystemTime >= '" + from + "']]]\" /c:5 /rd:true /f:xml", out o, 15000);
+            }
+            if (c != 0) throw new Exception("the Windows event log could not be checked for WHEA errors (" + (string.IsNullOrWhiteSpace(o) ? "code " + c : o.Trim()) + "), so this step counts neither as passed nor as failed. Press Continue to test it again");
+            if (string.IsNullOrWhiteSpace(o) || o.IndexOf("<Event", StringComparison.Ordinal) < 0) return null;
             var m = System.Text.RegularExpressions.Regex.Match(o, @"<EventID[^>]*>(\d+)</EventID>");
             return "Windows logged a WHEA hardware error" + (m.Success ? " (event " + m.Groups[1].Value + ")" : "");
         }
@@ -588,8 +637,9 @@ namespace RogControl.Services
             if (Active) return "A test is already running.";
             var t = Results.Tune;
             if (t == null) return "There is no Curve Optimizer test to go on with.";
+            if (t.WaitingAfterCrash) return "The test is waiting after a crash: press Continue first.";
             var s = _e.Settings;
-            string why = CannotTune(s);
+            string why = CannotTune(s, t);
             if (why != null) return why;
             newFloor = Math.Max(s.UvFloor, Math.Min(0, newFloor));
             var cores = t.Cores.Where(c => c.ReachedFloor).ToList();
