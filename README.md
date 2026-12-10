@@ -6,7 +6,7 @@ RogControl is a small Windows tray app for the **ASUS ROG Strix G16 (G614PW)**. 
 
 > This is a personal project. Features that talk to firmware, the CPU's SMU, the keyboard, fans or the network are verified only on the author's laptop, and recent changes have not all been compiled or tested yet. **Dry run is on by default**: nothing is written until you switch it off.
 
-What changed in each version is in [CHANGES.md](CHANGES.md).
+What changed in each version is in [CHANGES.md](CHANGES.md). The projects RogControl builds on, and their licenses, are in [CREDITS.md](CREDITS.md).
 
 ## Requirements
 - Windows 10 or 11 with **winget** (the 'App Installer' from the Microsoft Store, built into Windows 11). The app asks for administrator rights.

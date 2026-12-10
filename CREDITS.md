@@ -1,0 +1,35 @@
+# Credits
+
+RogControl stands on the work of these projects. Thank you to their authors.
+
+The licenses below were read from each project's LICENSE or COPYING file in December 2026.
+
+## Projects RogControl learned from
+
+| Project | Author | License | What RogControl uses from it |
+|---|---|---|---|
+| [G-Helper](https://github.com/seerge/g-helper) | seerge and contributors | GPL-3.0 | The reference for ASUS laptops: ATKACPI device IDs and packet formats (performance modes, fans and fan curves, charge limit, Eco and Ultimate GPU modes, Mini-LED, panel overdrive), the keyboard lighting HID packets, the SMU mailbox access through PawnIO (`app/Pawn/RyzenSmu.cs`), reading the PM table, and the choice to show either firmware or SMU CPU limits. |
+| [Universal x86 Tuning Utility](https://github.com/JamesCJ60/Universal-x86-Tuning-Utility) (UXTU) | JamesCJ60 and the UXTU team | GPL-3.0 | SMU command tables per AMD CPU family, the 20-bit Curve Optimizer value encoding (`BuildCoperArg`), reading back Curve Optimizer values (`get-coper-options`), the fused-limit read commands, and the power-limit ceilings and presets for Dragon Range and Fire Range. |
+| [RyzenAdj](https://github.com/FlyGoat/RyzenAdj) | FlyGoat and contributors | LGPL-3.0 | SMU command ids and the "all cores" Curve Optimizer encoding (0x100000 minus the amount). |
+| [ZenStates-Core](https://github.com/irusanov/ZenStates-Core) | irusanov | GPL-3.0 | The per-core Curve Optimizer core mask (CCD in bits 28–31, core in bits 20–23) and the SMU mailbox layout. |
+| [CoreCycler](https://github.com/sp00n/corecycler) | sp00n | CC BY-NC-SA 4.0 | The method of the Curve Optimizer test (one core at a time with a single-thread load, automatic search for the lowest stable value), counting WHEA errors, and the y-cruncher stress-test settings (test list, memory, stop on error). No CoreCycler script is included. |
+| Hydra | 1usmus | Proprietary | The idea of testing and tuning Curve Optimizer per core automatically. No code or data from Hydra is used. |
+
+## Software RogControl ships with or uses
+
+| Project | Author | License | How it is used |
+|---|---|---|---|
+| [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor) (`LibreHardwareMonitorLib` NuGet package) | LibreHardwareMonitor contributors | MPL-2.0 (some parts under other terms, see its THIRD-PARTY-LICENSES) | Ships with RogControl. CPU, GPU and core sensors; its embedded PawnIO modules are loaded from the library. |
+| [PawnIO](https://github.com/namazso/PawnIO) | namazso | GPL-2.0 | The signed kernel driver that gives access to the SMU and MSRs. The starter installs it with winget; it is not part of RogControl's files. |
+| [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | namazso | LGPL-2.1 | The RyzenSMU and AMDFamily17 modules, taken from the copies embedded in LibreHardwareMonitorLib. |
+| [y-cruncher](http://www.numberworld.org/y-cruncher/) | Alexander J. Yee | Freeware | Optional load for the Curve Optimizer test. You download it yourself; RogControl only starts it. |
+| NVIDIA Management Library (`nvml.dll`) | NVIDIA | Part of the NVIDIA driver | GPU load, temperature and power. Loaded from the installed driver, not shipped. |
+| [.NET](https://github.com/dotnet/runtime) and `System.Management` | Microsoft and the .NET Foundation | MIT | Runtime and WMI access. |
+| [winget](https://github.com/microsoft/winget-cli) | Microsoft | MIT | The starter installs and updates .NET and PawnIO with it. |
+
+## Data sources
+
+- AMD's CPPC registers (`MSR_AMD_CPPC_CAP1`) for the chip quality table, as documented by AMD and used in the Linux `amd-pstate` driver.
+- Windows' preferred-core ranking from `GetSystemCpuSetInformation` (SchedulingClass) and the Kernel-Processor-Power event 55.
+
+RogControl is not affiliated with ASUS, AMD, NVIDIA or any of the projects above. "ROG" and "ASUS" are trademarks of ASUSTeK Computer Inc.
