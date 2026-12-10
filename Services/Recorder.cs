@@ -61,6 +61,7 @@ namespace RogControl.Services
             Sample s;
             try { s = Take(e); }
             catch (Exception ex) { Log.Debug("Sample not taken: " + ex.Message); return; }
+            bool failed = false;
             lock (Gate)
             {
                 Recent.Add(s);
@@ -68,8 +69,10 @@ namespace RogControl.Services
                 int old = 0;
                 while (old < Recent.Count && Recent[old].Time < cut) old++;
                 if (old > 0) Recent.RemoveRange(0, old);
-                if (_writer != null) WriteLine(s);
+                if (_writer != null) failed = !WriteLine(s);
             }
+            // A write error ended the recording: tell the UI, which still shows 'Recording'.
+            if (failed) RaiseState();
             AutoRecord(e, s);
             var h = Added;
             if (h != null) h(s);
@@ -210,19 +213,23 @@ namespace RogControl.Services
             catch (Exception ex) { return "Could not save: " + ex.Message; }
         }
 
-        static void WriteLine(Sample s)
+        // Called inside the lock. Returns false when the write failed and the recording was ended.
+        static bool WriteLine(Sample s)
         {
             try
             {
                 if (_cores < 0) { _cores = s.CoreMhz.Length; _writer.WriteLine(SepLine); _writer.WriteLine(Header(_cores)); }
                 _writer.WriteLine(Line(s, _cores));
                 RecordingSamples++;
+                return true;
             }
             catch (Exception ex)
             {
                 Log.Warn("Recording stopped, the file could not be written: " + ex.Message);
                 try { _writer.Dispose(); } catch { }
                 _writer = null;
+                AutoStarted = false;
+                return false;
             }
         }
 
