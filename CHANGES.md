@@ -47,8 +47,18 @@ None of the changes below has been run on a real laptop yet. The code has not be
 ### One page with a menu on the left and search
 - All settings are on one page that scrolls. The tabs became a menu on the left; click a section to jump to it, and the section in view is marked.
 - A search box at the top (Ctrl+F) finds any setting, button or fold-out by its text. Choosing a result opens the fold-outs around it, scrolls to it and marks it for a moment.
+- Self-test and Diagnostics are one section, **Self-test and diagnostics**: the self-test card first, then the diagnostics report and the live list of warnings and errors.
 - The mouse wheel scrolls the page also over text boxes, unless the box itself still has text to scroll.
 - Live values (CPU tab, power limits, dashboard tiles) only update while their section is on screen, as before with tabs.
+
+### y-cruncher download
+- **Download y-cruncher** (CPU section, Curve Optimizer test, 'Test load') downloads the latest y-cruncher from its author's GitHub releases, checks it against the SHA-256 GitHub publishes, unpacks it and selects the binary for this processor (Zen 5: 24-ZN5 ~ Komari). Not while dry run is on.
+
+### Statistics (new)
+- Graphs of temperatures, CPU clock, load, power and fan speeds, measured at every poll. The last hour is always kept; choose how much to show.
+- Point at a graph to see every value at that moment: also each core's clock, temperature and load, the power mode and the game that ran.
+- **Start recording** saves every sample to a CSV file (it opens in Excel); **Save the last 30 minutes** saves what is in memory. Optionally RogControl records by itself while a game or heavy work runs.
+- Saved recordings can be opened again and replayed at 1×, 5×, 20× or 60×; the slider or a click on a graph jumps to a moment.
 
 ### Profiles show unsaved changes
 - When the settings differ from the active profile as saved, the Dashboard's profile bar and the Profiles card say "changed since saved" and name the areas (for example fans, power limits, undervolt). **Save changes** writes the current settings into that profile after a confirmation. In the tray menu the active profile shows "(changed, not saved)".
@@ -58,6 +68,10 @@ None of the changes below has been run on a real laptop yet. The code has not be
 - The old hidden Power tab and the code that kept it in sync are gone. **Save all** no longer reads hidden power controls, so it cannot write stale power values back.
 - After **Hand control back to Windows**, the Display, Battery, Fans and General tabs show the new values at once, so **Save all** does not undo the hand-back.
 - Unused code removed (an unused settings value, helper methods and parameters). "Rescan game folders" on the General tab writes the number of games found to the log; the list itself is on the Power tab.
+
+### License and credits
+- RogControl is now licensed under the GNU GPL v3.0 or later (LICENSE), like G-Helper and Universal x86 Tuning Utility.
+- CREDITS.md thanks the projects RogControl builds on and lists their licenses.
 
 ### Smaller fixes
 - The CPU tab's tables no longer risk a crash from the table font.

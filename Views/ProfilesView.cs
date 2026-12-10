@@ -192,7 +192,7 @@ namespace RogControl
         // while you use the app and would mark every profile as changed.
         static bool NotCompared(string n)
         {
-            return Kept.Contains(n) || n == "UpdateToken" || n == "DashThreadsByCore" || n == "YCruncherExe" || n.StartsWith("CpuScan", StringComparison.Ordinal)
+            return Kept.Contains(n) || n == "UpdateToken" || n == "DashThreadsByCore" || n.StartsWith("Stats", StringComparison.Ordinal) || n == "YCruncherExe" || n.StartsWith("CpuScan", StringComparison.Ordinal)
                 || n.StartsWith("CpuAllCore", StringComparison.Ordinal) || n.StartsWith("CpuTune", StringComparison.Ordinal);
         }
 

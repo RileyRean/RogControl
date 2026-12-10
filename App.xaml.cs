@@ -35,6 +35,7 @@ namespace RogControl
             DisplayColorExtras.Install(_win);
             LimitsExtras.Install(_win);
             CpuTestExtras.Install(_win);
+            StatsExtras.Install(_win);
             // Last: turns all tabs into one scrolling page with a left menu and the search box.
             Shell.Install(_win);
             Updater.Start();
@@ -54,12 +55,13 @@ namespace RogControl
             if (Updater != null) Updater.Dispose();
             PrerequisiteService.Stop();
             CoreTuner.Shutdown();
+            Recorder.Shutdown();
             if (_tray != null) _tray.Dispose();
             if (_win != null) _win.Engine.Shutdown();
             base.OnExit(e);
         }
 
-        // Adds the Self-test tab (before the Log tab) without touching MainWindow.xaml.
+        // Adds the Self-test tab (before the Log tab); UiExtras.Install then merges it with Diagnostics into one section.
         static void AddSelfTestTab(MainWindow w)
         {
             var tabs = FindTabs(w);

@@ -6,9 +6,10 @@ RogControl is a small Windows tray app for the **ASUS ROG Strix G16 (G614PW)**. 
 
 > This is a personal project. Features that talk to firmware, the CPU's SMU, the keyboard, fans or the network are verified only on the author's laptop, and recent changes have not all been compiled or tested yet. **Dry run is on by default**: nothing is written until you switch it off.
 
-What changed in each version is in [CHANGES.md](CHANGES.md).
+What changed in each version is in [CHANGES.md](CHANGES.md). The projects RogControl builds on, and their licenses, are in [CREDITS.md](CREDITS.md).
 
 ## Requirements
+- An **AMD Ryzen** processor. RogControl is built for AMD only (made on the Ryzen 9 9955HX of the G614PW): the CPU section, Curve Optimizer, SMU power limits, chip quality and the y-cruncher download use AMD's SMU, CPPC registers and Zen builds. There is no Intel support.
 - Windows 10 or 11 with **winget** (the 'App Installer' from the Microsoft Store, built into Windows 11). The app asks for administrator rights.
 - The **.NET 10 Desktop Runtime** and the **PawnIO driver** are installed for you: `RogControl.exe` is a small starter (on .NET Framework 4.8, which every Windows already has) that installs what is missing with winget before it starts the app. While RogControl runs it asks winget once a day whether there are updates; the starter installs them at the next start, so no start is held up. To install them yourself: `winget install Microsoft.DotNet.DesktopRuntime.10` and `winget install namazso.PawnIO`. Building needs the .NET 10 SDK.
 - Without **PawnIO** (https://pawnio.eu) there is no CPU temperature (so linked fans stay off), no Curve Optimizer and no SMU power limits.
@@ -29,7 +30,7 @@ The token is stored as plain text in `settings.json`, so use a token that can on
 
 RogControl has its own logo, used for the program files, the window, the taskbar, the tray icon and the starter.
 
-Everything is on one page that scrolls. The menu on the left lists the sections (Dashboard, Power, Power limits, CPU, Display, Battery, Fans, Keyboard lighting, General, Self-test, Advanced, Diagnostics, Log): click one to jump there; the section you are looking at is marked. The **search box** at the top (Ctrl+F) finds any setting, button or fold-out by its text. Pick a result with the mouse or the arrow keys and Enter: RogControl opens the fold-outs around it, scrolls to it and marks it for a moment. Esc clears the search. Below, "tab" means a section of the page.
+Everything is on one page that scrolls. The menu on the left lists the sections (Dashboard, Power, Power limits, CPU, Statistics, Display, Battery, Fans, Keyboard lighting, General, Advanced, Self-test and diagnostics, Log): click one to jump there; the section you are looking at is marked. The **search box** at the top (Ctrl+F) finds any setting, button or fold-out by its text. Pick a result with the mouse or the arrow keys and Enter: RogControl opens the fold-outs around it, scrolls to it and marks it for a moment. Esc clears the search. Below, "tab" means a section of the page.
 
 Most cards are laid out the same way: a title with the card's buttons on the right, a short note, the main settings, then fold-out sections (click the header with the arrow) for settings most people never change, and a status line at the bottom. Fold-outs usually start closed. Safety warnings are never folded away.
 
@@ -60,7 +61,7 @@ CPU, GPU and optional mid fan follow max(CPU, GPU temperature) with curves you e
 - **Chip quality**: read straight from the processor: each core's factory-fused 'highest performance' value (CPPC, MSR 0xC00102B0, the value AMD's preferred-core order and Linux's amd-pstate use), the chip rank and maximum boost clock it means, side by side with Windows' preferred order, the single-core test clock and the Curve Optimizer result. The SMU's fused factory limits are shown as raw values (format not verified).
 - **Preferred cores**: a column in Core statistics and Chip quality. It is the order Windows uses to put work on the fastest cores (CPPC preferred cores from the firmware, read from Windows' CPU sets or the System log). Ryzen Master's 'best core' stars are a different ranking.
 - **Single-core boost test**: a light load on one core at a time records the clock each core holds and ranks them. **All-core test**: every thread runs checked calculations, which shows the all-core clock, temperatures and power and finds cores that calculate wrongly. Neither writes anything to the CPU.
-- **Curve Optimizer test** (experimental, needs dry run off, the undervolt risk box and the crash guard): finds the lowest stable Curve Optimizer value per core the way CoreCycler's automatic mode and 1usmus' Hydra do it. One core at a time runs a single-thread load at a more negative value while the others stay at values that passed. A step fails on a wrong result, a WHEA hardware error, a stalled core or a freeze/restart; the core then gets its last passed value plus a safety margin. You choose the minutes per core and step, the step size, the margin, the lowest value to try, whether to start at 0 or at your settings, and the load: RogControl's built-in load (light, AVX-512/AVX2 and cache phases with idle pauses, every result checked) or y-cruncher's stress test (you download it and pick a binary). You can also only check the start values once (pass or fail per core). The value under test is saved before it is sent, so after a crash RogControl marks it as failed and waits for **Continue**. If only RogControl closed during a step, every core is set back to 0 at the next start. Sleep, a CPU at 100 °C, or switching dry run, the risk box or the crash guard off stops the test; **Continue** goes on. When the test ends or stops, your own values (or 0) are put back. Cores that reach the lowest value to try without any error are marked; **Test these cores further** goes on with just those cores down to a lower value (below -50 only with 'Allow offsets below -50'). Only processor WHEA errors (18, 19) count, not PCI Express ones from the GPU or SSD. **Use these results** puts the values into the per-core Curve Optimizer settings; they are sent only when you apply them in the Advanced tab.
+- **Curve Optimizer test** (experimental, needs dry run off, the undervolt risk box and the crash guard): finds the lowest stable Curve Optimizer value per core the way CoreCycler's automatic mode and 1usmus' Hydra do it. One core at a time runs a single-thread load at a more negative value while the others stay at values that passed. A step fails on a wrong result, a WHEA hardware error, a stalled core or a freeze/restart; the core then gets its last passed value plus a safety margin. You choose the minutes per core and step, the step size, the margin, the lowest value to try, whether to start at 0 or at your settings, and the load: RogControl's built-in load (light, AVX-512/AVX2 and cache phases with idle pauses, every result checked) or y-cruncher's stress test (**Download y-cruncher** in the 'Test load' fold-out gets the latest release from its author's GitHub page, checks its SHA-256, unpacks it to `%LOCALAPPDATA%\RogControl\y-cruncher` and picks the binary for this processor; or pick a binary you already have). You can also only check the start values once (pass or fail per core). The value under test is saved before it is sent, so after a crash RogControl marks it as failed and waits for **Continue**. If only RogControl closed during a step, every core is set back to 0 at the next start. Sleep, a CPU at 100 °C, or switching dry run, the risk box or the crash guard off stops the test; **Continue** goes on. When the test ends or stops, your own values (or 0) are put back. Cores that reach the lowest value to try without any error are marked; **Test these cores further** goes on with just those cores down to a lower value (below -50 only with 'Allow offsets below -50'). Only processor WHEA errors (18, 19) count, not PCI Express ones from the GPU or SSD. **Use these results** puts the values into the per-core Curve Optimizer settings; they are sent only when you apply them in the Advanced tab.
 
 ```mermaid
 stateDiagram-v2
@@ -99,6 +100,11 @@ stateDiagram-v2
     end note
 ```
 
+### Statistics
+Graphs of what RogControl measures at every poll: temperatures (CPU, GPU, the fan control temperature), CPU clock (average and fastest core), load (CPU, GPU), power (CPU package, GPU) and fan speeds. The last hour is always kept in memory; choose how much to show (5 minutes to everything). Point at a graph to see every value at that moment, including each core's clock, temperature and load, the power mode and the game or heavy work that ran.
+
+**Start recording** writes every sample to a CSV file until you stop it; **Save the last 30 minutes** saves what is in memory, handy right after a stutter or a crash of a game. You can also let RogControl record by itself while a game or heavy work runs. Pick a recording under **Show** to see it again: **Play** replays it (1×, 5×, 20× or 60×), the slider or a click on a graph jumps to a moment. Recordings are in `%APPDATA%\RogControl\recordings` and open in Excel (numbers use a decimal point).
+
 ### Display and keyboard
 Refresh rate per situation (normal, gaming, battery, weak charger). Colour values can be typed in. **Local dimming** (Mini-LED) appears when the panel reports it, with panel overdrive. **Variable refresh rate** keeps the Windows switch on, and **G-Sync / GPU mode** switches the MUX between Ultimate (G-Sync on the built-in screen) and Standard; it needs a restart. Keyboard lighting has a colour wheel, typed values, brightness, presets, recent colours and saved favourites. Nothing is sent to the keyboard while dry run is on; the saved colour is sent when you turn dry run off.
 
@@ -111,10 +117,10 @@ GPU polling and verbose log (the 'never limit the CPU in Silent while a game run
 - **Start-up safety**: how many minutes after the PC starts the undervolt and power limits are applied (default 5). If the PC went down while they were active, the **crash guard** stops applying them automatically until you clear the warning, so a bad value cannot cause a crash loop.
 
 ### Self-test
-The Self-test tab checks administrator rights, sensors (CPU, GPU, package power, core and thread layout), CPU power settings, the Windows power mode, energy saver, the AMD SMU, the undervolt safety settings, games, battery, ASUS endpoints, fan curves, keyboard, the settings file, profiles and conflicting apps. The battery and fan write tests write to the firmware even in dry run, after asking.
+The **Self-test and diagnostics** section has both tools. The Self-test card checks administrator rights, sensors (CPU, GPU, package power, core and thread layout), CPU power settings, the Windows power mode, energy saver, the AMD SMU, the undervolt safety settings, games, battery, ASUS endpoints, fan curves, keyboard, the settings file, profiles and conflicting apps. The battery and fan write tests write to the firmware even in dry run, after asking.
 
 ### Diagnostics
-The Diagnostics tab and tray menu produce a report: version and .NET, crashes of the last 14 days, power plan, CPU limits, energy saver, power limits, SMU and undervolt state, ASUS programs and services, and findings. There is also a live list of warnings and errors, and the log at `%APPDATA%\RogControl\log.txt`.
+The Diagnostics card below it and the tray menu produce a report: version and .NET, crashes of the last 14 days, power plan, CPU limits, energy saver, power limits, SMU and undervolt state, ASUS programs and services, and findings. There is also a live list of warnings and errors, and the log at `%APPDATA%\RogControl\log.txt`.
 
 ## First run
 1. Start `RogControl.exe` (it installs PawnIO and .NET if needed), keep DRY RUN on, and watch the Log tab for `[DRYRUN]` lines.
@@ -144,7 +150,7 @@ flowchart LR
 
     subgraph ui["Window"]
         mw["MainWindow<br/>one page, left menu, search, poll timer"]
-        views["Views installed at start<br/>Self-test, Advanced, Diagnostics,<br/>Power, Power limits, CPU,<br/>cards on Dashboard, Display, Fans,<br/>Keyboard and General"]
+        views["Views installed at start<br/>Advanced, Self-test and diagnostics,<br/>Power, Power limits, CPU,<br/>cards on Dashboard, Display, Fans,<br/>Keyboard and General"]
     end
     app --> mw
     app --> views
@@ -176,7 +182,7 @@ flowchart LR
     svc --> win
     mw -- "keyboard lighting" --> hid
 
-    cfg[("%APPDATA%/RogControl<br/>settings.json, profiles, cpu-tests.json,<br/>prerequisites.txt, log.txt")]
+    cfg[("%APPDATA%/RogControl<br/>settings.json, profiles, cpu-tests.json,<br/>recordings,<br/>prerequisites.txt, log.txt")]
     engine <--> cfg
     bg <--> cfg
     starter <--> cfg
@@ -200,8 +206,17 @@ The tag becomes the app version, and the updater only installs a tag newer than 
 - Profiles: `profiles\*.json` next to the settings
 - RogControl crash details: `crash-*.txt` next to the settings (the last 10)
 - CPU tab test results and the Curve Optimizer test progress: `cpu-tests.json` next to the settings
+- Statistics recordings: `recordings\*.csv` next to the settings
 - Your own transparency and animation settings while energy saver has them off: `visual-effects-original.json` next to the settings
 - Last prerequisite check and updates waiting for the next start: `prerequisites.txt` next to the settings; the starter writes its lines into `log.txt` as `Starter:`
 - Previous version after an update: `<program folder>.previous`
 
 Build output (`bin/`, `obj/`) must not be committed.
+
+## License
+
+Copyright (C) 2026 RogControl contributors.
+
+RogControl is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See [LICENSE](LICENSE) for the full text.
+
+GPL-3.0 matches G-Helper, Universal x86 Tuning Utility and ZenStates-Core, whose work much of the hardware code follows. The projects RogControl builds on and their own licenses are listed in [CREDITS.md](CREDITS.md).
