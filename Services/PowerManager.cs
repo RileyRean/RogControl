@@ -31,11 +31,22 @@ namespace RogControl.Services
         PState _pendingState;
         DateTime _since;
         public string Reason = "";
+        // Apply wrote to Windows in this session and nothing was put back since (ReapplyPower does not reset it).
+        public bool Applied;
+        // Raised by Engine.ReapplyPower: an Apply already running when the count changed must not commit its state.
+        int _reapplyRequests;
+        bool _capWritten;
+        string _overlayWritten;
         // Energy saver button: the state RogControl last asked for (null = not yet) and whether RogControl turned it on.
         bool? _esLast;
         bool _esByUs;
-        // Transparency and animations: the state RogControl last asked for (true = reduced).
+        // RogControl wrote the energy saver threshold (put back to Windows' 0/20 when it stops managing energy saver).
+        bool _thByUs;
+        // UseEnergySaver at the last tick.
+        bool _esManaged;
+        // Transparency and animations: the state RogControl last asked for (true = reduced), and when a failed restore is tried again.
         bool? _veLast;
+        DateTime _veRetryAt = DateTime.MinValue;
 
         public double CpuAverage { get { return _cpuAvg; } }
         public double GpuAverage { get { return _gpuAvg; } }
@@ -130,6 +141,15 @@ namespace RogControl.Services
 
         public void Commit(PState st) { Current = st; _pending = false; }
 
+        public int ReapplyRequests { get { return System.Threading.Volatile.Read(ref _reapplyRequests); } }
+
+        // Re-apply at the next tick; also stops an Apply that is running now from committing its state.
+        public void RequestReapply()
+        {
+            System.Threading.Interlocked.Increment(ref _reapplyRequests);
+            Current = PState.Unknown;
+        }
+
         public bool RecheckDue(AppSettings s)
         {
             return s.EnforceMinutes > 0 && Current != PState.Unknown && (DateTime.Now - AppliedAt).TotalMinutes >= s.EnforceMinutes;
@@ -197,6 +217,7 @@ namespace RogControl.Services
                 return;
             }
 
+            Applied = true;
             ApplyFirmware(fw, s, acpi);
             var schemes = new List<string> { "SCHEME_CURRENT" };
             string ovScheme = null;
@@ -205,6 +226,8 @@ namespace RogControl.Services
                 ovScheme = overlay;
                 schemes.Add(overlay);
             }
+            if (p.WriteBoost) BoostGuard.BeforeWrite();
+            if (s.SaverCpuCap) _capWritten = true;
             foreach (var sch in schemes)
             {
                 if (p.WriteBoost)
@@ -226,6 +249,7 @@ namespace RogControl.Services
                 string o;
                 int c = Proc.Run("powercfg", "/overlaysetactive " + overlay, out o);
                 if (c != 0) Log.Warn("powercfg /overlaysetactive " + overlay + " failed (" + c + "): " + o);
+                else _overlayWritten = overlay;
             }
             Log.Info((recheck ? "Re-checked and re-applied " : "Switched to ") + Label(st) + " (" + text + ") - " + Reason);
             Verify(s, p, ovScheme, recheck);
@@ -267,26 +291,37 @@ namespace RogControl.Services
             if (!s.UseEnergySaver)
             {
                 EnergySaverStatus = "not managed by RogControl";
+                // Just unticked: put back what RogControl changed, once.
+                if (_esManaged) { _esManaged = false; RestoreEnergySaver(dry, "no longer managed by RogControl"); }
                 if (_veLast == true || (VisualEffects.ReducedByUs && !dry)) VisualStep(s, false, dry);
                 _esLast = null;
                 return;
             }
+            _esManaged = true;
             bool? want = EnergySaverWanted(s, busy);
             if (want == null) return;
             string why = want.Value ? "no game, heavy work or load" : busy ?? "not in Silent";
             EnergySaverStatus = (want.Value ? "on" : "off") + " (" + why + ")";
-            if (_esLast == want.Value) return;
+            if (_esLast == want.Value)
+            {
+                // Energy saver itself is left alone (a manual switch is kept); a changed visual-effects option applies now.
+                VisualStep(s, want.Value, dry);
+                return;
+            }
             _esLast = want.Value;
             if (dry)
             {
                 Log.Info("[DRYRUN] Would turn Windows energy saver " + (want.Value ? "on" : "off") + " (" + why + ")" + (s.SaverVisualEffects ? " with transparency and animations " + (want.Value ? "off" : "back") : ""));
+                _veLast = want.Value && s.SaverVisualEffects;
                 return;
             }
             // Threshold first: 100 keeps energy saver on all the time (plugged in and on battery), 0 keeps it off.
             int th = want.Value ? 100 : 0;
+            bool? before = PowerNative.EnergySaverOn();
             Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + th);
             Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD " + th);
             Run("powercfg", "/setactive SCHEME_CURRENT");
+            _thByUs = true;
             bool? now = PowerNative.EnergySaverOn();
             if (now != want.Value)
             {
@@ -296,9 +331,10 @@ namespace RogControl.Services
                 System.Threading.Thread.Sleep(400);
                 now = PowerNative.EnergySaverOn();
                 if (r != 0) Log.Warn("Windows did not accept the energy saver switch (status 0x" + r.ToString("X8") + ")");
-                _esByUs = want.Value && r == 0;
             }
-            else if (!want.Value) _esByUs = false;
+            // Ours when it was off and is on now, whether the threshold or the switch turned it on.
+            if (!want.Value) _esByUs = false;
+            else if (now == true && before != true) _esByUs = true;
             if (now.HasValue && now.Value != want.Value)
                 Log.Warn("Energy saver should be " + (want.Value ? "on" : "off") + " but Windows reports it " + (now.Value ? "on" : "off")
                     + (want.Value && !PowerNative.EnergySaverWorksOnAc ? ". Before Windows 11 24H2 energy saver only works on battery." : "."));
@@ -355,11 +391,13 @@ namespace RogControl.Services
             Run("powercfg", "/setdcvalueindex " + scheme + " SUB_PROCESSOR PERFEPP " + epp);
         }
 
+        // Only when Apply wrote a CPU cap in this session.
         public void RestoreCpu(AppSettings s, bool dry)
         {
-            if (dry || !s.SaverCpuCap || Current == PState.Unknown) return;
+            if (dry || !_capWritten) return;
             SetCpuCap("SCHEME_CURRENT", Math.Max(5, Math.Min(100, s.PerformanceMaxCpuPercent)), Math.Max(0, Math.Min(100, s.PerformanceEpp)));
             Run("powercfg", "/setactive SCHEME_CURRENT");
+            _capWritten = false;
             Log.Info("CPU maximum state and efficiency preference restored to the performance values");
         }
 
@@ -367,8 +405,39 @@ namespace RogControl.Services
         {
             if (dry || !DgpuOff || acpi == null || !acpi.TryOpen()) return;
             int r = acpi.DeviceSet(AsusAcpi.DEV_GPU_ECO, 0);
-            Log.Info("NVIDIA GPU switched back on at exit (result " + r + ")");
+            Log.Info("NVIDIA GPU switched back on (result " + r + ")");
             DgpuOff = false;
+        }
+
+        // The power manager stopped (Auto with the manager off): put back once what Apply changed. Boost goes back to the
+        // saved Windows values, the CPU cap to the performance values, the power mode to Balanced, the NVIDIA GPU on.
+        public void RestoreNeutral(AppSettings s, bool dry, AsusAcpi acpi)
+        {
+            Current = PState.Unknown;
+            _pending = false;
+            OverlayPending = false;
+            if (!Applied && !DgpuOff) return;
+            if (dry)
+            {
+                Log.Info("[DRYRUN] Power manager off: would put back boost, CPU limits, the power mode and the NVIDIA GPU");
+                return;
+            }
+            RestoreCpu(s, false);
+            RestoreGpu(false, acpi);
+            string mode = "power mode unchanged";
+            if (_overlayWritten != null && !string.Equals(_overlayWritten, "OVERLAY_SCHEME_NONE", StringComparison.OrdinalIgnoreCase))
+            {
+                if (PowerNative.EnergySaverOn() == true) mode = "power mode left as it is (Windows locks it while energy saver is on)";
+                else
+                {
+                    string o;
+                    int c = Proc.Run("powercfg", "/overlaysetactive OVERLAY_SCHEME_NONE", out o);
+                    mode = c == 0 ? "Windows power mode Balanced" : "power mode Balanced FAILED (" + c + "): " + o;
+                }
+            }
+            _overlayWritten = null;
+            Log.Info("Power manager off: " + BoostGuard.RestoreKeep() + "; " + mode);
+            Applied = false;
         }
 
         // Transparency and animation effects follow energy saver. Switching them back on by hand in Windows Settings is
@@ -376,10 +445,15 @@ namespace RogControl.Services
         void VisualStep(AppSettings s, bool reduce, bool dry)
         {
             if (!s.SaverVisualEffects || !s.UseEnergySaver) reduce = false;
-            if (_veLast == reduce && !(!reduce && VisualEffects.ReducedByUs)) return;
+            if (_veLast == reduce)
+            {
+                // Still off after a failed restore (or a crash): try again, not in dry run and at most every 10 minutes.
+                if (reduce || dry || !VisualEffects.ReducedByUs || DateTime.UtcNow < _veRetryAt) return;
+            }
             _veLast = reduce;
             if (dry) { Log.Info("[DRYRUN] Would turn transparency and animation effects " + (reduce ? "off (energy saver)" : "back to your own values")); return; }
             string r = reduce ? VisualEffects.Reduce() : VisualEffects.Restore();
+            if (r.StartsWith("FAILED")) _veRetryAt = DateTime.UtcNow.AddMinutes(10);
             if (reduce || !r.StartsWith("not changed")) Log.Info("Transparency and animations " + r);
         }
 
@@ -400,18 +474,28 @@ namespace RogControl.Services
             return "Energy saver turned off (RogControl had turned it on): done";
         }
 
-        public void RestoreEnergySaver(AppSettings s, bool dry)
+        // At exit and when 'Keep Windows energy saver on' is unticked: energy saver off if RogControl turned it on, and the
+        // threshold back to Windows' defaults if RogControl wrote it.
+        public void RestoreEnergySaver(bool dry, string when)
         {
-            if (dry || !s.UseEnergySaver || _esLast == null) return;
+            if (!_esByUs && !_thByUs) return;
+            if (dry)
+            {
+                Log.Info("[DRYRUN] Would put energy saver back to Windows defaults (" + when + ")");
+                return;
+            }
             if (_esByUs && PowerNative.EnergySaverOn() == true)
             {
-                try { PowerNative.SetEnergySaver(false); Log.Info("Energy saver turned off at exit (RogControl had turned it on)"); } catch { }
-                _esByUs = false;
+                try { PowerNative.SetEnergySaver(false); Log.Info("Energy saver turned off (" + when + "; RogControl had turned it on)"); }
+                catch (Exception ex) { Log.Warn("Energy saver could not be switched off: " + ex.Message); }
             }
+            _esByUs = false;
+            if (!_thByUs) return;
             Run("powercfg", "/setacvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD 0");
             Run("powercfg", "/setdcvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD 20");
             Run("powercfg", "/setactive SCHEME_CURRENT");
-            Log.Info("Energy saver restored to Windows defaults (battery 20%, plugged in never)");
+            _thByUs = false;
+            Log.Info("Energy saver restored to Windows defaults (battery 20%, plugged in never; " + when + ")");
         }
 
         static void Run(string exe, string args)

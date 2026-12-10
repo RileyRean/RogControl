@@ -224,6 +224,8 @@ namespace RogControl
             _extendBtn.Click += (s, a) =>
             {
                 int f = -(int)Math.Abs(D(_extendFloor, -50, -1000, 1000));
+                var wt = CoreTuner.Results.Tune;
+                if (wt != null && wt.WaitingAfterCrash) { ShowTune("The test is waiting after a crash: press Continue first."); return; }
                 if (MessageBox.Show("Test cores " + string.Join(", ", CoreTuner.CoresAtFloor().Select(c => c + 1)) + " further, down to " + Math.Max(_e.Settings.UvFloor, f) + "?" + Environment.NewLine + Environment.NewLine
                     + "The PC may freeze or restart: save and close your work first.", "Curve Optimizer test", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
                 ShowTune(CoreTuner.ExtendBelow(f));
@@ -299,7 +301,7 @@ namespace RogControl
                     cq == null ? "-" : Ghz(cq.EstMaxMhz),
                     rank == null ? "-" : "#" + rank.Position,
                     s1 == null ? "-" : Ghz(s1.MaxMhz),
-                    ct == null ? "-" : ct.Done ? (ct.Final.HasValue ? ct.Final.Value.ToString(CultureInfo.InvariantCulture) + (ct.ReachedFloor ? " (reached the lowest value, may go lower)" : "") : "failed") : "passed " + ct.Stable + " so far",
+                    ct == null ? "-" : ct.Done ? (ct.Final.HasValue ? ct.Final.Value.ToString(CultureInfo.InvariantCulture) + (ct.ReachedFloor ? " (reached the lowest value, may go lower)" : "") : "failed") : ct.PassedAt.HasValue ? "passed " + ct.Stable + " so far" : "starts at " + ct.Stable + ", not tested yet",
                     ""
                 });
             }

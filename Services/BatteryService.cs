@@ -10,7 +10,6 @@ namespace RogControl.Services
         public int Percent;
         public double DesignMwh;
         public double FullMwh;
-        public double RemainingMwh;
         public double VoltageMv;
         public int CycleCount = -1;
 
@@ -24,10 +23,8 @@ namespace RogControl.Services
         // Plug state and percentage come from the cheap Windows power status on every call.
         readonly object _gate = new object();
         DateTime _wmiAt = DateTime.MinValue;
-        double _design, _full, _remaining, _voltage;
+        double _design, _full, _voltage;
         int _cycles = -1;
-
-        public void Refresh() { lock (_gate) { _wmiAt = DateTime.MinValue; } }
 
         public BatteryInfo Read()
         {
@@ -49,7 +46,6 @@ namespace RogControl.Services
                 {
                     _design = First("BatteryStaticData", "DesignedCapacity");
                     _full = First("BatteryFullChargedCapacity", "FullChargedCapacity");
-                    _remaining = First("BatteryStatus", "RemainingCapacity");
                     _voltage = First("BatteryStatus", "Voltage");
                     double cyc = First("BatteryCycleCount", "CycleCount");
                     _cycles = cyc > 0 ? (int)cyc : -1;
@@ -57,7 +53,6 @@ namespace RogControl.Services
                 }
                 b.DesignMwh = _design;
                 b.FullMwh = _full;
-                b.RemainingMwh = _remaining;
                 b.VoltageMv = _voltage;
                 b.CycleCount = _cycles;
             }
@@ -69,12 +64,21 @@ namespace RogControl.Services
             try
             {
                 using (var s = new ManagementObjectSearcher(@"root\WMI", "SELECT " + prop + " FROM " + cls))
+                using (var all = s.Get())
                 {
-                    foreach (ManagementBaseObject mo in s.Get())
+                    double found = 0;
+                    bool have = false;
+                    // Every object is disposed, also the ones after the first value.
+                    foreach (ManagementBaseObject mo in all)
                     {
-                        object v = mo[prop];
-                        if (v != null) return Convert.ToDouble(v);
+                        using (mo)
+                        {
+                            if (have) continue;
+                            object v = mo[prop];
+                            if (v != null) { found = Convert.ToDouble(v); have = true; }
+                        }
                     }
+                    return found;
                 }
             }
             catch { }

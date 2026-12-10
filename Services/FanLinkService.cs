@@ -11,8 +11,13 @@ namespace RogControl.Services
     // the safety temperature and the sudden-rise jump use the raw values.
     // Firmware curves are rewritten as flat curves at the computed percentage,
     // with a failsafe ramp above the current temperature in case the app dies.
+    // Handing the fans back (Restore) undoes RogControl's own curve writes, so it also runs in dry run and while the fan self-test lock is on.
     public class FanLinkService
     {
+        // Raised after the service itself switches off FanWritesEnabled or MidFanEnabled (repeated write failures).
+        public event Action SafetyDisabled;
+        readonly object _sync = new object();
+        bool _safetyChanged;
         static readonly byte[] TempPoints = { 30, 40, 50, 60, 70, 80, 90, 100 };
         double _curCpu = -1, _curGpu = -1, _curMid = -1;
         double _lastT = double.NaN, _lastWriteT = double.NaN;
@@ -20,8 +25,7 @@ namespace RogControl.Services
         DateTime _lastTick = DateTime.MinValue;
         int _lastCpu = -100, _lastGpu = -100, _lastMid = -100;
         DateTime _lastWrite = DateTime.MinValue;
-        bool _tookOver;
-        int _savedMode = int.MinValue;
+        bool _tookOver, _midTouched;
         int _failures, _midFailures;
         public double EffectiveTemp = double.NaN;
         public int CpuPct, GpuPct, MidPct;
@@ -71,6 +75,21 @@ namespace RogControl.Services
 
         public string Tick(double cpuT, double gpuT, AppSettings s, AsusAcpi acpi, bool dry)
         {
+            string r;
+            bool raise;
+            lock (_sync)
+            {
+                r = TickCore(cpuT, gpuT, s, acpi, dry);
+                raise = _safetyChanged;
+                _safetyChanged = false;
+            }
+            if (raise) { var h = SafetyDisabled; if (h != null) h(); }
+            return r;
+        }
+
+        // dry is also true while the fan self-test lock is on.
+        string TickCore(double cpuT, double gpuT, AppSettings s, AsusAcpi acpi, bool dry)
+        {
             if (!s.FanLinkEnabled) { Reset(acpi, dry); return "Linked fans disabled (firmware control)"; }
             if (double.IsNaN(cpuT) || double.IsNaN(gpuT))
             {
@@ -103,12 +122,25 @@ namespace RogControl.Services
             CpuPct = (int)Math.Round(_curCpu);
             GpuPct = (int)Math.Round(_curGpu);
             if (midOn) { _curMid = Step(_curMid, tgtM, dt, instantUp, s); MidPct = (int)Math.Round(_curMid); }
-            else { _curMid = -1; MidPct = 0; }
+            else { _curMid = -1; MidPct = 0; _midFailures = 0; }
 
             string head = "Effective temp " + t.ToString("0") + "C -> CPU fan " + CpuPct + "% (target " + tgtC + "%), GPU fan " + GpuPct + "% (target " + tgtG + "%)"
                 + (midOn ? ", mid fan " + MidPct + "% (target " + tgtM + "%)" : "")
                 + (sudden ? " [sudden load]" : "") + (safety ? " [SAFETY]" : "");
-            if (!s.FanWritesEnabled) return head + " (preview only - writes off)";
+            if (!s.FanWritesEnabled)
+            {
+                _failures = 0;
+                if (_tookOver) { Log.Info("Fan writes switched off"); Restore(acpi, dry); }
+                return head + " (preview only - writes off)";
+            }
+            if (dry && _tookOver) Restore(acpi, true);
+            if (!midOn && _midTouched && _tookOver)
+            {
+                // Mid fan switched off: reload every firmware curve; CPU and GPU are taken over again next tick.
+                Log.Info("Mid fan switched off");
+                Restore(acpi, dry);
+                return head + " (firmware curves restored)";
+            }
 
             bool changed = Math.Abs(CpuPct - _lastCpu) >= 3 || Math.Abs(GpuPct - _lastGpu) >= 3
                 || (midOn && Math.Abs(MidPct - _lastMid) >= 3)
@@ -124,28 +156,32 @@ namespace RogControl.Services
                 return head + " (dry run)";
             }
             if (!acpi.TryOpen()) return head + " (ATKACPI unavailable)";
-            if (!_tookOver)
-            {
-                _savedMode = acpi.DeviceGet(AsusAcpi.DEV_PERF_MODE);
-                Log.Info("Fan takeover; saved performance mode " + _savedMode);
-            }
             int r1 = acpi.DeviceSet(AsusAcpi.DEV_CPU_FAN_CURVE, Failsafe(CpuPct, t));
             int r2 = acpi.DeviceSet(AsusAcpi.DEV_GPU_FAN_CURVE, Failsafe(GpuPct, t));
+            // One accepted curve is enough to need a Restore later.
+            if ((r1 == 1 || r2 == 1) && !_tookOver) { _tookOver = true; Log.Info("Fan takeover (firmware curves replaced)"); }
             if (r1 == 1 && r2 == 1)
             {
-                _tookOver = true;
                 _failures = 0;
                 string midNote = "";
                 if (midOn)
                 {
                     int r3 = acpi.DeviceSet(AsusAcpi.DEV_MID_FAN_CURVE, Failsafe(MidPct, tMid));
-                    if (r3 == 1) { _midFailures = 0; _lastMid = MidPct; }
+                    if (r3 == 1) { _midFailures = 0; _lastMid = MidPct; _midTouched = true; }
                     else
                     {
                         _midFailures++;
                         midNote = " (mid fan write failed)";
                         Log.Warn("Mid fan write failed (result " + r3 + ") attempt " + _midFailures);
-                        if (_midFailures >= 3) { Log.Error("Disabling mid fan writes after 3 failures"); s.MidFanEnabled = false; }
+                        if (_midFailures >= 3)
+                        {
+                            Log.Error("Disabling mid fan writes after 3 failures; restoring firmware curves");
+                            s.MidFanEnabled = false;
+                            _midFailures = 0;
+                            _safetyChanged = true;
+                            Restore(acpi, false);
+                            return head + " (mid fan writes disabled after 3 failures)";
+                        }
                     }
                 }
                 _lastCpu = CpuPct; _lastGpu = GpuPct; _lastWrite = now; _lastWriteT = t;
@@ -158,6 +194,8 @@ namespace RogControl.Services
             {
                 Log.Error("Disabling fan writes after 3 failures; restoring firmware control");
                 s.FanWritesEnabled = false;
+                _failures = 0;
+                _safetyChanged = true;
                 Restore(acpi, false);
             }
             return head + " (write failed)";
@@ -187,16 +225,24 @@ namespace RogControl.Services
             Restore(acpi, dry);
         }
 
+        // Writing the performance mode again makes the firmware reload all of its fan curves.
+        // Runs even when dry is true: it only undoes curves RogControl really wrote (_tookOver is set only by a real write).
         public void Restore(AsusAcpi acpi, bool dry)
         {
-            if (!_tookOver) return;
-            _tookOver = false;
-            _lastCpu = -100; _lastGpu = -100; _lastMid = -100;
-            if (dry || _savedMode == int.MinValue || !acpi.TryOpen()) return;
-            // Valid modes are 0..4 (G-Helper AsusACPI); an odd readback is not written back, Balanced is used instead.
-            int mode = _savedMode >= 0 && _savedMode <= 4 ? _savedMode : 0;
-            int r = acpi.DeviceSet(AsusAcpi.DEV_PERF_MODE, mode);
-            Log.Info("Fans returned to firmware curves (mode " + mode + (mode != _savedMode ? ", read " + _savedMode : "") + ", result " + r + ")");
+            lock (_sync)
+            {
+                if (!_tookOver) return;
+                _lastCpu = -100; _lastGpu = -100; _lastMid = -100;
+                if (!acpi.TryOpen()) return; // still taken over; tried again on the next call
+                // Read now, not at takeover: the power manager may have changed the mode since.
+                int read = acpi.DeviceGet(AsusAcpi.DEV_PERF_MODE);
+                // Valid modes are 0..4 (G-Helper AsusACPI); an odd readback is not written back, Balanced is used instead.
+                int mode = read >= 0 && read <= 4 ? read : 0;
+                int r = acpi.DeviceSet(AsusAcpi.DEV_PERF_MODE, mode);
+                _tookOver = false; _midTouched = false;
+                Log.Info((dry ? "Dry run or fan lock on, but undoing RogControl's own fan curves: " : "")
+                    + "Fans returned to firmware curves (mode " + mode + (mode != read ? ", read " + read : "") + ", result " + r + ")");
+            }
         }
     }
 }

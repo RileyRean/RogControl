@@ -8,7 +8,7 @@ WPF / .NET 10 tray app (RogControl.App.exe) with a .NET Framework 4.8 starter (R
 ## Rules
 1. Never push placeholder text. Every push must contain the complete real file, and the user must have seen exactly that content first.
 2. Do not claim a build or test passed unless the user reported it or the Actions run is verified.
-3. Dry run stays ON by default. Anything that writes to firmware, registry, HID (keyboard lighting included, also the 'Apply lighting' button), powercfg, display, downloads or installs an update, or runs an external tool, only logs while dry run is on. Changing dry run re-applies state (Engine does this).
+3. Dry run stays ON by default. Anything that writes to firmware, registry, HID (keyboard lighting included, also the 'Apply lighting' button), powercfg, display, downloads or installs an update, or runs an external tool, only logs while dry run is on. Changing dry run re-applies state (Engine does this). One exception: undoing RogControl's own earlier write is allowed in dry run and is logged (handing fans back to the firmware, also while the fan self-test lock is on; resetting a gamma ramp RogControl applied), so dry run never freezes the laptop in RogControl's state.
 4. Do not commit bin/ or obj/ (they are in .gitignore).
 5. Do not change firmware device IDs or packet formats without a source. G-Helper is the reference.
 6. Never cap or throttle the CPU while a game runs (NoCapInGame). Silent never writes a boost value unless the user chose one.
@@ -46,7 +46,7 @@ WPF / .NET 10 tray app (RogControl.App.exe) with a .NET Framework 4.8 starter (R
 - Views/FanExtras.cs: Fan response card in the Fans tab ('Fine tuning' fold-out). Views/GeneralExtras.cs: installs ProfileCard (top), ResetCard, UpdateCard (repository, token and check interval in the 'Update settings' fold-out) and PrerequisitesCard on the General tab; helpers Style (Ui.Card look for Border subclasses) and Warning (visible warning line). Views/KeyboardColorHelper.cs: colour picker.
 - Views/PowerView.cs: UiPatches (puts PowerView into the empty Power tab) and PowerView. Cards: Mode (Auto, Silent, Balanced, Turbo, live state), Power profiles, Energy saver (own card; delay, 'only in Silent', heavy-work load thresholds and visual effects), Automatic switching (idle profile, battery, charger, games, load triggers, NoCapInGame; fold-outs for thresholds and charger detection), Windows CPU limits and Eco, Games and heavy work (fold-outs for extra folders, the heavy-work list and the Steam games found). Each card has Apply and Reset in its title (PowerView.Card); the bar at the bottom has 'Apply all power settings' and 'Revert unsaved changes'.
 - Services/Engine.cs: poll tick, dry-run change detection, settings migration, BoostGuard. PowerManager.cs: Silent/Balanced/Turbo decisions, apply, readbacks. FanLinkService.cs: temperature averaging, ramp, safety, firmware curve writes. SensorService.cs: LibreHardwareMonitor CPU read with per-thread loads and per-core power ('Core #n (SMU)'), GPU through NVML with nvidia-smi fallback.
-- Services/UpdateService.cs: GitHub Releases check, download with token (no token on the redirect), SHA-256 check, cmd-script install with a <folder>.previous backup; per-update work folder under %TEMP%\RogControlUpdate; the app moves its working directory to the program folder first.
+- Services/UpdateService.cs: GitHub Releases check, download with token (no token on the redirect), SHA-256 check (a release without RogControl.zip.sha256 is refused), cmd-script install with a <folder>.previous backup (robocopy /R:3 /W:2, restores .previous if the copy fails); refuses a program folder that is a drive root, a Windows or user folder, or holds programs, folders or more than 3 other files the release lacks (InstallFolderProblem); per-update work folder %ProgramData%\RogControl\update\<time> with an Administrators/SYSTEM-only ACL (SecureDir); the app moves its working directory to the program folder first.
 - Services/RyzenSmu.cs: PawnIO RyzenSMU module (from the LibreHardwareMonitorLib resources), CPU family detection, Curve Optimizer and power-limit mailbox commands. Services/TuningGuard.cs: start delay and crash marker (%APPDATA%\RogControl\tuning-active.txt; a suspected crash is kept in tuning-crash.txt until the user confirms, so a normal exit in between cannot clear it). Services/CpuTopology.cs: cores, threads and L3 groups from GetLogicalProcessorInformation.
 - ChargeManager writes the charge limit to AsusBatteryLimitDeviceId from settings.json (the id the battery self-test checks), G-Helper's 0x00120057 by default.
 - Services/DiagnosticsService.cs, ResetService.cs, BoostGuard.cs, VrrService.cs, UndervoltService.cs, BatteryService.cs, ChargerService.cs, ChargeManager.cs, DisplayService.cs, GameDetector.cs, KeyboardLightingService.cs, AsusAcpi.cs, SelfTest.cs, TrayService.cs, ConfigService.cs, Proc.cs, StartupService.cs, PawnIoCheck.cs, Log.cs.
@@ -129,7 +129,7 @@ flowchart TD
     uvq -- "yes" --> uvs["Apply it once the start delay passed<br/>and the crash guard has no suspected crash"]
     uvq -- "no" --> load
     uvs --> load["Smooth CPU and GPU load"]
-    load --> pm1{"Auto power manager on?"}
+    load --> pm1{"Power manager on,<br/>or a mode picked by hand?"}
     pm1 -- "yes" --> decide["Decide the target profile,<br/>nothing written yet"]
     pm1 -- "no" --> busy
     decide --> busy["Busy = game, heavy work,<br/>Turbo next, or sustained load"]
@@ -137,7 +137,7 @@ flowchart TD
     es --> gr{"Game or heavy work started or ended<br/>in Silent, NoCapInGame or Eco on?"}
     gr -- "yes" --> silent["Apply Silent again"]
     gr -- "no" --> pm2
-    silent --> pm2{"Auto power manager on?"}
+    silent --> pm2{"Power manager on,<br/>or a mode picked by hand?"}
     pm2 -- "no" --> rest
     pm2 -- "yes" --> sw{"Switch now?"}
     sw -- "yes" --> apply["Apply the target profile and commit"]

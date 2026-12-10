@@ -24,6 +24,7 @@ namespace RogControl.Launcher
     {
         const string AppExe = "RogControl.App.exe";
         const string SingleInstance = "RogControl_SingleInstance";
+        const string StarterInstance = "RogControl_Starter";
         // The .NET major version RogControl.App is built for. Change it together with the TargetFramework in RogControl.csproj.
         const int DotnetMajor = 10;
         const string DotnetDownload = "https://dotnet.microsoft.com/download/dotnet/10.0";
@@ -43,6 +44,26 @@ namespace RogControl.Launcher
         [STAThread]
         static int Main(string[] args)
         {
+            // One starter at a time: a second one (autostart and a click, or two clicks) ends at once, so winget never runs
+            // twice and the app is started once.
+            bool first;
+            using (var m = new Mutex(true, StarterInstance, out first))
+            {
+                if (!first) { Log("INFO", "Another starter is already running; this one ends"); return 0; }
+                try { return Run(args); }
+                finally { m.ReleaseMutex(); }
+            }
+        }
+
+        static int Run(string[] args)
+        {
+            // A Task Scheduler task without a priority runs at below normal, and winget and the app would inherit it.
+            try
+            {
+                using (var me = Process.GetCurrentProcess())
+                    if (me.PriorityClass == ProcessPriorityClass.BelowNormal || me.PriorityClass == ProcessPriorityClass.Idle) me.PriorityClass = ProcessPriorityClass.Normal;
+            }
+            catch { }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             string dir = AppDomain.CurrentDomain.BaseDirectory;

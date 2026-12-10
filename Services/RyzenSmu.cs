@@ -188,9 +188,16 @@ namespace RogControl.Services
                 }
                 ulong[] o = new ulong[1];
                 CodeName = Execute("ioctl_get_code_name", null, o) ? (uint)o[0] : 0xFFFFFFFF;
-                SmuVersion = Execute("ioctl_get_smu_version", null, o) ? (uint)o[0] : 0;
-                Family = FamilyOf(CodeName);
                 try { _pci = new Mutex(false, @"Global\Access_PCI"); } catch (Exception ex) { Log.Debug("PCI mutex not available: " + ex.Message); }
+                // The version query talks to the SMU mailbox too: hold the PCI mutex like every other SMU call.
+                bool owned = false;
+                try
+                {
+                    if (_pci != null) { try { owned = _pci.WaitOne(1000); } catch (AbandonedMutexException) { owned = true; } }
+                    SmuVersion = (_pci == null || owned) && Execute("ioctl_get_smu_version", null, o) ? (uint)o[0] : 0;
+                }
+                finally { if (owned) try { _pci.ReleaseMutex(); } catch { } }
+                Family = FamilyOf(CodeName);
                 Ready = true;
                 if (Family == SmuFamily.Unknown) Error = "The SMU of this processor (" + CodeNameText(CodeName) + ") is not supported by RogControl.";
                 Log.Info("AMD SMU opened: " + CpuName + ", " + CodeNameText(CodeName) + " (" + Family + " mailboxes), SMU version " + VersionText);

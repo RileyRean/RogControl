@@ -101,7 +101,33 @@ namespace RogControl
             return r;
         }
 
+        // True while a ramp RogControl set is on the screen. Such a ramp is always reset, even in dry run,
+        // because that only undoes RogControl's own earlier change.
+        public static bool Applied { get; private set; }
+
         public static string Apply(ColorValues v)
+        {
+            string r = Set(v);
+            if (r == "applied") Applied = true;
+            return r;
+        }
+
+        public static string Reset()
+        {
+            string r = Set(new ColorValues());
+            if (r == "applied") Applied = false;
+            return r;
+        }
+
+        // Puts the normal colours back; in dry run only when RogControl applied a ramp itself.
+        public static void ResetFor(string why, bool dry)
+        {
+            if (dry && !Applied) return;
+            string r = Reset();
+            Log.Info((dry ? "Dry run on, but undoing RogControl's own display colour (" : "Display colour reset (") + why + "): " + r);
+        }
+
+        static string Set(ColorValues v)
         {
             IntPtr dc = IntPtr.Zero;
             try
@@ -114,8 +140,6 @@ namespace RogControl
             catch (Exception ex) { return "failed: " + ex.Message; }
             finally { if (dc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, dc); }
         }
-
-        public static void Reset() { Apply(new ColorValues()); }
     }
 
     // Adds the display colour card to the end of the Display tab and keeps the colours applied.
@@ -142,7 +166,7 @@ namespace RogControl
 
                 System.Windows.Application.Current.Exit += (s, a) =>
                 {
-                    if (DisplayColorService.Values.Enabled && !w.Engine.Settings.DryRun) DisplayColorService.Reset();
+                    if (DisplayColorService.Applied) DisplayColorService.ResetFor("exit", w.Engine.Settings.DryRun);
                 };
             }
             catch (Exception ex) { Log.Error("Installing the display colour card failed: " + ex); }
@@ -171,7 +195,7 @@ namespace RogControl
             {
                 V.Enabled = _on.IsChecked == true;
                 DisplayColorService.Save();
-                if (!V.Enabled && !_w.Engine.Settings.DryRun) DisplayColorService.Reset();
+                if (!V.Enabled) DisplayColorService.ResetFor("colour settings off", _w.Engine.Settings.DryRun);
                 ApplyNow();
             };
 
@@ -207,7 +231,7 @@ namespace RogControl
             {
                 _on.IsChecked = V.Enabled;
                 foreach (var r in _refreshers) r();
-                if (!V.Enabled && !_w.Engine.Settings.DryRun) DisplayColorService.Reset();
+                if (!V.Enabled) DisplayColorService.ResetFor("settings replaced", _w.Engine.Settings.DryRun);
                 ApplyNow();
             };
         }

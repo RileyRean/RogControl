@@ -15,6 +15,9 @@ namespace RogControl
     {
         public static void Install(MainWindow w)
         {
+            // Linked fans read the GPU temperature at least every 5 s, whatever the GPU poll interval.
+            var e = w.Engine;
+            e.Sensors.FansLinked = () => e.Settings.FanLinkEnabled;
             try
             {
                 var safetyRow = w.tbSafety.Parent as StackPanel;

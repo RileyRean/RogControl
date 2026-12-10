@@ -18,6 +18,7 @@ namespace RogControl
         public bool Exiting;
         readonly DispatcherTimer _timer = new DispatcherTimer();
         bool _busy;
+        int _logLen;
         readonly KeyboardLightingService _kb = new KeyboardLightingService();
 
         public MainWindow()
@@ -26,12 +27,20 @@ namespace RogControl
             Engine = new Engine();
             LoadToUi();
             tbLog.Text = Log.Dump();
+            _logLen = tbLog.Text.Length;
             Log.Line += OnLog;
             _timer.Tick += async (s, e) => await TickAsync();
             _timer.Interval = TimeSpan.FromSeconds(Math.Max(1, Engine.Settings.PollSeconds));
             _timer.Start();
             StateChanged += (s, e) => UpdateMaxState();
             Engine.Resumed += () => Dispatcher.BeginInvoke(new Action(() => ApplyKeyboardLater("after wake")));
+            // The fan service switched fan or mid-fan writes off after failures: untick them so 'Save all' does not switch them on again.
+            // Only the two checkboxes, so curve edits not yet applied are kept.
+            Engine.Fans.SafetyDisabled += () => Dispatcher.BeginInvoke(new Action(() =>
+            {
+                chkFanWrite.IsChecked = Engine.Settings.FanWritesEnabled;
+                chkMid.IsChecked = Engine.Settings.MidFanEnabled;
+            }));
             ApplyKeyboardLater("at startup");
             var _ = TickAsync();
         }
@@ -92,7 +101,14 @@ namespace RogControl
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 tbLog.AppendText(line + Environment.NewLine);
-                if (tbLog.Text.Length > 60000) tbLog.Text = tbLog.Text.Substring(30000);
+                // Running length: reading tbLog.Text builds the whole string, so it is read only when trimming.
+                _logLen += line.Length + Environment.NewLine.Length;
+                if (_logLen > 60000)
+                {
+                    string all = tbLog.Text;
+                    if (all.Length > 60000) { all = all.Substring(30000); tbLog.Text = all; }
+                    _logLen = all.Length;
+                }
                 tbLog.ScrollToEnd();
             }));
         }
@@ -419,8 +435,9 @@ namespace RogControl
             var s = Engine.Settings;
             bool hadStart = s.StartWithWindows;
             var def = new AppSettings();
+            // SettingsVersion is kept: its default (0) would run the one-time settings upgrade again at the next start.
             foreach (var p in typeof(AppSettings).GetProperties())
-                if (p.CanWrite) p.SetValue(s, p.GetValue(def));
+                if (p.CanWrite && p.Name != nameof(AppSettings.SettingsVersion)) p.SetValue(s, p.GetValue(def));
             if (hadStart) StartupService.Set(false);
             // Power limits and display colour live in their own files; switch them off as well.
             PowerLimitStore.Data.Enabled = false;
@@ -430,7 +447,7 @@ namespace RogControl
             DisplayColorService.Values.Enabled = false;
             DisplayColorService.Values.Defaults();
             DisplayColorService.Save();
-            if (colourWasOn && !s.DryRun) DisplayColorService.Reset();
+            if (colourWasOn) DisplayColorService.ResetFor("settings reset to defaults", s.DryRun);
             _timer.Interval = TimeSpan.FromSeconds(Math.Max(1, s.PollSeconds));
             Engine.SettingsChanged();
             Engine.ReapplyAll();

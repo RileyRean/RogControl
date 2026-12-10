@@ -231,8 +231,14 @@ namespace RogControl.Services
 
         public double ReadCpuTemp() { return ReadCpu().MaxTemp; }
 
+        // Set by FanExtras: true while linked fans are on. Fan control then never uses a GPU temperature older than FanGpuMaxAge seconds.
+        public Func<bool> FansLinked;
+        public const int FanGpuMaxAge = 5;
+
         public GpuReading ReadGpuCached(int seconds)
         {
+            var linked = FansLinked;
+            if (seconds > FanGpuMaxAge && linked != null && linked()) seconds = FanGpuMaxAge;
             if (seconds <= 0 || (DateTime.UtcNow - _gpuAt).TotalSeconds >= seconds)
             {
                 _gpuLast = ReadGpu();

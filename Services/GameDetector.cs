@@ -19,7 +19,10 @@ namespace RogControl.Services
         bool _games = true, _heavyOn = true;
         // Heavy work found by the last scan ("a, b"), or null.
         public string HeavyRunning;
+        // Process paths by pid; only FindRunning (pool thread) touches it. Configure (UI thread) asks for a clear through _clearCache.
         readonly Dictionary<int, string> _cache = new Dictionary<int, string>();
+        readonly object _gate = new object();
+        bool _clearCache;
         public List<string> Installed = new List<string>();
 
         [DllImport("kernel32.dll", SetLastError = true)]
@@ -62,14 +65,20 @@ namespace RogControl.Services
             }
             catch (Exception ex) { Log.Error("Steam library scan failed: " + ex.Message); }
             foreach (var f in s.ExtraGameFolders) if (!string.IsNullOrWhiteSpace(f)) AddRoot(roots, f.Trim());
-            _roots = roots.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            Installed = installed.Distinct().OrderBy(x => x).ToList();
-            _manual = new HashSet<string>(s.ManualProcesses.Select(Clean).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
-            _ignore = new HashSet<string>(s.IgnoredProcesses.Select(Clean).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
-            _heavy = (s.HeavyProcesses ?? new List<string>()).Select(Clean).Where(x => x.Length > 0).ToList();
-            _games = s.GameDetectionEnabled;
-            _heavyOn = s.HeavyAppDetection;
-            _cache.Clear();
+            var manual = new HashSet<string>(s.ManualProcesses.Select(Clean).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
+            var ignore = new HashSet<string>(s.IgnoredProcesses.Select(Clean).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
+            var heavy = (s.HeavyProcesses ?? new List<string>()).Select(Clean).Where(x => x.Length > 0).ToList();
+            lock (_gate)
+            {
+                _roots = roots.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                Installed = installed.Distinct().OrderBy(x => x).ToList();
+                _manual = manual;
+                _ignore = ignore;
+                _heavy = heavy;
+                _games = s.GameDetectionEnabled;
+                _heavyOn = s.HeavyAppDetection;
+                _clearCache = true;
+            }
             Log.Info("Game folders watched: " + (_roots.Count == 0 ? "none" : string.Join(" | ", _roots)) + "; Steam games installed: " + Installed.Count);
         }
 
@@ -96,6 +105,15 @@ namespace RogControl.Services
         // Returns all running detected games as "a, b", or null if none. Heavy work is put in HeavyRunning by the same scan.
         public string FindRunning()
         {
+            // The lists are replaced (never changed) by Configure, so the scan works on the ones taken here.
+            List<string> roots, heavyList;
+            HashSet<string> manual, ignore;
+            bool games, heavyOn;
+            lock (_gate)
+            {
+                roots = _roots; heavyList = _heavy; manual = _manual; ignore = _ignore; games = _games; heavyOn = _heavyOn;
+                if (_clearCache) { _cache.Clear(); _clearCache = false; }
+            }
             var found = new List<string>();
             var heavy = new List<string>();
             var seen = new HashSet<int>();
@@ -107,14 +125,14 @@ namespace RogControl.Services
                     seen.Add(pid);
                     string name;
                     try { name = p.ProcessName; } catch { continue; }
-                    if (_ignore.Contains(name)) continue;
-                    if (_heavyOn && _heavy.Any(h => Matches(h, name))) { if (!heavy.Contains(name)) heavy.Add(name); continue; }
-                    if (!_games) continue;
-                    if (_manual.Contains(name)) { if (!found.Contains(name)) found.Add(name); continue; }
+                    if (ignore.Contains(name)) continue;
+                    if (heavyOn && heavyList.Any(h => Matches(h, name))) { if (!heavy.Contains(name)) heavy.Add(name); continue; }
+                    if (!games) continue;
+                    if (manual.Contains(name)) { if (!found.Contains(name)) found.Add(name); continue; }
                     string path;
                     if (!_cache.TryGetValue(pid, out path)) { path = GetPath(pid); _cache[pid] = path; }
                     if (path.Length == 0) continue;
-                    foreach (var r in _roots)
+                    foreach (var r in roots)
                         if (path.StartsWith(r, StringComparison.OrdinalIgnoreCase)) { if (!found.Contains(name)) found.Add(name); break; }
                 }
             }

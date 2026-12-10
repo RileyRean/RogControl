@@ -1,12 +1,16 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Linq;
 using System.Reflection;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -29,9 +33,11 @@ namespace RogControl.Services
     }
 
     // Checks the latest GitHub Release of the configured repository and can install it.
-    // Install: download the RogControl .zip asset, verify the .sha256 asset when there is one, extract it, then a small
-    // cmd script waits for this process to exit, backs the current folder up to <folder>.previous, mirrors the new files
-    // into it and starts RogControl.exe (the starter) again, which installs missing prerequisites with winget first. Nothing is downloaded or installed while dry run is on.
+    // Install: download the RogControl .zip asset and its .sha256 asset (required) into %ProgramData%\RogControl\update\<time>
+    // (only Administrators and SYSTEM have access, because the script runs elevated), verify it, extract it, check that the
+    // program folder holds only RogControl files (InstallFolderProblem), then a small cmd script waits for this process to exit,
+    // backs the current folder up to <folder>.previous, mirrors the new files into it (restoring .previous if that fails) and
+    // starts RogControl.exe (the starter) again, which installs missing prerequisites with winget first. Nothing is downloaded or installed while dry run is on.
     public class UpdateService : IDisposable
     {
         static readonly HttpClient Api = Make(true);
@@ -258,8 +264,11 @@ namespace RogControl.Services
         }
 
         // The script runs from the update folder, but RogControl is started from the program folder so that it never keeps the update folder open.
+        // robocopy retries a locked file 3 times, 2 s apart (its default is a million retries, 30 s apart). Without a backup nothing is
+        // changed; when the mirror fails, the backup is mirrored back before RogControl starts.
         static string[] Script(string src, string dst, string exe, int pid)
         {
+            const string Opt = " /MIR /R:3 /W:2 /NFL /NDL /NJH /NJS /NP >nul";
             return new[]
             {
                 "@echo off",
@@ -276,15 +285,29 @@ namespace RogControl.Services
                 "timeout /t 1 /nobreak >nul",
                 "goto wait",
                 ":copy",
-                "robocopy \"%DST%\" \"%DST%.previous\" /MIR /NFL /NDL /NJH /NJS /NP >nul",
+                "robocopy \"%DST%\" \"%DST%.previous\"" + Opt,
+                "if errorlevel 8 goto nobackup",
                 // Mirror, so files of an older version (for example of an older .NET) do not stay behind. The old folder is kept in .previous.
-                "robocopy \"%SRC%\" \"%DST%\" /MIR /NFL /NDL /NJH /NJS /NP >nul",
+                "robocopy \"%SRC%\" \"%DST%\"" + Opt,
                 "if errorlevel 8 goto fail",
                 "cd /d \"%DST%\"",
                 "start \"\" \"%EXE%\"",
                 "exit /b 0",
+                ":nobackup",
+                "echo Update not installed: the backup to %DST%.previous failed. Nothing was changed. > \"%DST%.update-failed.txt\"",
+                "cd /d \"%DST%\"",
+                "start \"\" \"%EXE%\"",
+                "exit /b 1",
                 ":fail",
-                "echo Update copy failed. The previous version is in %DST%.previous > \"%DST%.update-failed.txt\"",
+                "robocopy \"%DST%.previous\" \"%DST%\"" + Opt,
+                "if errorlevel 8 goto norestore",
+                "echo Update copy failed. The previous version was restored from %DST%.previous > \"%DST%.update-failed.txt\"",
+                "cd /d \"%DST%\"",
+                "start \"\" \"%EXE%\"",
+                "exit /b 1",
+                // No parenthesised blocks: a ')' in the folder name would end them.
+                ":norestore",
+                "echo Update copy failed and the previous version could not be restored. It is in %DST%.previous > \"%DST%.update-failed.txt\"",
                 "cd /d \"%DST%\"",
                 "start \"\" \"%EXE%\"",
                 "exit /b 1"
@@ -305,6 +328,85 @@ namespace RogControl.Services
             catch { }
         }
 
+        static readonly SecurityIdentifier Admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        static readonly SecurityIdentifier SystemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+
+        // Full control for Administrators and SYSTEM only, inherited by everything inside, nothing inherited from the parent.
+        static DirectorySecurity AdminOnly(bool owner)
+        {
+            var ds = new DirectorySecurity();
+            ds.SetAccessRuleProtection(true, false);
+            foreach (var sid in new[] { Admins, SystemSid })
+                ds.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            if (owner) ds.SetOwner(Admins);
+            return ds;
+        }
+
+        // Creates the folder admin-only, or, when it exists, checks that it is a real folder owned by Administrators or SYSTEM
+        // (a folder a user made in ProgramData is owned by that user and is refused) and sets the admin-only access again.
+        static void SecureDir(string path)
+        {
+            var di = new DirectoryInfo(path);
+            if (!di.Exists) { di.Create(AdminOnly(true)); di.Refresh(); }
+            if ((di.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException(path + " is a link, not a folder. Delete it and try again.");
+            var o = di.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier));
+            if (o == null || (!o.Equals(Admins) && !o.Equals(SystemSid))) throw new IOException(path + " is not owned by Administrators. Delete it and try again.");
+            di.SetAccessControl(AdminOnly(false));
+        }
+
+        static readonly string[] ExeTypes = { ".exe", ".msi", ".com", ".bat", ".cmd", ".ps1", ".vbs", ".lnk" };
+        static readonly string[] LeftoverTypes = { ".dll", ".pdb", ".json", ".config" };
+        const int MaxForeign = 3;
+
+        // The install mirrors the new files into the program folder, which deletes everything else in it. So the update is refused
+        // unless the folder looks like RogControl's own: not a drive root or a known Windows or user folder, no folder and no
+        // program file (.exe, .msi, .bat, .cmd, .ps1, ...) that the new release does not have, and at most 3 other files that are
+        // neither in the release nor older RogControl build files (.dll, .pdb, .json, .config). Returns why, or null when it is safe.
+        static string InstallFolderProblem(string dst, string src)
+        {
+            string full = Path.GetFullPath(dst).TrimEnd(Path.DirectorySeparatorChar);
+            string root = (Path.GetPathRoot(full) ?? "").TrimEnd(Path.DirectorySeparatorChar);
+            if (full.Length <= root.Length) return "it is the root of a drive";
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var known = new[]
+            {
+                home, Path.Combine(home, "Downloads"),
+                Environment.GetFolderPath(Environment.SpecialFolder.Desktop), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments),
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                Environment.GetFolderPath(Environment.SpecialFolder.System), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Path.GetTempPath()
+            };
+            if (known.Any(k => k.Length > 0 && string.Equals(k.TrimEnd(Path.DirectorySeparatorChar), full, StringComparison.OrdinalIgnoreCase)))
+                return "it is a Windows or user folder";
+
+            var release = new HashSet<string>(Directory.EnumerateFileSystemEntries(src).Select(Path.GetFileName), StringComparer.OrdinalIgnoreCase);
+            var foreign = new List<string>();
+            foreach (var d in Directory.EnumerateDirectories(full))
+            {
+                string n = Path.GetFileName(d);
+                // Older builds may have left runtimes\ or satellite-language folders (de, zh-Hans, ...).
+                if (release.Contains(n) || n.Equals("runtimes", StringComparison.OrdinalIgnoreCase) || IsCulture(n)) continue;
+                return "it contains the folder '" + n + "', which is not part of RogControl";
+            }
+            foreach (var f in Directory.EnumerateFiles(full))
+            {
+                string n = Path.GetFileName(f), ext = Path.GetExtension(n);
+                if (release.Contains(n) || n.Equals("RogControl.exe", StringComparison.OrdinalIgnoreCase) || n.Equals("RogControl.App.exe", StringComparison.OrdinalIgnoreCase)) continue;
+                if (ExeTypes.Contains(ext, StringComparer.OrdinalIgnoreCase)) return "it contains the program file '" + n + "', which is not part of RogControl";
+                if (!LeftoverTypes.Contains(ext, StringComparer.OrdinalIgnoreCase)) foreign.Add(n);
+            }
+            if (foreign.Count > MaxForeign) return "it contains " + foreign.Count + " files that are not part of RogControl (" + string.Join(", ", foreign.Take(5)) + (foreign.Count > 5 ? ", ..." : "") + ")";
+            return null;
+        }
+
+        static bool IsCulture(string n)
+        {
+            try { return n.Length >= 2 && n.Length <= 10 && System.Globalization.CultureInfo.GetCultureInfo(n, true) != null; }
+            catch (System.Globalization.CultureNotFoundException) { return false; }
+        }
+
         public async Task<string> InstallAsync()
         {
             var info = Latest;
@@ -322,30 +424,31 @@ namespace RogControl.Services
             {
                 // A version started by the old script has the update folder as its working directory, which blocks deleting it.
                 try { Directory.SetCurrentDirectory(AppContext.BaseDirectory); } catch { }
-                string baseDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "RogControlUpdate");
+                if (info.ShaUrl.Length == 0) return Set("The release has no " + info.AssetName + ".sha256 file, so the download cannot be verified. Update cancelled.");
+                // The script runs elevated, so its files must not be writable by a normal user (%TEMP% is): stage them in an admin-only folder.
+                string data = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+                string baseDir = System.IO.Path.Combine(data, "RogControl", "update");
+                SecureDir(System.IO.Path.Combine(data, "RogControl"));
+                SecureDir(baseDir);
                 CleanOld(baseDir);
                 string work = System.IO.Path.Combine(baseDir, DateTime.Now.ToString("yyyyMMdd-HHmmss"));
-                Directory.CreateDirectory(work);
+                if (Directory.Exists(work)) return Set("An update folder of this second already exists. Try again.");
+                new DirectoryInfo(work).Create(AdminOnly(true));
                 string zip = System.IO.Path.Combine(work, "update.zip");
                 Set("Downloading " + info.AssetName + " ...");
                 if (!await Download(info.AssetUrl, s.UpdateToken, zip)) return Set("Download failed: " + _dlError);
 
-                if (info.ShaUrl.Length > 0)
+                string shaFile = System.IO.Path.Combine(work, "update.sha256");
+                if (!await Download(info.ShaUrl, s.UpdateToken, shaFile)) return Set("Checksum download failed: " + _dlError);
+                string want = File.ReadAllText(shaFile).Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+                string got;
+                using (var sha = SHA256.Create())
+                using (var fs = File.OpenRead(zip)) got = BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "");
+                if (want.Length != 64 || !string.Equals(want, got, StringComparison.OrdinalIgnoreCase))
                 {
-                    string shaFile = System.IO.Path.Combine(work, "update.sha256");
-                    if (!await Download(info.ShaUrl, s.UpdateToken, shaFile)) return Set("Checksum download failed: " + _dlError);
-                    string text = File.ReadAllText(shaFile).Trim();
-                    string want = text.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)[0];
-                    string got;
-                    using (var sha = SHA256.Create())
-                    using (var fs = File.OpenRead(zip)) got = BitConverter.ToString(sha.ComputeHash(fs)).Replace("-", "");
-                    if (!string.Equals(want, got, StringComparison.OrdinalIgnoreCase))
-                    {
-                        Log.Error("Update checksum mismatch: expected " + want + ", got " + got);
-                        return Set("The download does not match its checksum. Update cancelled.");
-                    }
+                    Log.Error("Update checksum mismatch: expected " + want + ", got " + got);
+                    return Set("The download does not match its checksum. Update cancelled.");
                 }
-                else Log.Warn("The release has no .sha256 file, so the download could not be verified.");
 
                 string files = System.IO.Path.Combine(work, "files");
                 ZipFile.ExtractToDirectory(zip, files);
@@ -355,6 +458,12 @@ namespace RogControl.Services
                 if (!File.Exists(System.IO.Path.Combine(src, "RogControl.App.exe"))) return Set("The zip does not contain RogControl.App.exe. Update cancelled.");
 
                 string dst = AppContext.BaseDirectory.TrimEnd(System.IO.Path.DirectorySeparatorChar);
+                string problem = InstallFolderProblem(dst, src);
+                if (problem != null)
+                {
+                    Log.Warn("Update not installed into " + dst + ": " + problem);
+                    return Set("Update not installed: the program folder " + dst + " is not a folder of its own (" + problem + "). The update replaces everything in that folder, so move RogControl into a folder that holds only RogControl and try again.");
+                }
                 // Restart through the starter: it installs a newer .NET (or other prerequisite) the new version needs before it starts it.
                 string exe = System.IO.Path.Combine(dst, "RogControl.exe");
                 string cmd = System.IO.Path.Combine(work, "update.cmd");

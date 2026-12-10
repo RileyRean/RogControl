@@ -65,9 +65,13 @@ namespace RogControl.Services
                         return;
                     }
                     if (!File.Exists(MarkerPath)) return;
-                    armed = ReadTime(MarkerPath);
-                    // Written before this Windows start: the previous session did not end with a normal RogControl exit.
-                    if (armed < BootUtc.AddMinutes(-1))
+                    DateTime? boot;
+                    armed = ReadMarker(MarkerPath, out boot);
+                    // Written during an earlier Windows start: the previous session did not end with a normal RogControl exit.
+                    // The boot time tells it apart even when the PC restarted seconds after the write; markers of older
+                    // versions have no boot time and are judged by the write time.
+                    bool down = boot.HasValue ? OtherBoot(boot.Value) : armed < BootUtc.AddMinutes(-1);
+                    if (down)
                     {
                         _suspect = true;
                         _suspectAt = armed.ToLocalTime();
@@ -77,6 +81,30 @@ namespace RogControl.Services
                 }
                 catch (Exception ex) { Log.Warn("Crash guard check failed: " + ex.Message); }
             }
+        }
+
+        // True when bootUtc (a BootUtc saved earlier) belongs to another Windows start than this one. A few seconds are
+        // allowed for clock corrections; a restart takes far longer than that.
+        public static bool OtherBoot(DateTime bootUtc)
+        {
+            return Math.Abs((bootUtc.ToUniversalTime() - BootUtc).TotalSeconds) > 10;
+        }
+
+        // Marker format: the write time, then "boot <BootUtc>" on a second line (older versions wrote the time only).
+        static DateTime ReadMarker(string path, out DateTime? boot)
+        {
+            boot = null;
+            DateTime t;
+            string[] lines = File.ReadAllLines(path);
+            foreach (string l in lines)
+            {
+                string x = l.Trim();
+                if (!x.StartsWith("boot ", StringComparison.Ordinal)) continue;
+                if (DateTime.TryParse(x.Substring(5), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out t)) boot = t;
+            }
+            if (lines.Length == 0 || !DateTime.TryParse(lines[0].Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out t))
+                t = File.GetLastWriteTimeUtc(path);
+            return t;
         }
 
         static DateTime ReadTime(string path)
@@ -102,8 +130,9 @@ namespace RogControl.Services
             {
                 try
                 {
-                    Directory.CreateDirectory(Log.Dir);
-                    File.WriteAllText(MarkerPath, DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture));
+                    // Written through to the disk, so it is there even when the PC goes down right after the write.
+                    ConfigService.WriteAtomic(MarkerPath, DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) + Environment.NewLine
+                        + "boot " + BootUtc.ToString("o", CultureInfo.InvariantCulture));
                 }
                 catch (Exception ex) { Log.Debug("Crash guard marker not written: " + ex.Message); }
             }

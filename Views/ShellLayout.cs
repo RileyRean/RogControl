@@ -56,10 +56,13 @@ namespace RogControl
         // ---------- for the views ----------
 
         // True while the element is shown and at least partly inside the visible part of the page. Views use it instead of
-        // IsVisible, which stays true for every section of the page. Before the layout is installed it is IsVisible.
+        // IsVisible, which stays true for every section of the page (and while the window is minimised). Before the layout
+        // is installed it is IsVisible.
         public static bool OnScreen(FrameworkElement el)
         {
             if (el == null || !el.IsVisible) return false;
+            var win = Window.GetWindow(el);
+            if (win != null && win.WindowState == WindowState.Minimized) return false;
             if (_scroll == null || !_scroll.IsAncestorOf(el)) return true;
             try
             {
@@ -69,7 +72,7 @@ namespace RogControl
             catch { return true; }
         }
 
-        // Runs 'shown' each time the element comes into view: when its window is shown, or when the page is scrolled to it.
+        // Runs 'shown' each time the element comes into view: when its window is shown or restored, or when the page is scrolled to it.
         // Replaces "IsVisibleChanged and IsVisible" for views that reload their values when the user looks at them.
         public static void WhenShown(FrameworkElement el, Action shown)
         {
@@ -118,7 +121,8 @@ namespace RogControl
                     Content = _pages,
                     Focusable = false
                 };
-                _scroll.ScrollChanged += (s, a) => OnScrolled();
+                // ScrollChanged bubbles: text boxes inside the page (the log on every line) raise it too.
+                _scroll.ScrollChanged += (s, a) => { if (a.OriginalSource == _scroll) OnScrolled(); };
                 _scroll.PreviewMouseWheel += OnWheel;
 
                 var body = new Grid();
@@ -137,6 +141,8 @@ namespace RogControl
                 if (w.Width < 1100) w.Width = 1100;
                 AddSearch(root, w);
                 if (Sections.Count > 0) Sections[0].Nav.IsChecked = true;
+                // Minimise and restore do not change IsVisible: check the watches again so WhenShown runs on restore.
+                w.StateChanged += (s, a) => { foreach (var x in Watches.ToList()) Evaluate(x); };
             }
             catch (Exception ex) { Log.Error("Installing the one-page layout failed: " + ex); }
         }

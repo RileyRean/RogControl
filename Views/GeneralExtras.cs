@@ -99,6 +99,8 @@ namespace RogControl
                 PowerLimitStore.Save();
                 e.SettingsChanged();
                 _w.ReloadXamlControls();
+                // The C# cards (Power, Power limits, ...) copy settings into their controls too; reload them so a later Apply cannot write the old ticks back.
+                SettingsEvents.RaiseReplaced();
             }
             _status.Text = "Working...";
             try { _status.Text = await Task.Run(() => ResetService.RestoreWindowsValues(e)); }

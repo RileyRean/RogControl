@@ -57,20 +57,31 @@ namespace RogControl.Services
         }
 
         // Reads one MSR on one logical processor: the thread is pinned there, because an MSR belongs to the core it is read on.
+        // The worker holds its own reference to the handle and releases it when it ends, so the caller's Dispose cannot close
+        // the handle under a read that did not finish within 3 s (the handle is then closed by the worker).
         static bool ReadMsrOn(SafeFileHandle h, int cpu, uint msr, out ulong value)
         {
             ulong v = 0;
             bool ok = false;
+            bool added = false;
+            h.DangerousAddRef(ref added);
             var t = new Thread(() =>
             {
-                Native.SetThreadAffinityMask(Native.GetCurrentThread(), new UIntPtr(1UL << cpu));
-                Thread.Sleep(1);
-                var o = new ulong[1];
-                ok = Execute(h, "ioctl_read_msr", new ulong[] { msr }, o);
-                v = o[0];
-            });
-            t.Start();
-            t.Join(3000);
+                try
+                {
+                    Native.SetThreadAffinityMask(Native.GetCurrentThread(), new UIntPtr(1UL << cpu));
+                    Thread.Sleep(1);
+                    var o = new ulong[1];
+                    bool r = Execute(h, "ioctl_read_msr", new ulong[] { msr }, o);
+                    v = o[0];
+                    ok = r;
+                }
+                catch (Exception ex) { Log.Debug("MSR read on CPU " + cpu + " failed: " + ex.Message); }
+                finally { if (added) h.DangerousRelease(); }
+            }) { IsBackground = true };
+            try { t.Start(); }
+            catch { if (added) h.DangerousRelease(); throw; }
+            if (!t.Join(3000)) { Log.Warn("Chip quality: the MSR read on CPU " + cpu + " did not finish within 3 s."); value = 0; return false; }
             value = v;
             return ok;
         }

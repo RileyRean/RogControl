@@ -22,6 +22,8 @@ namespace RogControl.Services
         public readonly UndervoltService Undervolt = new UndervoltService();
 
         public event Action Resumed;
+        // The mode went back to Auto because the power manager was switched off (the views update their mode buttons).
+        public event Action ModeReset;
 
         public int GpuUtil;
         public bool GpuOk;
@@ -45,6 +47,8 @@ namespace RogControl.Services
         bool _cpuWarned;
         bool _uvStartDone, _uvWaitLogged;
         bool _dryKnown, _lastDry;
+        // PowerManagerEnabled at the last SettingsChanged, and whether the last tick managed power (manager on or a mode picked by hand).
+        bool _pmLast, _manageLast;
         DateTime _gameAt = DateTime.MinValue;
         string _gameCached;
         static bool _hooked;
@@ -65,12 +69,17 @@ namespace RogControl.Services
             }
             Games.Configure(Settings);
             // Transparency and animations left off by a crash or a killed process: put the user's values back.
-            if (VisualEffects.ReducedByUs) Log.Info("Transparency and animations were still off from the last session: " + VisualEffects.Restore());
+            if (VisualEffects.ReducedByUs)
+            {
+                if (Settings.DryRun) Log.Info("[DRYRUN] Transparency and animations are still off from the last session; would put your own values back");
+                else Log.Info("Transparency and animations were still off from the last session: " + VisualEffects.Restore());
+            }
             // Read the crash-guard marker before anything can apply (and so overwrite) it.
             if (TuningGuard.SuspectedCrash) Log.Info("Undervolt and power limits stay off until the crash guard is cleared in the General tab");
             Acpi.TryOpen();
             BoostGuard.SnapshotIfNeeded();
             SystemEvents.PowerModeChanged += OnPowerMode;
+            _pmLast = Settings.PowerManagerEnabled;
             Log.Info("RogControl started. Dry run: " + Settings.DryRun);
         }
 
@@ -114,12 +123,12 @@ namespace RogControl.Services
             Power.EnergySaverAgain();
             Charge.Reset();
             Display.Reset();
-            Power.Current = PState.Unknown;
+            Power.RequestReapply();
         }
 
         public void ReapplyPower()
         {
-            Power.Current = PState.Unknown;
+            Power.RequestReapply();
         }
 
         // After a profile load: the undervolt follows the new settings. Apply-at-start values are sent again (after the
@@ -144,6 +153,17 @@ namespace RogControl.Services
             Charge.Reset();
             Display.Reset();
             Power.AppliedAt = DateTime.MinValue;
+            // Switching the manager off ends a mode picked by hand too (also for 'Hand control back to Windows'); the next
+            // tick puts back what the profiles changed. Silent, Balanced or Turbo picked afterwards apply again.
+            bool pm = Settings.PowerManagerEnabled;
+            if (_pmLast && !pm && Mode != UserMode.Auto)
+            {
+                Mode = UserMode.Auto;
+                Log.Info("Power manager switched off: mode back to Auto");
+                var h = ModeReset;
+                if (h != null) h();
+            }
+            _pmLast = pm;
         }
 
         void ReadFans()
@@ -254,9 +274,11 @@ namespace RogControl.Services
 
             // Decide the power profile first (nothing is written yet), so energy saver can be switched off before a switch to
             // Turbo: Windows locks the power mode while energy saver is on.
+            // Auto needs the power manager; Silent, Balanced and Turbo picked by hand are applied either way.
+            bool manage = s.PowerManagerEnabled || Mode != UserMode.Auto;
             PState target = Power.Current;
             bool switchNow = false;
-            if (s.PowerManagerEnabled)
+            if (manage)
             {
                 string lowCharger = s.SaverOnLowCharger && ChargerNow.IsLow ? ChargerNow.LowReason : null;
                 string app = gaming ? "game running: " + Game : Heavy != null ? "heavy work running: " + Heavy : null;
@@ -265,7 +287,7 @@ namespace RogControl.Services
             PState next = switchNow ? target : Power.Current;
             Busy = gaming ? "game running: " + Game
                 : Heavy != null ? "heavy work: " + Heavy
-                : s.PowerManagerEnabled && next == PState.Performance ? "Turbo (" + Power.Reason + ")"
+                : manage && next == PState.Performance ? "Turbo (" + Power.Reason + ")"
                 : Power.LoadBusy(s);
             await Task.Run(() => Power.EnergySaverTick(s, Busy, dry));
 
@@ -273,25 +295,33 @@ namespace RogControl.Services
             {
                 bool started = busyApp;
                 Power.GameRunning = busyApp;
-                if (s.PowerManagerEnabled && (s.NoCapInGame || s.EcoInSaver) && Power.Current == PState.Saver)
+                if (manage && (s.NoCapInGame || s.EcoInSaver) && Power.Current == PState.Saver)
                 {
                     Log.Info(started ? (gaming ? "Game" : "Heavy work") + " started while in Silent: " + (s.NoCapInGame ? "performance settings used" : "NVIDIA GPU on") : "Game or heavy work ended while in Silent: Silent settings restored");
                     await Task.Run(() => Power.Apply(Power.Current, s, dry, Acpi, true));
                 }
             }
 
-            if (s.PowerManagerEnabled)
+            if (manage)
             {
                 if (switchNow)
                 {
+                    int req = Power.ReapplyRequests;
                     await Task.Run(() => Power.Apply(target, s, dry, Acpi));
-                    Power.Commit(target);
+                    // A re-apply asked for while Apply ran keeps the state Unknown, so the next tick applies again.
+                    if (Power.ReapplyRequests == req) Power.Commit(target);
                 }
                 else if (Power.RecheckDue(s) || Power.OverlayPending && PowerNative.EnergySaverOn() != true)
                     await Task.Run(() => Power.Apply(Power.Current, s, dry, Acpi, true));
                 PowerReason = Power.Reason;
             }
-            else PowerReason = "Power manager disabled";
+            else
+            {
+                // Just switched off: put back once what the profiles changed (CPU cap, boost, power mode, Eco).
+                if (_manageLast) await Task.Run(() => Power.RestoreNeutral(s, dry, Acpi));
+                PowerReason = "Power manager disabled (Auto changes nothing; Silent, Balanced and Turbo still apply when picked)";
+            }
+            _manageLast = manage;
 
             if (s.DisplayEnabled)
             {
@@ -330,12 +360,20 @@ namespace RogControl.Services
             TuningGuard.Disarm();
             try { SystemEvents.PowerModeChanged -= OnPowerMode; } catch { }
             try { Fans.Restore(Acpi, Settings.DryRun); } catch { }
-            try { Power.RestoreEnergySaver(Settings, Settings.DryRun); } catch { }
-            try { if (VisualEffects.ReducedByUs) Log.Info(Power.VisualEffectsRestore()); } catch { }
+            try { Power.RestoreEnergySaver(Settings.DryRun, "at exit"); } catch { }
+            try
+            {
+                if (VisualEffects.ReducedByUs)
+                {
+                    if (Settings.DryRun) Log.Info("[DRYRUN] Would put transparency and animations back at exit");
+                    else Log.Info(Power.VisualEffectsRestore());
+                }
+            }
+            catch { }
             try { Power.RestoreCpu(Settings, Settings.DryRun); } catch { }
             try { Power.RestoreGpu(Settings.DryRun, Acpi); } catch { }
             try { if (Settings.DisplayEnabled) Display.RestoreMax(Settings.DryRun); } catch { }
-            try { BoostGuard.RestoreOnExit(Settings.DryRun, Power.Current != PState.Unknown); } catch { }
+            try { BoostGuard.RestoreOnExit(Settings.DryRun, Power.Applied); } catch { }
             Sensors.Dispose();
             RyzenSmu.Close();
             Acpi.Dispose();

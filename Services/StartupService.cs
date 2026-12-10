@@ -19,15 +19,16 @@ namespace RogControl.Services
             }
         }
 
-        // An autostart task made by an older version may start the app directly; point it at the starter.
+        // An autostart task made by an older version may start the app directly, or lack the normal priority; create it again.
         public static void EnsureTarget()
         {
             try
             {
                 string o;
                 if (Proc.Run("schtasks", "/Query /TN " + TaskName + " /XML", out o) != 0) return;
-                if (o.IndexOf(SecurityElement.Escape(Starter), StringComparison.OrdinalIgnoreCase) >= 0) return;
-                Log.Info("Autostart task points to an old path; creating it again for " + Starter);
+                bool path = o.IndexOf(SecurityElement.Escape(Starter), StringComparison.OrdinalIgnoreCase) >= 0;
+                if (path && o.IndexOf("<Priority>4</Priority>", StringComparison.OrdinalIgnoreCase) >= 0) return;
+                Log.Info(path ? "Autostart task has no normal priority; creating it again" : "Autostart task points to an old path; creating it again for " + Starter);
                 Set(true);
             }
             catch (Exception ex) { Log.Debug("Autostart task check failed: " + ex.Message); }
@@ -45,7 +46,8 @@ namespace RogControl.Services
                     + "<Principals><Principal id='Author'><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>"
                     + "<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy>"
                     + "<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries><StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>"
-                    + "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled></Settings>"
+                    // Priority 4 = normal; without it a task runs at 7 (below normal CPU, low I/O and memory priority), and so would the app.
+                    + "<ExecutionTimeLimit>PT0S</ExecutionTimeLimit><Priority>4</Priority><AllowStartOnDemand>true</AllowStartOnDemand><Enabled>true</Enabled></Settings>"
                     + "<Actions Context='Author'><Exec><Command>" + exe + "</Command></Exec></Actions></Task>";
                 string tmp = Path.Combine(Path.GetTempPath(), "rogcontrol_task.xml");
                 try
