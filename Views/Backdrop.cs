@@ -11,13 +11,15 @@ namespace RogControl
 {
     // The window background: a halftone dot pattern in greys with a slight red tint in places, darker towards the lower
     // corners. Drawn at the screen's real pixel size (sharp dots at any scaling) on a background thread, again after the
-    // window was resized. The pattern is laid out in DIPs from the top left, so resizing shows more of it instead of
-    // stretching it. Tune the look with the constants below.
+    // window was resized or moved to a display with other scaling. Dot and cloud size follow the window size, so the look
+    // stays the same from a small window to a maximised 2560 x 1600 screen. Tune it with the constants below.
     public sealed class Backdrop : Image
     {
-        const double Pitch = 5.0;            // DIP between dot centres
-        const double MaxRadius = Pitch * 0.5;  // largest dot, DIP
-        const double NoiseScale = 900.0;     // DIP per noise unit (size of the clouds)
+        // Sizes for a window of about 1100 x 740 DIP. They grow and shrink with the window (and so with the display it is
+        // maximised on), between 0.8x and 1.7x, so the picture keeps the same look on a small window and a big screen.
+        const double BasePitch = 5.0;        // DIP between dot centres
+        const double BaseNoiseScale = 900.0; // DIP per noise unit (size of the clouds)
+        const double BaseDiagonal = 1330.0;  // DIP diagonal the base sizes are made for
         static readonly double[] Base = { 0x10, 0x10, 0x12 };
         static readonly double[] GreyLow = { 0x22, 0x22, 0x26 };
         static readonly double[] GreyHigh = { 0x5C, 0x5C, 0x64 };
@@ -34,6 +36,10 @@ namespace RogControl
             _wait.Tick += (s, a) => { _wait.Stop(); Render(); };
             SizeChanged += (s, a) => { _wait.Stop(); _wait.Start(); };
             DpiChanged += (s, a) => { _wait.Stop(); _wait.Start(); };
+            SystemParameters.StaticPropertyChanged += (s, a) =>
+            {
+                if (a.PropertyName == "HighContrast") Dispatcher.BeginInvoke(new Action(Render));
+            };
         }
 
         // The colour behind the dots, for the window's own background.
@@ -46,8 +52,12 @@ namespace RogControl
             var dpi = VisualTreeHelper.GetDpi(this);
             double scale = Math.Max(0.5, dpi.DpiScaleX);
             int pw = Math.Min(8192, (int)Math.Ceiling(w * scale)), ph = Math.Min(8192, (int)Math.Ceiling(h * scale));
+            // Plain background for Windows' high-contrast themes.
+            if (SystemParameters.HighContrast) { Source = null; return; }
+            double k = Math.Max(0.8, Math.Min(1.7, Math.Sqrt(w * w + h * h) / BaseDiagonal));
+            double pitch = BasePitch * k, noiseScale = BaseNoiseScale * k;
             int gen = Interlocked.Increment(ref _generation);
-            Task.Run(() => Pixels(pw, ph, scale)).ContinueWith(t =>
+            Task.Run(() => Pixels(pw, ph, scale, pitch, noiseScale)).ContinueWith(t =>
             {
                 if (t.IsFaulted || gen != Volatile.Read(ref _generation)) return;
                 try
@@ -102,17 +112,18 @@ namespace RogControl
 
         static double SmoothStep(double a, double b, double v) { double t = Clamp01((v - a) / (b - a)); return t * t * (3 - 2 * t); }
 
-        static int[] Pixels(int pw, int ph, double scale)
+        static int[] Pixels(int pw, int ph, double scale, double pitch, double noiseScale)
         {
             double wd = pw / scale, hd = ph / scale;
-            int cols = (int)(wd / Pitch) + 2, rows = (int)(hd / Pitch) + 2;
+            int cols = (int)(wd / pitch) + 2, rows = (int)(hd / pitch) + 2;
+            double maxRadius = pitch * 0.5;
             var radius = new double[cols * rows];
             var colour = new int[cols * rows];
             for (int j = 0; j < rows; j++)
                 for (int i = 0; i < cols; i++)
                 {
-                    double x = (i + 0.5) * Pitch, y = (j + 0.5) * Pitch;
-                    double u = x / NoiseScale, v = y / NoiseScale;
+                    double x = (i + 0.5) * pitch, y = (j + 0.5) * pitch;
+                    double u = x / noiseScale, v = y / noiseScale;
                     double n = Fbm(u * 1.6, v * 1.6, 17);
                     // Light falls off from the upper middle towards the lower corners.
                     double dx = (x / Math.Max(wd, 1) - 0.55) / 0.75, dy = (y / Math.Max(hd, 1) - 0.30) / 0.95;
@@ -120,7 +131,7 @@ namespace RogControl
                     double d = Clamp01((n - 0.34) * 3.0) * (0.3 + 0.7 * light);
                     double red = SmoothStep(0.44, 0.66, Fbm(u * 1.1 + 7.3, v * 1.1 + 3.1, 59)) * 0.65;
                     int k = j * cols + i;
-                    radius[k] = MaxRadius * Math.Sqrt(d) * scale;
+                    radius[k] = maxRadius * Math.Sqrt(d) * scale;
                     int packed = 0;
                     for (int ch = 0; ch < 3; ch++)
                     {
@@ -134,7 +145,7 @@ namespace RogControl
 
             var px = new int[pw * ph];
             int baseR = (int)Base[0], baseG = (int)Base[1], baseB = (int)Base[2];
-            double pitchPx = Pitch * scale;
+            double pitchPx = pitch * scale;
             for (int y = 0; y < ph; y++)
             {
                 double fy = y + 0.5;
