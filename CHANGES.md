@@ -51,8 +51,12 @@ None of the changes below has been run on a real laptop yet. The code has not be
 - The mouse wheel scrolls the page also over text boxes, unless the box itself still has text to scroll.
 - Live values (CPU tab, power limits, dashboard tiles) only update while their section is on screen, as before with tabs.
 
+### NVIDIA wake fallback
+- In Ultimate mode the screen sometimes stays black after sleep because the NVIDIA driver does not wake up, and Windows then restarts. RogControl now watches the NVIDIA GPU for 90 seconds after every wake; if it does not recover, it switches the GPU mode to Standard, so the restart comes up on the AMD graphics. At start it also checks the Windows log for such a failed wake and switches for the next start. Optional: restart Windows at once. On by default (Display page, GPU mode card); nothing is changed in dry run.
+
 ### New background
 - The window has a dark halftone background: grey dot clouds with a slight red tint in places, darker towards the lower corners. It is drawn for the screen's real resolution, so the dots stay sharp at any display scaling. The title bar and the left menu let it show through; cards stay solid so text is easy to read.
+- The dots and clouds grow with the window (and so with the screen it is maximised on), so the look stays the same from a small window to a full 2560 x 1600 screen. Windows' high-contrast themes get a plain background.
 
 ### Full code review fixes
 A review of every part of the app found these problems; all are fixed. No path could send a positive Curve Optimizer value; the checks are now stricter still.

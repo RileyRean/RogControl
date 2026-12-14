@@ -172,6 +172,10 @@ namespace RogControl.Models
         public bool DashThreadsByCore { get; set; } = true;
         // Statistics section: record automatically while a game or heavy work runs; minutes shown in the charts (0 = all).
         public bool StatsAutoRecord { get; set; } = false;
+        // Ultimate mode: when the NVIDIA GPU does not wake up from sleep, set the GPU mode to Standard so the AMD graphics drive
+        // the screen from the next start (GpuWakeGuard); optionally restart Windows at once.
+        public bool GpuWakeGuard { get; set; } = true;
+        public bool GpuWakeGuardRestart { get; set; } = false;
         public int StatsRangeMinutes { get; set; } = 15;
         public bool StartMinimized { get; set; } = false;
 
