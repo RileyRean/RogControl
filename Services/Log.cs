@@ -42,8 +42,10 @@ namespace RogControl.Services
 
         static void Write(string level, string m)
         {
-            // Resolved before the lock: the first use of the folder may write log lines itself.
-            string dir = Dir;
+            // Resolved before the lock: the first use of the folder may write log lines itself. Logging never throws: if the
+            // data folder cannot be prepared, lines stay in memory (Log section, Diagnostics) only.
+            string dir = null;
+            try { dir = Dir; } catch { }
             string key = level + "|" + m;
             var lines = new List<string>();
             lock (Gate)
@@ -56,7 +58,7 @@ namespace RogControl.Services
                 lines.Add(Format(level, m));
                 foreach (var l in lines) Buffer.AppendLine(l);
                 if (Buffer.Length > 60000) Buffer.Remove(0, 15000);
-                try
+                if (dir != null) try
                 {
                     Directory.CreateDirectory(dir);
                     Rotate();
