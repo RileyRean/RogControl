@@ -383,7 +383,7 @@ namespace RogControl
                 Ui.Note("The Windows switch lets windowed and borderless games use variable refresh. Games already running may need a restart after a change."),
                 _vrr,
                 Ui.Buttons(gfx, disp),
-                Ui.Advanced(Ui.Note("The driver setting itself is G-Sync in the NVIDIA Control Panel or FreeSync / Adaptive-Sync in AMD Software; RogControl cannot change those because that needs vendor interfaces that are not verified here. On the laptop screen G-Sync needs Ultimate GPU mode (card below)."), "About G-Sync and FreeSync"),
+                Ui.Advanced(Ui.Note("The driver setting itself is G-Sync in the NVIDIA Control Panel or FreeSync / Adaptive-Sync in AMD Software; RogControl cannot change those because that needs vendor interfaces that are not verified here. On the laptop screen G-Sync needs Ultimate GPU mode (Graphics section)."), "About G-Sync and FreeSync"),
                 _status);
 
             _vrr.Click += (s, a) => Save();

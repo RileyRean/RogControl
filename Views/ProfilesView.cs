@@ -205,10 +205,11 @@ namespace RogControl
             if (n.StartsWith("Fan", StringComparison.Ordinal) || n.StartsWith("MidFan", StringComparison.Ordinal) || n.EndsWith("FanCurve", StringComparison.Ordinal)) return "fans";
             if (n.StartsWith("Keyboard", StringComparison.Ordinal) || n == "SavedColors") return "keyboard";
             if (n.StartsWith("Charge", StringComparison.Ordinal) || n.StartsWith("Calibration", StringComparison.Ordinal) || n.StartsWith("PluggedMinutes", StringComparison.Ordinal) || n.StartsWith("AsusBattery", StringComparison.Ordinal)) return "battery";
-            if (n.StartsWith("GpuWake", StringComparison.Ordinal) || n.StartsWith("Hz", StringComparison.Ordinal) || n.StartsWith("Display", StringComparison.Ordinal) || n.StartsWith("Vrr", StringComparison.Ordinal)) return "display";
+            if (n.StartsWith("GpuWake", StringComparison.Ordinal) || n == "GpuPollSeconds" || n == "EcoInSaver") return "graphics";
+            if (n.StartsWith("Hz", StringComparison.Ordinal) || n.StartsWith("Display", StringComparison.Ordinal) || n.StartsWith("Vrr", StringComparison.Ordinal)) return "display";
             if (n.StartsWith("EnergySaver", StringComparison.Ordinal) || n.StartsWith("UseEnergySaver", StringComparison.Ordinal) || n == "SaverVisualEffects") return "energy saver";
             if (n == "SteamPath" || n == "ExtraGameFolders" || n == "ManualProcesses" || n == "IgnoredProcesses" || n.StartsWith("Heavy", StringComparison.Ordinal) || n == "GameDetectionEnabled") return "games and heavy work";
-            if (n == "PollSeconds" || n == "GpuPollSeconds" || n == "VerboseLog" || n == "CloseToTray" || n == "StartMinimized") return "general";
+            if (n == "PollSeconds" || n == "VerboseLog" || n == "CloseToTray" || n == "StartMinimized") return "general";
             return "power";
         }
 
