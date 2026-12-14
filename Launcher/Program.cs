@@ -620,7 +620,10 @@ namespace RogControl.Launcher
             // has not checked for two weeks (for example because it never ran long enough).
             var ids = PendingIds();
             var pending = auto ? list.Where(p => p.Installed() != null && ids.Contains(p.WingetId, StringComparer.OrdinalIgnoreCase)).ToList() : new List<Prereq>();
-            bool fullCheck = force || (auto && (DateTime.Now - LastCheck()).TotalDays >= 14);
+            // The first start after the move to %ProgramData% has no settings there yet (the app copies them over when it starts):
+            // then the user's choice is unknown, so only what is missing is installed.
+            bool settingsKnown = File.Exists(Path.Combine(DataDir, "settings.json"));
+            bool fullCheck = force || (settingsKnown && auto && (DateTime.Now - LastCheck()).TotalDays >= 14);
             if (missing.Count == 0 && pending.Count == 0 && !fullCheck) return;
 
             var ui = new Progress();

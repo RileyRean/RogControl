@@ -13,6 +13,7 @@ namespace RogControl.Services
         static DateTime _lastAt = DateTime.MinValue;
         static int _repeat;
         public static bool Verbose;
+        static bool _shared;
         public static event Action<string> Line;
 
         // %ProgramData%\RogControl, admin-only (SecureFolder): settings, profiles, recordings, test state and logs.
@@ -38,12 +39,15 @@ namespace RogControl.Services
             string old = System.IO.Path.Combine(Dir, "log.old.txt");
             if (File.Exists(old)) File.Delete(old);
             File.Move(FilePath, old);
+            _shared = false;
         }
 
         static void Write(string level, string m)
         {
-            // Resolved before the lock: the first use of the folder may write log lines itself.
-            string dir = Dir;
+            // Resolved before the lock: the first use of the folder may write log lines itself. Logging never throws: if the
+            // data folder cannot be prepared, lines stay in memory (Log section, Diagnostics) only.
+            string dir = null;
+            try { dir = Dir; } catch { }
             string key = level + "|" + m;
             var lines = new List<string>();
             lock (Gate)
@@ -56,11 +60,13 @@ namespace RogControl.Services
                 lines.Add(Format(level, m));
                 foreach (var l in lines) Buffer.AppendLine(l);
                 if (Buffer.Length > 60000) Buffer.Remove(0, 15000);
-                try
+                if (dir != null) try
                 {
                     Directory.CreateDirectory(dir);
                     Rotate();
                     File.AppendAllText(FilePath, string.Join(Environment.NewLine, lines) + Environment.NewLine);
+                    // The log can be opened without elevation (read only); a new file after rotation gets it again.
+                    if (!_shared) { SecureFolder.ReadableFile(FilePath); _shared = true; }
                 }
                 catch { }
             }

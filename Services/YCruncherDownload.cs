@@ -36,6 +36,20 @@ namespace RogControl.Services
             get { return Path.Combine(Log.Dir, "y-cruncher"); }
         }
 
+        // Versions before 22 unpacked y-cruncher to %LOCALAPPDATA%\RogControl\y-cruncher, which RogControl no longer starts
+        // programs from. Returns the same file in the data folder when it is there, "" when it has to be downloaded again,
+        // or the path unchanged when it is not from that old folder.
+        public static string Repoint(string exe)
+        {
+            if (string.IsNullOrEmpty(exe)) return exe ?? "";
+            string old = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RogControl", "y-cruncher") + Path.DirectorySeparatorChar;
+            if (!exe.StartsWith(old, StringComparison.OrdinalIgnoreCase)) return exe;
+            string moved = Path.Combine(Dir, exe.Substring(old.Length));
+            if (File.Exists(moved)) return moved;
+            Log.Info("y-cruncher from an older RogControl (" + exe + ") is no longer started from that folder: press 'Download y-cruncher' once (CPU and undervolt section, Curve Optimizer test, Test load).");
+            return "";
+        }
+
         sealed class Release
         {
             public string Tag, Url, Sha256;

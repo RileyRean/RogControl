@@ -208,7 +208,7 @@ namespace RogControl
                 Ui.Title("Diagnostics", _run, copyReport),
                 Ui.Note("Press 'Run diagnostics' while the slowdown or stutter is happening, then copy the report."),
                 Ui.Advanced(Ui.Stack(
-                    Ui.Note("The log files are kept in the log folder. Turn on the verbose log (CPU and undervolt section) for more detail."),
+                    Ui.Note("The log files are kept in the log folder. Turn on the verbose log (General section) for more detail."),
                     Ui.Buttons(copyLog, folder)), "More log tools"),
                 _status));
             card.Margin = new Thickness(0, 0, 0, 4);

@@ -16,7 +16,7 @@ namespace RogControl
             try
             {
                 var panel = FindPanel(w.chkStartWin);
-                if (panel == null) { Log.Warn("General tab layout not recognised: reset and update cards not added"); return; }
+                if (panel == null) { Log.Warn("General tab layout not recognised: profile card not added"); return; }
                 panel.Children.Insert(0, new ProfileCard(w));
                 // Updates and prerequisites, and Hand control back to Windows, are placed by SectionPlan (Updates and Reset sections).
             }
@@ -72,7 +72,7 @@ namespace RogControl
                 GeneralExtras.Warning("Resetting the power plans deletes custom power plans, also ones installed by the laptop maker."),
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("Restore Windows values switches off the power manager, energy saver, refresh rate, fan control, charge limit, Eco and VRR, and puts back: CPU boost (the values saved at start, otherwise Enabled), energy saver off if RogControl turned it on and its threshold back to battery 20% / plugged in never, transparency and animations back to your values, maximum processor state 100%, power mode Balanced, refresh rate maximum, charge limit 100%, NVIDIA GPU on, fans back to firmware."),
-                    Ui.Note("Automatic power limits are switched off (values already sent stay until a restart) and a Curve Optimizer undervolt is set back to 0 if you used it. The ASUS firmware performance mode and keyboard lighting are not touched. To use RogControl again, tick the settings in the Power section (restart RogControl so the tab shows the new state)."),
+                    Ui.Note("Automatic power limits are switched off (values already sent stay until a restart) and a Curve Optimizer undervolt is set back to 0 if you used it. The ASUS firmware performance mode and keyboard lighting are not touched. To use RogControl again, tick the settings in the Power section."),
                     Ui.Note("Reset Windows power plans is Windows' own reset of all power plans.")), "What exactly is restored"),
                 _status);
         }

@@ -44,40 +44,54 @@ namespace RogControl
 
                 // CPU and undervolt: statistics, chip quality, the Curve Optimizer settings, start-up safety, the Curve
                 // Optimizer test, then the single-core and all-core tests.
-                var cpu = Tab(tabs, "CPU");
-                if (cpu != null)
+                Step("CPU and undervolt", () =>
                 {
+                    var cpu = Tab(tabs, "CPU");
+                    if (cpu == null) { Log.Warn("Sections: CPU section not found; Curve Optimizer and start-up safety cards not placed"); return; }
                     cpu.Header = "CPU and undervolt";
                     var view = Find<CpuTestView>(cpu.Content as DependencyObject);
-                    if (view != null)
-                    {
-                        int at = Math.Min(2, view.Children.Count);
-                        view.Children.Insert(at, new CurveOptimizerCard(w.Engine));
-                        view.Children.Insert(at + 1, new StartupSafetyCard(w));
-                        var tests = view.Children.OfType<FrameworkElement>().FirstOrDefault(c => TitleOf(c) == "Core tests");
-                        if (tests != null) { view.Children.Remove(tests); view.Children.Add(tests); }
-                    }
-                }
+                    if (view == null) { Log.Warn("Sections: CPU view not found; Curve Optimizer and start-up safety cards not placed"); return; }
+                    int at = Math.Min(2, view.Children.Count);
+                    view.Children.Insert(at, new CurveOptimizerCard(w.Engine));
+                    view.Children.Insert(at + 1, new StartupSafetyCard(w));
+                    var tests = view.Children.OfType<FrameworkElement>().FirstOrDefault(c => TitleOf(c) == "Core tests");
+                    if (tests != null) { view.Children.Remove(tests); view.Children.Add(tests); }
+                });
 
-                tabs.Items.Add(new TabItem { Header = "Graphics", Content = Page(new GpuModeCard(w), new EcoCard(w), new GpuSensorCard(w)) });
-                tabs.Items.Add(new TabItem { Header = "Updates", Content = Page(new UpdateCard(w), new PrerequisitesCard(w)) });
-                tabs.Items.Add(new TabItem { Header = "Reset", Content = Page(new ResetCard(w), new ResetAllCard(w)) });
+                Step("Graphics", () => tabs.Items.Add(new TabItem { Header = "Graphics", Content = Page(new GpuModeCard(w), new EcoCard(w), new GpuSensorCard(w)) }));
+                Step("Updates", () => tabs.Items.Add(new TabItem { Header = "Updates", Content = Page(new UpdateCard(w), new PrerequisitesCard(w)) }));
+                Step("Reset", () => tabs.Items.Add(new TabItem { Header = "Reset", Content = Page(new ResetCard(w), new ResetAllCard(w)) }));
 
                 // General: the app's own settings; the verbose log joins them.
-                var general = Tab(tabs, "General");
-                var genPanel = general != null ? Find<ProfileCard>(general.Content as DependencyObject) : null;
-                var genStack = genPanel != null ? genPanel.Parent as StackPanel : null;
-                if (genStack != null) genStack.Children.Add(new LoggingCard(w));
+                Step("General", () =>
+                {
+                    var general = Tab(tabs, "General");
+                    var genPanel = general != null ? Find<ProfileCard>(general.Content as DependencyObject) : null;
+                    var genStack = genPanel != null ? genPanel.Parent as StackPanel : null;
+                    if (genStack != null) genStack.Children.Add(new LoggingCard(w));
+                    else Log.Warn("Sections: General section layout not recognised; log card not placed");
+                });
 
                 // Dashboard: the Auto / Silent / Balanced / Turbo bar under the profile picker.
-                var dash = Tab(tabs, "Dashboard");
-                var bar = dash != null ? Find<ProfileBar>(dash.Content as DependencyObject) : null;
-                var dashStack = bar != null ? bar.Parent as Panel : null;
-                if (dashStack != null) dashStack.Children.Insert(dashStack.Children.IndexOf(bar) + 1, new ModeBar(w));
+                Step("Dashboard", () =>
+                {
+                    var dash = Tab(tabs, "Dashboard");
+                    var bar = dash != null ? Find<ProfileBar>(dash.Content as DependencyObject) : null;
+                    var dashStack = bar != null ? bar.Parent as Panel : null;
+                    if (dashStack != null) dashStack.Children.Insert(dashStack.Children.IndexOf(bar) + 1, new ModeBar(w));
+                    else Log.Warn("Sections: Dashboard profile bar not found; mode bar not placed");
+                });
 
                 Reorder(tabs);
             }
             catch (Exception ex) { Log.Error("Arranging the sections failed: " + ex); }
+        }
+
+        // Each step on its own, so one card that fails to build does not leave the other sections out.
+        static void Step(string what, Action a)
+        {
+            try { a(); }
+            catch (Exception ex) { Log.Error("Sections: " + what + " could not be arranged: " + ex); }
         }
 
         static void Reorder(TabControl tabs)
