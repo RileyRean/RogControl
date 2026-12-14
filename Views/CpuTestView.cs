@@ -13,7 +13,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Adds the CPU tab after the Power limits tab.
+    // Adds the CPU tab after the Power limits tab (SectionPlan renames it CPU and undervolt).
     public static class CpuTestExtras
     {
         public static void Install(MainWindow w)
@@ -89,7 +89,7 @@ namespace RogControl
         }
     }
 
-    // CPU tab: statistics per core and thread, preferred cores, a single-core boost test, an all-core test and the
+    // CPU and undervolt section: statistics per core and thread, preferred cores, a single-core boost test, an all-core test and the
     // Curve Optimizer tester.
     public class CpuTestView : StackPanel
     {
@@ -112,7 +112,7 @@ namespace RogControl
         readonly RadioButton _modeFind = new RadioButton { Content = "Find the lowest stable value for every core (automatic)", GroupName = "TuneMode", Margin = new Thickness(0, 4, 0, 0) };
         readonly RadioButton _modeVerify = new RadioButton { Content = "Only check the start values (pass or fail per core)", GroupName = "TuneMode", Margin = new Thickness(0, 2, 0, 0) };
         readonly RadioButton _fromZero = new RadioButton { Content = "Start at 0 on every core (recommended)", GroupName = "TuneStart", Margin = new Thickness(0, 8, 0, 0) };
-        readonly RadioButton _fromSettings = new RadioButton { Content = "Start at my Curve Optimizer settings (Advanced tab)", GroupName = "TuneStart", Margin = new Thickness(0, 2, 0, 0) };
+        readonly RadioButton _fromSettings = new RadioButton { Content = "Start at my Curve Optimizer settings (CPU and undervolt section)", GroupName = "TuneStart", Margin = new Thickness(0, 2, 0, 0) };
         readonly CheckBox _refine = Ui.Check("After the first failure, go on in single steps from the last value that passed");
         readonly RadioButton _loadBuiltin = new RadioButton { Content = "Built-in load (light, AVX and cache phases with short idle pauses; checks every result)", GroupName = "TuneLoad", Margin = new Thickness(0, 4, 0, 0) };
         readonly RadioButton _loadYc = new RadioButton { Content = "y-cruncher stress test (download it with the button below, or pick a binary you have)", GroupName = "TuneLoad", Margin = new Thickness(0, 2, 0, 0) };
@@ -192,7 +192,7 @@ namespace RogControl
             Children.Add(Ui.Card(Ui.Stack(
                 Ui.Title("Curve Optimizer test per core (PBO undervolt, experimental)"),
                 Ui.Note("Finds how far each core can be undervolted, one core at a time, the way CoreCycler's automatic mode and Hydra work."),
-                new TextBlock { Text = "Expect the PC to freeze or restart during this test: save and close your work first. After such a restart, RogControl marks the value as failed and waits for you to press Continue. The values are only used after you press 'Use these results' and then apply them in the Advanced tab.", Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) },
+                new TextBlock { Text = "Expect the PC to freeze or restart during this test: save and close your work first. After such a restart, RogControl marks the value as failed and waits for you to press Continue. The values are only used after you press 'Use these results' and then apply them in the CPU and undervolt section.", Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) },
                 _modeFind,
                 _modeVerify,
                 _fromZero,
@@ -526,7 +526,7 @@ namespace RogControl
             double hours = n * s.CpuTuneMinutes / 60.0;
             _estimate.Text = "One round over " + n + " cores takes about " + hours.ToString("0.0", CultureInfo.InvariantCulture) + " h"
                 + (s.CpuTuneVerifyOnly ? "." : "; going from " + (s.CpuTuneFromSettings ? "your settings" : "0") + " down to " + floor + " in steps of " + s.CpuTuneStep + " needs up to " + steps + " rounds (about " + (hours * steps).ToString("0", CultureInfo.InvariantCulture) + " h), plus single steps after failures. Cores that fail early drop out, so it is usually much shorter.")
-                + " The lowest value is limited to " + s.UvFloor + " (Advanced tab).";
+                + " The lowest value is limited to " + s.UvFloor + " (CPU and undervolt section).";
 
             string why = CoreTuner.CannotTune(s);
             if (!tuning && (DateTime.Now - _tuneMsgAt).TotalSeconds < 20) { } // keep the message a button just showed

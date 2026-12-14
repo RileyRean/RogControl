@@ -10,7 +10,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Adds the local dimming / overdrive card, the variable refresh rate card and the GPU mode (G-Sync) card to the Display tab.
+    // Adds the local dimming / overdrive card, the variable refresh rate card and the GPU mode (G-Sync) card to the Display section.
     public static class DisplayExtras
     {
         public static void Install(MainWindow w)
@@ -24,7 +24,7 @@ namespace RogControl
                 backlight.Margin = new Thickness(0, 18, 0, 12);
                 panel.Children.Add(backlight);
                 panel.Children.Add(new VrrCard(w));
-                panel.Children.Add(new GpuModeCard(w));
+                // The GPU mode card is placed by SectionPlan (Graphics section).
             }
             catch (Exception ex) { Log.Error("Installing the display cards failed: " + ex); }
         }
@@ -227,7 +227,7 @@ namespace RogControl
                     Ui.Note("Standard (Optimus) still uses the NVIDIA GPU for games; only G-Sync on the laptop screen needs Ultimate. Switch back with the button above. Nothing is changed while dry run is on.")), "How the wake fallback works"),
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("G-Sync on the laptop screen needs Ultimate mode, because only then is the panel connected to the NVIDIA GPU; turn it on afterwards in the NVIDIA Control Panel (Display > Set up G-SYNC). In Standard mode the AMD graphics drive the screen; Adaptive-Sync / FreeSync is then set in AMD Software."),
-                    Ui.Note("Ultimate uses more power on battery, and Eco mode (NVIDIA off, Power tab) is not possible in Ultimate. External monitors on ports wired to the NVIDIA GPU keep G-Sync in both modes.")), "About G-Sync and the GPU modes"),
+                    Ui.Note("Ultimate uses more power on battery, and Eco mode (NVIDIA off, below) is not possible in Ultimate. External monitors on ports wired to the NVIDIA GPU keep G-Sync in both modes.")), "About G-Sync and the GPU modes"),
                 _note);
             Probe();
             Shell.WhenShown(this, Probe);

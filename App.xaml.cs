@@ -34,6 +34,8 @@ namespace RogControl
             LimitsExtras.Install(_win);
             CpuTestExtras.Install(_win);
             StatsExtras.Install(_win);
+            // Section order and which card goes where (Views/SectionPlan.cs), then the one-page layout.
+            SectionPlan.Apply(_win);
             // Last: turns all tabs into one scrolling page with a left menu and the search box.
             Shell.Install(_win);
             Updater.Start();

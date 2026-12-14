@@ -142,7 +142,7 @@ namespace RogControl
         }
     }
 
-    // Adds the display colour card to the end of the Display tab and keeps the colours applied.
+    // Adds the display colour card to the end of the Display section and keeps the colours applied.
     public static class DisplayColorExtras
     {
         public static void Install(MainWindow w)

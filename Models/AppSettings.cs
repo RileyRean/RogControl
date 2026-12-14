@@ -149,7 +149,7 @@ namespace RogControl.Models
         // Favourite colours saved in the colour picker (hex RRGGBB, at most 10).
         public List<string> SavedColors { get; set; } = new List<string>();
 
-        // CPU tab: the last choices for the tests.
+        // CPU and undervolt section: the last choices for the tests.
         public double CpuScanSecondsPerCore { get; set; } = 30;
         public double CpuAllCoreSeconds { get; set; } = 120;
         public double CpuTuneMinutes { get; set; } = 6;

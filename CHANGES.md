@@ -51,6 +51,15 @@ None of the changes below has been run on a real laptop yet. The code has not be
 - The mouse wheel scrolls the page also over text boxes, unless the box itself still has text to scroll.
 - Live values (CPU tab, power limits, dashboard tiles) only update while their section is on screen, as before with tabs.
 
+### Sections reorganised
+- The left menu has groups: **Overview** (Dashboard, Statistics), **Performance** (Power, Power limits, CPU and undervolt, Graphics), **Hardware** (Display, Battery, Fans, Keyboard lighting), **App** (General, Updates) and **Help** (Self-test and diagnostics, Log, Reset).
+- **CPU and undervolt** now holds everything for undervolting: core statistics, chip quality, the Curve Optimizer settings (were in Advanced), start-up safety and the crash guard (were in General), the Curve Optimizer test and the core tests.
+- New **Graphics** section: GPU mode (MUX) with the NVIDIA wake fallback (was in Display), Eco mode (was in Power) and the GPU sensor interval (was in Advanced).
+- New **Updates** section (RogControl updates and prerequisites, were in General) and **Reset** section at the end (Hand control back to Windows and Reset all settings, were in General).
+- The **Advanced** section is gone; the verbose log is in General. The keyboard re-apply option is in Keyboard lighting. The duplicate "Rescan game folders" button in General is removed (it is in Power).
+- The Dashboard's old "Auto / Force performance / Force saver" buttons are replaced by an **Auto / Silent / Balanced / Turbo** bar, the same modes as the Power section.
+- Messages that pointed to the old places now name the new sections. No setting, default or hardware write changed.
+
 ### Fix: impossible GPU temperatures drove the fans to full speed
 - The NVIDIA driver can report nonsense such as 500000 °C (for example around sleep and wake). RogControl took it as real heat and ran the fans flat out. Now a temperature outside 1–125 °C counts as "no reading" (the firmware then controls the fans, as when a sensor is missing), a single jump of more than 25 °C is held back for up to two polls as a possible glitch, and the fan control checks the values again right before use. Every rejected reading is written to the log with its source and value (for example `Sensors: rejected GPU (NVML) reading 500000 °C (outside 1-125 °C); used as no reading`), so it also shows in Diagnostics under warnings and errors; after 20 from one source in 10 minutes, further ones are counted and summed up in one line. Statistics and Auto switching get the cleaned values too.
 

@@ -15,7 +15,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Installs the start-up safety card (General tab) and the Power limits tab.
+    // Installs the Power limits tab (SectionPlan places the start-up safety card).
     public static class LimitsExtras
     {
         public static void Install(MainWindow w)
@@ -25,11 +25,7 @@ namespace RogControl
                 var tabs = App.FindTabs(w);
                 if (tabs == null) return;
 
-                var general = FindTab(tabs, "General");
-                var stack = general != null ? FindStack(general) : null;
-                if (stack != null) stack.Children.Add(new StartupSafetyCard(w));
-                else Log.Warn("General tab layout not recognised: start-up safety card not added");
-
+                // The start-up safety card is placed by SectionPlan (CPU and undervolt section).
                 var item = new TabItem { Header = "Power limits", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new PowerLimitsView(w) } };
                 int at = IndexOf(tabs, "Power");
                 tabs.Items.Insert(at >= 0 ? at + 1 : Math.Max(0, tabs.Items.Count - 1), item);
@@ -46,28 +42,9 @@ namespace RogControl
             }
             return -1;
         }
-
-        static TabItem FindTab(TabControl tabs, string header)
-        {
-            int i = IndexOf(tabs, header);
-            return i >= 0 ? tabs.Items[i] as TabItem : null;
-        }
-
-        static StackPanel FindStack(TabItem ti)
-        {
-            object c = ti.Content;
-            var sv = c as ScrollViewer;
-            if (sv == null)
-            {
-                var dock = c as DockPanel;
-                if (dock != null) sv = dock.Children.OfType<ScrollViewer>().FirstOrDefault();
-            }
-            if (sv != null) return sv.Content as StackPanel;
-            return c as StackPanel;
-        }
     }
 
-    // General tab: when the undervolt and the power limits may be applied automatically (start delay and crash guard).
+    // CPU and undervolt section: when the undervolt and the power limits may be applied automatically (start delay and crash guard).
     public class StartupSafetyCard : Border
     {
         readonly MainWindow _w;
@@ -81,7 +58,7 @@ namespace RogControl
         public StartupSafetyCard(MainWindow w)
         {
             _w = w;
-            // Same look as Ui.Card (this card is a Border itself so the General tab can hold it directly).
+            // Same look as Ui.Card (this card is a Border itself so a section can hold it directly).
             UiExtras.CardStyle(this, new Thickness(0, 0, 0, 12));
             Padding = new Thickness(14, 10, 14, 12);
 
@@ -102,7 +79,7 @@ namespace RogControl
                 _alert,
                 _clear,
                 Ui.Advanced(Ui.Stack(
-                    Ui.Note("Start delay: when 'apply automatically' is ticked for the Curve Optimizer (Advanced tab) or the power limits are switched on (Power limits tab), RogControl waits this many minutes after Windows - or RogControl, whichever started later - before it applies them. 0 applies them at once. After sleep they are applied again straight away."),
+                    Ui.Note("Start delay: when 'apply automatically' is ticked for the Curve Optimizer (CPU and undervolt section) or the power limits are switched on (Power limits tab), RogControl waits this many minutes after Windows - or RogControl, whichever started later - before it applies them. 0 applies them at once. After sleep they are applied again straight away."),
                     Ui.Note("Crash guard: RogControl leaves a marker while values are active and removes it when it closes normally, also when Windows shuts down. A marker left over after a restart means the PC crashed, froze or was switched off with the power button while the values were active.")),
                     "How the start delay and crash guard work"),
                 _status);
@@ -160,7 +137,7 @@ namespace RogControl
             _clear.Visibility = suspect ? Visibility.Visible : Visibility.Collapsed;
             string uv = s.UvApplyOnStart && s.UvAck
                 ? (_w.Engine.UvStartStatus.Length > 0 ? _w.Engine.UvStartStatus : "Undervolt at start is on.")
-                : "Undervolt at start is off (Advanced tab).";
+                : "Undervolt at start is off (CPU and undervolt section).";
             string pl = PowerLimitStore.Data.Enabled ? " Power limits are on." : " Power limits are off.";
             _status.Text = "Counted from start: " + TuningGuard.MinutesSinceStart.ToString("0", CultureInfo.InvariantCulture) + " minutes. " + uv + pl;
         }

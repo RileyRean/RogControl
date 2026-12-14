@@ -249,6 +249,7 @@ namespace RogControl
             chkKbBright.IsChecked = s.KeyboardSetBrightness;
             slKbBright.Value = Math.Max(0, Math.Min(3, s.KeyboardBrightness));
             txKbBrightVal.Text = ((int)slKbBright.Value).ToString();
+            chkKbStart.IsChecked = s.KeyboardApplyOnStart;
         }
 
         void LoadGeneral()
@@ -258,7 +259,6 @@ namespace RogControl
             chkCloseTray.IsChecked = s.CloseToTray;
             tbPoll.Text = s.PollSeconds.ToString();
             tbEnforce.Text = s.EnforceMinutes.ToString();
-            chkKbStart.IsChecked = s.KeyboardApplyOnStart;
         }
 
         static int I(TextBox t, int def, int min, int max)
@@ -342,6 +342,7 @@ namespace RogControl
             s.KeyboardLightingMode = rbKbBreathing.IsChecked == true ? "breathing" : rbKbCycle.IsChecked == true ? "cycle" : rbKbRainbow.IsChecked == true ? "rainbow" : rbKbStrobe.IsChecked == true ? "strobe" : "static";
             s.KeyboardSetBrightness = chkKbBright.IsChecked == true;
             s.KeyboardBrightness = (int)slKbBright.Value;
+            s.KeyboardApplyOnStart = chkKbStart.IsChecked == true;
         }
 
         void SaveGeneral(AppSettings s)
@@ -351,7 +352,6 @@ namespace RogControl
             s.CloseToTray = chkCloseTray.IsChecked == true;
             s.PollSeconds = I(tbPoll, 3, 1, 60);
             s.EnforceMinutes = I(tbEnforce, 10, 0, 1440);
-            s.KeyboardApplyOnStart = chkKbStart.IsChecked == true;
             _timer.Interval = TimeSpan.FromSeconds(s.PollSeconds);
             if (oldStart != s.StartWithWindows) StartupService.Set(s.StartWithWindows);
         }
@@ -496,12 +496,6 @@ namespace RogControl
             Log.Info("Calibration started: for best results use the laptop on battery down to ~20%, then plug in and charge to 100% uninterrupted.");
             System.Windows.MessageBox.Show("Limit lifted to 100%.\n\nOptional: run on battery to ~20% first, then plug in and let it reach 100% without unplugging. The date is saved automatically when 100% is reached.\n\nThis recalibrates the battery gauge; it does not restore lost capacity.", "Calibration");
             var _ = TickAsync();
-        }
-        // The list of games found is shown on the Power tab (Games and heavy work).
-        void BtnRescan_Click(object sender, RoutedEventArgs e)
-        {
-            Engine.Games.Configure(Engine.Settings);
-            Log.Info("Game folders rescanned: " + Engine.Games.Installed.Count + " Steam games found");
         }
 
         void BtnKbTest_Click(object sender, RoutedEventArgs e)

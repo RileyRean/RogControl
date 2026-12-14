@@ -109,8 +109,9 @@
                     <TextBlock x:Name='txGame' FontSize='15' Margin='0,0,0,6' TextWrapping='Wrap'/>
                     <TextBlock x:Name='txPower' FontSize='15' Margin='0,0,0,2' TextWrapping='Wrap'/>
                     <TextBlock x:Name='txPowerWhy' Foreground='#A8A8A8' Margin='0,0,0,12' TextWrapping='Wrap'/>
-                    <TextBlock Text='Power mode' FontWeight='SemiBold' Margin='0,6,0,4'/>
-                    <StackPanel Orientation='Horizontal'>
+                    <!-- Old mode buttons: hidden, kept because MainWindow.SetMode updates them. The Dashboard mode bar (Views/SectionPlan.cs) replaces them. -->
+                    <TextBlock Text='Power mode' FontWeight='SemiBold' Margin='0,6,0,4' Visibility='Collapsed'/>
+                    <StackPanel Orientation='Horizontal' Visibility='Collapsed'>
                         <RadioButton x:Name='rbAuto' Content='Auto' IsChecked='True' Checked='Mode_Checked'/>
                         <RadioButton x:Name='rbPerf' Content='Force performance' Checked='Mode_Checked'/>
                         <RadioButton x:Name='rbSaver' Content='Force saver' Checked='Mode_Checked'/>
@@ -245,6 +246,7 @@
                             <TextBlock x:Name='txKbBrightVal' Margin='12,0,0,0' VerticalAlignment='Center'/>
                         </StackPanel>
                         <TextBlock Text='If the box is off, brightness stays with the keyboard keys. The level is sent the same way G-Helper sends it; test it with Apply lighting.' Foreground='#A8A8A8' Margin='0,10,0,0' TextWrapping='Wrap'/>
+                        <CheckBox x:Name='chkKbStart' Content='Re-apply the keyboard colour at startup and after sleep' Margin='0,14,0,0'/>
                     </StackPanel></ScrollViewer>
                 </DockPanel>
             </TabItem>
@@ -266,15 +268,11 @@
                         <StackPanel Orientation='Horizontal' Margin='0,0,0,6'>
                             <TextBlock Text='Re-check and re-apply settings every (minutes, 0 = off)' Margin='0,5,10,0'/><TextBox x:Name='tbEnforce' Width='70'/>
                         </StackPanel>
-                        <CheckBox x:Name='chkKbStart' Content='Re-apply keyboard color at startup and after sleep'/>
                         <TextBlock x:Name='txEnforce' Foreground='#A8A8A8' Margin='0,6,0,6' TextWrapping='Wrap'/>
                         <StackPanel Orientation='Horizontal'>
                             <Button Content='Re-apply all settings now' Click='BtnReapply_Click'/>
-                            <Button Content='Rescan game folders' Click='BtnRescan_Click'/>
                             <Button Content='Exit RogControl' Click='BtnExit_Click'/>
                         </StackPanel>
-                        <Button Content='Reset all settings to defaults' Click='BtnReset_Click' HorizontalAlignment='Left' Margin='0,18,8,4'/>
-                        <TextBlock Text='Restores every setting on every tab (power, display, charge limit, fans, keyboard, startup). Self-test results are kept.' Foreground='#A8A8A8' TextWrapping='Wrap'/>
                     </StackPanel></ScrollViewer>
                 </DockPanel>
             </TabItem>
