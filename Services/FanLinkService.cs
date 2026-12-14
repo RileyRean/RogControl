@@ -96,6 +96,9 @@ namespace RogControl.Services
         string TickCore(double cpuT, double gpuT, AppSettings s, AsusAcpi acpi, bool dry)
         {
             if (!s.FanLinkEnabled) { Reset(acpi, dry); return "Linked fans disabled (firmware control)"; }
+            // Checked again where the fans use them: an impossible temperature means "no reading", and the firmware takes over.
+            if (!TempSanity.Plausible(cpuT)) cpuT = double.NaN;
+            if (!TempSanity.Plausible(gpuT)) gpuT = double.NaN;
             if (double.IsNaN(cpuT) || double.IsNaN(gpuT))
             {
                 Reset(acpi, dry);

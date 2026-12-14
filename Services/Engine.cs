@@ -28,6 +28,8 @@ namespace RogControl.Services
         public int GpuUtil;
         public bool GpuOk;
         public double GpuTemp = double.NaN, CpuTemp = double.NaN;
+        // Drop impossible values and one-off spikes before anything (fans, Auto, statistics) uses them.
+        readonly TempFilter _cpuFilter = new TempFilter("CPU"), _gpuFilter = new TempFilter("GPU");
         public double GpuPowerW = double.NaN, GpuLimitW = double.NaN;
         public CpuReading Cpu = new CpuReading();
         public bool? EnergySaverOn;
@@ -214,7 +216,7 @@ namespace RogControl.Services
             int gpuPoll = s.GpuPollSeconds;
             var gpu = Power.DgpuOff ? new GpuReading() : await Task.Run(() => Sensors.ReadGpuCached(gpuPoll));
             Cpu = await Task.Run(() => Sensors.ReadCpu());
-            CpuTemp = Cpu.MaxTemp;
+            CpuTemp = _cpuFilter.Accept(Cpu.MaxTemp);
             if (double.IsNaN(CpuTemp) && !_cpuWarned)
             {
                 _cpuWarned = true;
@@ -235,7 +237,7 @@ namespace RogControl.Services
             ChargerNow = await Task.Run(() => Charger.Read(s, busyApp, Acpi));
             await Task.Run(() => ReadFans());
             EnergySaverOn = DiagnosticsService.EnergySaverOn();
-            GpuOk = gpu.Ok; GpuUtil = gpu.Ok ? gpu.Util : 0; GpuTemp = gpu.Ok ? gpu.Temp : double.NaN;
+            GpuOk = gpu.Ok; GpuUtil = gpu.Ok ? gpu.Util : 0; GpuTemp = gpu.Ok ? _gpuFilter.Accept(gpu.Temp) : double.NaN;
             GpuPowerW = gpu.Ok ? gpu.PowerW : double.NaN; GpuLimitW = gpu.Ok ? gpu.LimitW : double.NaN;
 
             CpuStats.Add(Cpu);

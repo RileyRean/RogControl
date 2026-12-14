@@ -51,6 +51,9 @@ None of the changes below has been run on a real laptop yet. The code has not be
 - The mouse wheel scrolls the page also over text boxes, unless the box itself still has text to scroll.
 - Live values (CPU tab, power limits, dashboard tiles) only update while their section is on screen, as before with tabs.
 
+### Fix: impossible GPU temperatures drove the fans to full speed
+- The NVIDIA driver can report nonsense such as 500000 °C (for example around sleep and wake). RogControl took it as real heat and ran the fans flat out. Now a temperature outside 1–125 °C counts as "no reading" (the firmware then controls the fans, as when a sensor is missing), a single jump of more than 25 °C is held back for up to two polls as a possible glitch, and the fan control checks the values again right before use. Rejected values are written to the log (at most every 5 minutes). Statistics and Auto switching get the cleaned values too.
+
 ### Security
 RogControl runs as administrator and starts at logon without a prompt, so any program running as you could have used it to gain administrator rights. Two security reviews found these ways in; all are closed.
 - **Data moves to `%ProgramData%\RogControl`**, which only administrators can change: settings, profiles, recordings, logs, test results and y-cruncher. Your data is copied from `%APPDATA%\RogControl` once at the first start. Editing these files by hand now needs administrator rights.

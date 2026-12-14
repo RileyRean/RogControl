@@ -66,6 +66,55 @@ namespace RogControl.Services
         public static extern int GetPowerLimit(IntPtr device, out uint milliwatts);
     }
 
+    // Temperatures a sensor can really report. Anything outside (NVML or nvidia-smi have reported values like 500000 °C
+    // right after a wake or while the driver resets) is treated as "no reading", never as heat.
+    public static class TempSanity
+    {
+        public const double Min = 1, Max = 125;
+        public static bool Plausible(double t) { return !double.IsNaN(t) && !double.IsInfinity(t) && t >= Min && t <= Max; }
+    }
+
+    // Removes single glitches from a temperature series: a value outside TempSanity is dropped (NaN), and a jump of more
+    // than MaxJump degrees from the last accepted value is held back for up to two polls. If the new level stays, it is
+    // taken (a real fast rise is only delayed by two polls; the fan failsafe in the firmware covers that time).
+    public sealed class TempFilter
+    {
+        const double MaxJump = 25;
+        readonly string _name;
+        double _last = double.NaN;
+        int _held;
+        DateTime _warned = DateTime.MinValue;
+
+        public TempFilter(string name) { _name = name; }
+
+        public double Accept(double raw)
+        {
+            if (!TempSanity.Plausible(raw))
+            {
+                if (!double.IsNaN(raw)) Warn("ignored an impossible " + _name + " temperature of " + raw.ToString("0.#") + " °C");
+                _last = double.NaN;
+                _held = 0;
+                return double.NaN;
+            }
+            if (!double.IsNaN(_last) && Math.Abs(raw - _last) > MaxJump && _held < 2)
+            {
+                _held++;
+                Warn(_name + " temperature jumped from " + _last.ToString("0") + " to " + raw.ToString("0") + " °C; held back as a possible glitch");
+                return _last;
+            }
+            _held = 0;
+            _last = raw;
+            return raw;
+        }
+
+        void Warn(string text)
+        {
+            if (DateTime.UtcNow - _warned < TimeSpan.FromMinutes(5)) return;
+            _warned = DateTime.UtcNow;
+            Log.Warn("Sensors: " + text + " (repeats are not logged for 5 minutes)");
+        }
+    }
+
     public class SensorService : IDisposable
     {
         Computer _pc;
@@ -263,7 +312,7 @@ namespace RogControl.Services
                 uint t;
                 if (Nvml.GetUtil(_nvmlDev, out u) != 0 || Nvml.GetTemp(_nvmlDev, 0, out t) != 0) { _nvmlInit = false; return false; }
                 r.Util = (int)u.Gpu;
-                r.Temp = t;
+                r.Temp = TempSanity.Plausible(t) ? t : double.NaN;
                 uint mw;
                 // Power is optional: some drivers do not report it while the GPU sleeps.
                 try
@@ -300,7 +349,8 @@ namespace RogControl.Services
                 string first = o.Split('\n')[0];
                 var parts = first.Split(',');
                 r.Util = int.Parse(parts[0].Trim(), CultureInfo.InvariantCulture);
-                r.Temp = double.Parse(parts[1].Trim(), CultureInfo.InvariantCulture);
+                double gt;
+                r.Temp = double.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out gt) && TempSanity.Plausible(gt) ? gt : double.NaN;
                 double w;
                 if (parts.Length > 2 && double.TryParse(parts[2].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out w)) r.PowerW = w;
                 if (parts.Length > 3 && double.TryParse(parts[3].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out w)) r.LimitW = w;
