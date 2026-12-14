@@ -106,7 +106,7 @@ stateDiagram-v2
 ```
 
 ### Statistics
-Graphs of what RogControl measures at every poll: temperatures (CPU, GPU, the fan control temperature), CPU clock (average and fastest core), load (CPU, GPU), power (CPU package, GPU) and fan speeds. The last hour is always kept in memory; choose how much to show (5 minutes to everything). Point at a graph to see every value at that moment, including each core's clock, temperature and load, the power mode and the game or heavy work that ran.
+Graphs of what RogControl measures at every poll: temperatures (CPU, GPU, the fan control temperature), CPU clock (average and fastest core), load (CPU, GPU), power (CPU package, GPU) and fan speeds. The last hour is always kept in memory; choose how much to show (5 minutes to everything). Point at a graph to see its values in a small box beside the pointer, and every value at that moment, including each core's clock, temperature and load, the power mode and the game or heavy work that ran.
 
 **Start recording** writes every sample to a CSV file until you stop it; **Save the last 30 minutes** saves what is in memory, handy right after a stutter or a crash of a game. You can also let RogControl record by itself while a game or heavy work runs. Pick a recording under **Show** to see it again: **Play** replays it (1×, 5×, 20× or 60×), the slider or a click on a graph jumps to a moment. Recordings are in `%ProgramData%\RogControl\recordings` and open in Excel (numbers use a decimal point).
 

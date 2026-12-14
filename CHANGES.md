@@ -101,7 +101,7 @@ A review of every part of the app found these problems; all are fixed. No path c
 
 ### Statistics (new)
 - Graphs of temperatures, CPU clock, load, power and fan speeds, measured at every poll. The last hour is always kept; choose how much to show.
-- Point at a graph to see every value at that moment: also each core's clock, temperature and load, the power mode and the game that ran.
+- Point at a graph to see the values right next to the pointer (time, then each line's colour, name and value), and every value at that moment: also each core's clock, temperature and load, the power mode and the game that ran.
 - **Start recording** saves every sample to a CSV file (it opens in Excel); **Save the last 30 minutes** saves what is in memory. Optionally RogControl records by itself while a game or heavy work runs.
 - Saved recordings can be opened again and replayed at 1×, 5×, 20× or 60×; the slider or a click on a graph jumps to a moment.
 
