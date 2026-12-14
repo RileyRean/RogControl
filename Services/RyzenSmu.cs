@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics.X86;
+using System.Security.AccessControl;
 using System.Text;
 using System.Threading;
 using Microsoft.Win32;
@@ -21,7 +22,9 @@ namespace RogControl.Services
         NotReady = 0x1000,
         NotSupported = 0x1001,
         Timeout = 0x1002,
-        Refused = 0x1003
+        Refused = 0x1003,
+        NoLock = 0x1004,
+        OutOfRange = 0x1005
     }
 
     // Groups of AMD processors that share SMU mailbox addresses and command numbers.
@@ -188,13 +191,13 @@ namespace RogControl.Services
                 }
                 ulong[] o = new ulong[1];
                 CodeName = Execute("ioctl_get_code_name", null, o) ? (uint)o[0] : 0xFFFFFFFF;
-                try { _pci = new Mutex(false, @"Global\Access_PCI"); } catch (Exception ex) { Log.Debug("PCI mutex not available: " + ex.Message); }
+                _pci = OpenPciMutex();
                 // The version query talks to the SMU mailbox too: hold the PCI mutex like every other SMU call.
                 bool owned = false;
                 try
                 {
                     if (_pci != null) { try { owned = _pci.WaitOne(1000); } catch (AbandonedMutexException) { owned = true; } }
-                    SmuVersion = (_pci == null || owned) && Execute("ioctl_get_smu_version", null, o) ? (uint)o[0] : 0;
+                    SmuVersion = owned && Execute("ioctl_get_smu_version", null, o) ? (uint)o[0] : 0;
                 }
                 finally { if (owned) try { _pci.ReleaseMutex(); } catch { } }
                 Family = FamilyOf(CodeName);
@@ -206,6 +209,23 @@ namespace RogControl.Services
             {
                 Error = "SMU access failed: " + ex.Message;
                 Log.Warn(Error);
+            }
+        }
+
+        // The PCI bus lock shared with LibreHardwareMonitor, HWiNFO, ZenStates and others. Without it no mailbox command is sent
+        // (fail closed): another program could be in the middle of its own SMU command.
+        static Mutex OpenPciMutex()
+        {
+            const string name = @"Global\Access_PCI";
+            try { return new Mutex(false, name); }
+            catch (Exception ex)
+            {
+                try { return MutexAcl.OpenExisting(name, MutexRights.Synchronize | MutexRights.Modify); }
+                catch (Exception ex2)
+                {
+                    Log.Warn("PCI lock " + name + " not available (" + ex.Message + "; " + ex2.Message + "): SMU commands are refused until RogControl restarts.");
+                    return null;
+                }
             }
         }
 
@@ -316,13 +336,11 @@ namespace RogControl.Services
                 bool owned = false;
                 try
                 {
-                    if (_pci != null)
-                    {
-                        try { owned = _pci.WaitOne(1000); }
-                        catch (AbandonedMutexException) { owned = true; }
-                        // Another program (for example a sensor tool) holds the PCI bus: do not talk over it.
-                        if (!owned) return SmuResult.Busy;
-                    }
+                    if (_pci == null) return SmuResult.NoLock;
+                    try { owned = _pci.WaitOne(1000); }
+                    catch (AbandonedMutexException) { owned = true; }
+                    // Another program (for example a sensor tool) holds the PCI bus: do not talk over it.
+                    if (!owned) return SmuResult.Busy;
                     Func<uint?> readRsp = () => { uint v; return Read(rsp, out v) ? v : (uint?)null; };
                     uint status;
                     if (!WaitNonZero(readRsp, out status)) return SmuResult.Busy;
@@ -435,11 +453,10 @@ namespace RogControl.Services
                 bool owned = false;
                 try
                 {
-                    if (_pci != null)
-                    {
-                        try { owned = _pci.WaitOne(1000); } catch (AbandonedMutexException) { owned = true; }
-                        if (!owned) return null;
-                    }
+                    // Updating the PM table is a mailbox command as well: never without the PCI lock.
+                    if (_pci == null) return null;
+                    try { owned = _pci.WaitOne(1000); } catch (AbandonedMutexException) { owned = true; }
+                    if (!owned) return null;
                     var res = new ulong[2];
                     if (!Execute("ioctl_resolve_pm_table", null, res)) return null;
                     uint ver = (uint)res[0];
@@ -482,10 +499,33 @@ namespace RogControl.Services
             return true;
         }
 
+        // Last guard before the hardware, whatever the Power limits tab or a power-limits file asks for: power 1..145 W,
+        // Tctl 60..95 C, currents 1..240 A (the tab's own ranges, UXTU's Dragon/Fire Range 'Extreme' preset).
+        public const int MaxPowerW = 145, MinTctlC = 60, MaxTctlC = 95, MaxCurrentA = 240;
+
+        public static bool LimitAllowed(SmuLimit l, int value)
+        {
+            switch (l)
+            {
+                case SmuLimit.Stapm:
+                case SmuLimit.Fast:
+                case SmuLimit.Slow: return value >= 1 && value <= MaxPowerW;
+                case SmuLimit.Tctl: return value >= MinTctlC && value <= MaxTctlC;
+                case SmuLimit.Tdc:
+                case SmuLimit.Edc: return value >= 1 && value <= MaxCurrentA;
+            }
+            return false;
+        }
+
         // value: watts for Stapm/Fast/Slow, degrees C for Tctl, amperes for Tdc/Edc.
         public SmuResult SetLimit(SmuLimit l, int value)
         {
             if (!Supports(l)) return SmuResult.NotSupported;
+            if (!LimitAllowed(l, value))
+            {
+                Log.Warn("Refused to send SMU limit " + l + " = " + value + ": outside the allowed range (power up to " + MaxPowerW + " W, Tctl " + MinTctlC + "-" + MaxTctlC + " C, current up to " + MaxCurrentA + " A).");
+                return SmuResult.OutOfRange;
+            }
             uint milli = (uint)Math.Max(0, value) * 1000;
             uint r;
             bool raphael = Family == SmuFamily.Raphael;
@@ -524,6 +564,8 @@ namespace RogControl.Services
                 case SmuResult.NotSupported: return "not supported on this CPU";
                 case SmuResult.Timeout: return "no answer (timeout)";
                 case SmuResult.Refused: return "refused by RogControl (only 0 or negative values are sent)";
+                case SmuResult.NoLock: return "refused by RogControl (the PCI lock Global\\Access_PCI is not available, so the SMU is not used)";
+                case SmuResult.OutOfRange: return "refused by RogControl (value outside the allowed range)";
                 default: return "answer 0x" + ((uint)r).ToString("X");
             }
         }

@@ -190,6 +190,18 @@ namespace RogControl.Models
             if (CpuFanCurve == null || CpuFanCurve.Count < 2) CpuFanCurve = DefaultCurve();
             if (GpuFanCurve == null || GpuFanCurve.Count < 2) GpuFanCurve = DefaultCurve();
             if (MidFanCurve == null || MidFanCurve.Count < 2) MidFanCurve = DefaultCurve();
+            // Values from a hand-edited settings.json or a profile: fan curves 0..110 C and 0..100 %, safety temperature 60..95 C.
+            foreach (var curve in new[] { CpuFanCurve, GpuFanCurve, MidFanCurve })
+            {
+                curve.RemoveAll(p => p == null);
+                foreach (var p in curve) { p.Temp = Math.Max(0, Math.Min(110, p.Temp)); p.Percent = Math.Max(0, Math.Min(100, p.Percent)); }
+            }
+            if (CpuFanCurve.Count < 2) CpuFanCurve = DefaultCurve();
+            if (GpuFanCurve.Count < 2) GpuFanCurve = DefaultCurve();
+            if (MidFanCurve.Count < 2) MidFanCurve = DefaultCurve();
+            FanSafetyTemp = Math.Max(60, Math.Min(95, FanSafetyTemp));
+            // The charge limit goes only to a known battery device (ChargeManager.AllowedDevices).
+            if (!RogControl.Services.ChargeManager.IsAllowedDevice(AsusBatteryLimitDeviceId)) AsusBatteryLimitDeviceId = "0x00120057";
             if (SteamPath == null) SteamPath = "";
             if (ActiveProfile == null) ActiveProfile = "";
         }

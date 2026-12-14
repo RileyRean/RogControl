@@ -31,9 +31,14 @@ namespace RogControl.Services
         public int CpuPct, GpuPct, MidPct;
         public bool MidSupported;
 
+        // Limits for values from settings.json or a profile, applied where they are used (AppSettings.Normalize clamps too).
+        public static int SafetyTemp(AppSettings s) { return Math.Max(60, Math.Min(95, s.FanSafetyTemp)); }
+        public static FanPoint ClampPoint(FanPoint p) { return new FanPoint { Temp = Math.Max(0, Math.Min(110, p.Temp)), Percent = Math.Max(0, Math.Min(100, p.Percent)) }; }
+
         public static int Interp(List<FanPoint> curve, double t)
         {
-            var c = curve.OrderBy(p => p.Temp).ToList();
+            if (curve == null) return 50;
+            var c = curve.Where(p => p != null).Select(ClampPoint).OrderBy(p => p.Temp).ToList();
             if (c.Count == 0) return 50;
             if (t <= c[0].Temp) return c[0].Percent;
             if (t >= c[c.Count - 1].Temp) return c[c.Count - 1].Percent;
@@ -110,7 +115,7 @@ namespace RogControl.Services
             int tgtC = Interp(s.CpuFanCurve, t);
             int tgtG = Interp(s.GpuFanCurve, t);
             int tgtM = midOn ? Interp(s.MidFanCurve, tMid) : 0;
-            bool safety = raw >= s.FanSafetyTemp;
+            bool safety = raw >= SafetyTemp(s);
             if (safety) { tgtC = 100; tgtG = 100; if (midOn) tgtM = 100; }
 
             bool sudden = s.FanSuddenRiseC > 0 && !double.IsNaN(_lastT) && (raw - _lastT) >= s.FanSuddenRiseC;
@@ -203,14 +208,17 @@ namespace RogControl.Services
 
         // Flat at the applied percentage up to 8C above the current temperature,
         // then rising steeply. If the app dies, the firmware still ramps the fans up.
+        // From 90C up always 100%, whatever the curve or the settings say.
+        const int FailsafeFullTemp = 90;
         static byte[] Failsafe(int pct, double effTemp)
         {
             var d = new byte[16];
+            pct = Math.Max(0, Math.Min(100, pct));
             double knee = effTemp + 8;
             for (int i = 0; i < 8; i++)
             {
                 d[i] = TempPoints[i];
-                double p = TempPoints[i] <= knee ? pct : pct + (TempPoints[i] - knee) * 6;
+                double p = TempPoints[i] >= FailsafeFullTemp ? 100 : TempPoints[i] <= knee ? pct : pct + (TempPoints[i] - knee) * 6;
                 d[8 + i] = (byte)Math.Max(0, Math.Min(100, (int)p));
             }
             return d;

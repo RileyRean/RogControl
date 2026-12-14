@@ -418,7 +418,8 @@ namespace RogControl
         {
             SaveChoices();
             var s = _e.Settings;
-            if (s.CpuTuneLoad == "ycruncher" && !File.Exists(s.YCruncherExe)) { ShowTune("Choose the y-cruncher binary first, or use the built-in load."); return; }
+            string ycBad = s.CpuTuneLoad == "ycruncher" ? YCruncherLoad.PathProblem(s.YCruncherExe) : null;
+            if (ycBad != null) { ShowTune("Choose a y-cruncher binary on a local drive first (" + ycBad + "), or use the built-in load."); return; }
             string block = CoreTuner.CannotTune(s);
             if (block != null) { ShowTune(block); return; }
             var r = CoreTuner.Results.Tune;

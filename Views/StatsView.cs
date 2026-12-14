@@ -134,7 +134,13 @@ namespace RogControl
             _source.SelectionChanged += (s, a) => { if (!_filling) Open(); };
             folder.Click += (s, a) =>
             {
-                try { System.IO.Directory.CreateDirectory(Recorder.Dir); Process.Start("explorer.exe", "\"" + Recorder.Dir + "\""); }
+                try
+                {
+                    System.IO.Directory.CreateDirectory(Recorder.Dir);
+                    string exe = Proc.SystemExe("explorer.exe");
+                    if (exe == null) { _status.Text = "explorer.exe not found. The recordings are in " + Recorder.Dir; return; }
+                    using (Process.Start(new ProcessStartInfo(exe, "\"" + Recorder.Dir + "\"") { UseShellExecute = false })) { }
+                }
                 catch (Exception ex) { _status.Text = ex.Message; }
             };
             delete.Click += (s, a) =>

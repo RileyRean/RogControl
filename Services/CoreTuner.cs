@@ -384,6 +384,11 @@ namespace RogControl.Services
             if (!s.UvCrashGuard) return "Turn the crash guard on (General tab) first: it keeps a crashing value from being applied again at the next start.";
             var smu = RyzenSmu.Shared;
             if (!smu.CanCurve) return "The Curve Optimizer is not available: " + (smu.Error.Length > 0 ? smu.Error : "the SMU did not answer") + ".";
+            if (t != null && t.Load == "ycruncher")
+            {
+                string bad = YCruncherLoad.PathProblem(t.YCruncherExe);
+                if (bad != null) return "y-cruncher cannot be used: " + bad + ". Start a new test with another binary or the built-in load.";
+            }
             if (t != null && t.Floor < s.UvFloor) return "This test goes down to " + t.Floor + ", but the lowest allowed value is now " + s.UvFloor + " ('Allow offsets below -50' in the Advanced tab was switched off). Switch it on again, or start a new test.";
             return null;
         }
@@ -394,6 +399,11 @@ namespace RogControl.Services
             var s = _e.Settings;
             string why = CannotTune(s);
             if (why != null) return why;
+            if (setup.Load == "ycruncher")
+            {
+                string bad = YCruncherLoad.PathProblem(setup.YCruncherExe);
+                if (bad != null) return "y-cruncher cannot be used: " + bad + ".";
+            }
             var cores = CpuTopology.Cores;
             var start = fromSettings ? UndervoltService.Planned(s) : cores.Select(c => 0).ToList();
             setup.Floor = Math.Max(s.UvFloor, Math.Min(0, setup.Floor));
@@ -553,7 +563,8 @@ namespace RogControl.Services
             string sent = UndervoltService.SendVector(vec, _e.Settings);
             if (sent != null) throw new Exception("the Curve Optimizer could not be set: " + sent);
             Say("Testing core " + (c.Core + 1) + " (CPU " + cpu + ") at " + value + " for " + t.MinutesPerStep + " min.", false);
-            ICoreLoad load = t.Load == "ycruncher" && File.Exists(t.YCruncherExe) ? (ICoreLoad)new YCruncherLoad(t.YCruncherExe) : new BuiltinLoad();
+            // CannotTune checked the y-cruncher path before this step; YCruncherLoad.Start checks it again.
+            ICoreLoad load = t.Load == "ycruncher" ? (ICoreLoad)new YCruncherLoad(t.YCruncherExe) : new BuiltinLoad();
             try
             {
                 load.Start(cpu);

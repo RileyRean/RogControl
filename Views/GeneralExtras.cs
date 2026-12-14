@@ -238,7 +238,8 @@ namespace RogControl
             {
                 var l = _u != null ? _u.Latest : null;
                 string url = l != null && l.PageUrl.Length > 0 ? l.PageUrl : "https://github.com/" + _repo.Text.Trim() + "/releases";
-                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+                // Not elevated, https only (the page address comes from GitHub or the repository box).
+                OpenLink.Open(url);
             }
             catch (Exception ex) { _status.Text = ex.Message; }
         }

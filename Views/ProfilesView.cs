@@ -30,7 +30,9 @@ namespace RogControl
         {
             "SettingsVersion", "DryRun", "UvAck", "UvExtendedRange", "ChargeBypassTest", "StartWithWindows",
             "UpdateMode", "UpdateEvery", "UpdateUnit", "UpdateAutoInstall", "UpdateRepo", "UpdateToken", "UpdateLastCheck",
-            "LastCalibration", "ActiveProfile", "PrereqAutoUpdate"
+            "LastCalibration", "ActiveProfile", "PrereqAutoUpdate",
+            // Programs the elevated app starts and the firmware device the charge limit is written to: never from a profile.
+            "YCruncherExe", "CpuTuneLoad", "AsusBatteryLimitDeviceId"
         };
 
         static string Dir { get { return System.IO.Path.Combine(Log.Dir, "profiles"); } }

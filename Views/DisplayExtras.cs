@@ -344,7 +344,12 @@ namespace RogControl
             var restart = MessageBox.Show("The GPU mode changes at the next restart.\n\nRestart Windows now?", "GPU mode", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (restart == MessageBoxResult.Yes)
             {
-                try { Process.Start(new ProcessStartInfo("shutdown", "/r /t 5") { UseShellExecute = false, CreateNoWindow = true }); }
+                try
+                {
+                    string exe = Proc.SystemExe("shutdown.exe");
+                    if (exe == null) _note.Text = "Accepted. shutdown.exe was not found: restart Windows yourself.";
+                    else using (Process.Start(new ProcessStartInfo(exe, "/r /t 5") { UseShellExecute = false, CreateNoWindow = true })) { }
+                }
                 catch (Exception ex) { _note.Text = "Restart failed: " + ex.Message + ". Restart Windows yourself."; }
             }
         }
@@ -402,10 +407,7 @@ namespace RogControl
             _w.Engine.SettingsChanged();
         }
 
-        static void Open(string uri)
-        {
-            try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true }); }
-            catch (Exception ex) { Log.Warn("Could not open " + uri + ": " + ex.Message); }
-        }
+        // Through the user's own desktop shell, not as administrator.
+        static void Open(string uri) { OpenLink.Open(uri); }
     }
 }
