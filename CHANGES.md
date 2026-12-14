@@ -51,6 +51,26 @@ None of the changes below has been run on a real laptop yet. The code has not be
 - The mouse wheel scrolls the page also over text boxes, unless the box itself still has text to scroll.
 - Live values (CPU tab, power limits, dashboard tiles) only update while their section is on screen, as before with tabs.
 
+### Fix: impossible GPU temperatures drove the fans to full speed
+- The NVIDIA driver can report nonsense such as 500000 °C (for example around sleep and wake). RogControl took it as real heat and ran the fans flat out. Now a temperature outside 1–125 °C counts as "no reading" (the firmware then controls the fans, as when a sensor is missing), a single jump of more than 25 °C is held back for up to two polls as a possible glitch, and the fan control checks the values again right before use. Every rejected reading is written to the log with its source and value (for example `Sensors: rejected GPU (NVML) reading 500000 °C (outside 1-125 °C); used as no reading`), so it also shows in Diagnostics under warnings and errors; after 20 from one source in 10 minutes, further ones are counted and summed up in one line. Statistics and Auto switching get the cleaned values too.
+
+### Security
+RogControl runs as administrator and starts at logon without a prompt, so any program running as you could have used it to gain administrator rights. Two security reviews found these ways in; all are closed.
+- **Data moves to `%ProgramData%\RogControl`**, which only administrators can change: settings, profiles, recordings, logs, test results and y-cruncher. Your data is copied from `%APPDATA%\RogControl` once at the first start. Editing these files by hand now needs administrator rights.
+- **Program folder:** the starter locks a folder of RogControl's own so only administrators can change it, and warns when RogControl sits in a shared folder or a folder others can rename. Recommended place: `C:\Program Files\RogControl`.
+- **System tools** (powercfg, wevtutil, schtasks, shutdown, explorer, nvidia-smi) are always started from Windows' own folders, never by bare name. **winget** is taken only from its protected install folder.
+- **Profiles** can no longer set the y-cruncher path, the test load or the charge-limit device. y-cruncher is only started from RogControl's data folder (Download y-cruncher) or Program Files.
+- **Hardware values are checked right before they are sent:** the charge limit only goes to the battery setting; fan safety temperature and curves are clamped and the fans always run at 100% from 90 °C; SMU power limits have hard caps (145 W, 60–95 °C, 240 A); SMU commands are refused when the shared hardware lock is not available. Curve Optimizer values stay 0 or negative, as before.
+- **Updates:** the repository name is checked, downloads follow only https redirects, links in the program or backup folder stop the update, and the autostart task file no longer passes through the temp folder.
+- **Other:** .NET startup hooks are off and the starter clears variables that could inject code; links open in your normal (not administrator) browser; another program can no longer block RogControl from starting; the release workflow only gets write access where it publishes.
+
+### NVIDIA wake fallback
+- In Ultimate mode the screen sometimes stays black after sleep because the NVIDIA driver does not wake up, and Windows then restarts. RogControl now watches the NVIDIA GPU for 90 seconds after every wake; if it does not recover, it switches the GPU mode to Standard, so the restart comes up on the AMD graphics. At start it also checks the Windows log for such a failed wake and switches for the next start. Optional: restart Windows at once. On by default (Display page, GPU mode card); nothing is changed in dry run.
+
+### New background
+- The window has a dark halftone background: grey dot clouds with a slight red tint in places, darker towards the lower corners. It is drawn for the screen's real resolution, so the dots stay sharp at any display scaling. The title bar and the left menu let it show through; cards stay solid so text is easy to read.
+- The dots and clouds grow with the window (and so with the screen it is maximised on), so the look stays the same from a small window to a full 2560 x 1600 screen. Windows' high-contrast themes get a plain background.
+
 ### Full code review fixes
 A review of every part of the app found these problems; all are fixed. No path could send a positive Curve Optimizer value; the checks are now stricter still.
 - **Crash detection:** RogControl now records which Windows start an undervolt or test step was written in, so a crash and restart within seconds of a write is caught (before, the first minute after a write was blind and the tester could send the crashing value again).

@@ -196,7 +196,12 @@ namespace RogControl
             copyLog.Click += (s, a) => CopyText(Log.Dump());
             folder.Click += (s, a) =>
             {
-                try { Process.Start("explorer.exe", "\"" + Log.Dir + "\""); }
+                try
+                {
+                    string exe = Proc.SystemExe("explorer.exe");
+                    if (exe == null) { _status.Text = "explorer.exe not found. The log folder is " + Log.Dir; return; }
+                    using (Process.Start(new ProcessStartInfo(exe, "\"" + Log.Dir + "\"") { UseShellExecute = false })) { }
+                }
                 catch (Exception ex) { _status.Text = ex.Message; }
             };
 

@@ -9,11 +9,29 @@ namespace RogControl.Services
         // G-Helper uses this ASUS device for the battery charge limit.
         public const uint BatteryLimitDevice = 0x00120057;
 
-        // The device in settings.json (AsusBatteryLimitDeviceId), the same one the battery self-test checks; G-Helper's id otherwise.
+        // Devices the charge limit may be written to: settings.json must not be able to point this write at another
+        // ATKACPI device (CPU temperature limit, fans). Only G-Helper's id is known for the battery limit.
+        static readonly uint[] AllowedDevices = { BatteryLimitDevice };
+
+        static uint? Parse(string id)
+        {
+            try { return Convert.ToUInt32((id ?? "").Trim(), 16); }
+            catch { return null; }
+        }
+
+        public static bool IsAllowedDevice(string id)
+        {
+            var v = Parse(id);
+            return v.HasValue && Array.IndexOf(AllowedDevices, v.Value) >= 0;
+        }
+
+        // The device in settings.json (AsusBatteryLimitDeviceId), the same one the battery self-test checks, if it is on the
+        // allowlist; G-Helper's id otherwise.
         public static uint DeviceOf(AppSettings s)
         {
-            try { return Convert.ToUInt32((s.AsusBatteryLimitDeviceId ?? "").Trim(), 16); }
-            catch { return BatteryLimitDevice; }
+            var v = Parse(s.AsusBatteryLimitDeviceId);
+            if (v.HasValue && Array.IndexOf(AllowedDevices, v.Value) >= 0) return v.Value;
+            return BatteryLimitDevice;
         }
         const string AsusOptKey = @"SOFTWARE\ASUS\ASUS System Control Interface\AsusOptimization\ASUS Keyboard Hotkeys";
         const string ChargingRateName = "ChargingRate";

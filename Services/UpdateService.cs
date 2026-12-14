@@ -8,9 +8,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Linq;
 using System.Reflection;
-using System.Security.AccessControl;
 using System.Security.Cryptography;
-using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -35,8 +33,9 @@ namespace RogControl.Services
     // Checks the latest GitHub Release of the configured repository and can install it.
     // Install: download the RogControl .zip asset and its .sha256 asset (required) into %ProgramData%\RogControl\update\<time>
     // (only Administrators and SYSTEM have access, because the script runs elevated), verify it, extract it, check that the
-    // program folder holds only RogControl files (InstallFolderProblem), then a small cmd script waits for this process to exit,
-    // backs the current folder up to <folder>.previous, mirrors the new files into it (restoring .previous if that fails) and
+    // program folder holds only RogControl files (InstallFolderProblem) and that no link is on its path or in <folder>.previous
+    // (LinkProblem), then a small cmd script waits for this process to exit, backs the current folder up to a fresh admin-only
+    // <folder>.previous, mirrors the new files into it (restoring .previous if that fails) and
     // starts RogControl.exe (the starter) again, which installs missing prerequisites with winget first. Nothing is downloaded or installed while dry run is on.
     public class UpdateService : IDisposable
     {
@@ -158,7 +157,7 @@ namespace RogControl.Services
             try
             {
                 string repo = (s.UpdateRepo ?? "").Trim();
-                if (repo.IndexOf('/') <= 0) { Set("Set the repository as owner/name first."); return info; }
+                if (!ValidRepo(repo)) { Set("Set the repository as owner/name first (letters, digits, '.', '_' and '-' only)."); return info; }
                 Set("Checking " + repo + " ...");
                 var req = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/" + repo + "/releases/latest");
                 req.Headers.Accept.ParseAdd("application/vnd.github+json");
@@ -196,6 +195,13 @@ namespace RogControl.Services
                 Raise();
             }
             return info;
+        }
+
+        // owner/name as GitHub allows them; anything else could point the request at another API path.
+        static bool ValidRepo(string repo)
+        {
+            var parts = repo.Split('/');
+            return parts.Length == 2 && parts.All(p => p.Length > 0 && p != "." && p != ".." && p.All(c => (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-'));
         }
 
         static void Parse(string body, UpdateInfo info)
@@ -250,7 +256,9 @@ namespace RogControl.Services
                     int code = (int)resp.StatusCode;
                     if (code >= 300 && code < 400 && resp.Headers.Location != null)
                     {
-                        url = resp.Headers.Location.IsAbsoluteUri ? resp.Headers.Location.ToString() : new Uri(new Uri(url), resp.Headers.Location).ToString();
+                        var next = resp.Headers.Location.IsAbsoluteUri ? resp.Headers.Location : new Uri(new Uri(url), resp.Headers.Location);
+                        if (next.Scheme != Uri.UriSchemeHttps) { _dlError = "redirect to a non-https address refused"; return false; }
+                        url = next.ToString();
                         auth = false;
                         continue;
                     }
@@ -269,9 +277,12 @@ namespace RogControl.Services
         static string[] Script(string src, string dst, string exe, int pid)
         {
             const string Opt = " /MIR /R:3 /W:2 /NFL /NDL /NJH /NJS /NP >nul";
+            string sys = Environment.SystemDirectory;
             return new[]
             {
                 "@echo off",
+                // Windows tools only from System32, whatever PATH the user set.
+                "set \"PATH=" + sys + ";" + sys + "\\Wbem\"",
                 "chcp 65001 >nul",
                 "set \"SRC=" + src + "\"",
                 "set \"DST=" + dst + "\"",
@@ -285,31 +296,35 @@ namespace RogControl.Services
                 "timeout /t 1 /nobreak >nul",
                 "goto wait",
                 ":copy",
+                // Checked again right before the backup: .previous must not have become a link while the script waited.
+                "fsutil reparsepoint query \"%DST%.previous\" >nul 2>&1",
+                "if not errorlevel 1 goto nobackup",
                 "robocopy \"%DST%\" \"%DST%.previous\"" + Opt,
                 "if errorlevel 8 goto nobackup",
                 // Mirror, so files of an older version (for example of an older .NET) do not stay behind. The old folder is kept in .previous.
                 "robocopy \"%SRC%\" \"%DST%\"" + Opt,
                 "if errorlevel 8 goto fail",
                 "cd /d \"%DST%\"",
-                "start \"\" \"%EXE%\"",
+                // --unattended: nobody started it by hand, so the starter never runs a winget found only on the user's PATH.
+                "start \"\" \"%EXE%\" --unattended",
                 "exit /b 0",
                 ":nobackup",
                 "echo Update not installed: the backup to %DST%.previous failed. Nothing was changed. > \"%DST%.update-failed.txt\"",
                 "cd /d \"%DST%\"",
-                "start \"\" \"%EXE%\"",
+                "start \"\" \"%EXE%\" --unattended",
                 "exit /b 1",
                 ":fail",
                 "robocopy \"%DST%.previous\" \"%DST%\"" + Opt,
                 "if errorlevel 8 goto norestore",
                 "echo Update copy failed. The previous version was restored from %DST%.previous > \"%DST%.update-failed.txt\"",
                 "cd /d \"%DST%\"",
-                "start \"\" \"%EXE%\"",
+                "start \"\" \"%EXE%\" --unattended",
                 "exit /b 1",
                 // No parenthesised blocks: a ')' in the folder name would end them.
                 ":norestore",
                 "echo Update copy failed and the previous version could not be restored. It is in %DST%.previous > \"%DST%.update-failed.txt\"",
                 "cd /d \"%DST%\"",
-                "start \"\" \"%EXE%\"",
+                "start \"\" \"%EXE%\" --unattended",
                 "exit /b 1"
             };
         }
@@ -326,32 +341,6 @@ namespace RogControl.Services
                 }
             }
             catch { }
-        }
-
-        static readonly SecurityIdentifier Admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
-        static readonly SecurityIdentifier SystemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
-
-        // Full control for Administrators and SYSTEM only, inherited by everything inside, nothing inherited from the parent.
-        static DirectorySecurity AdminOnly(bool owner)
-        {
-            var ds = new DirectorySecurity();
-            ds.SetAccessRuleProtection(true, false);
-            foreach (var sid in new[] { Admins, SystemSid })
-                ds.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-            if (owner) ds.SetOwner(Admins);
-            return ds;
-        }
-
-        // Creates the folder admin-only, or, when it exists, checks that it is a real folder owned by Administrators or SYSTEM
-        // (a folder a user made in ProgramData is owned by that user and is refused) and sets the admin-only access again.
-        static void SecureDir(string path)
-        {
-            var di = new DirectoryInfo(path);
-            if (!di.Exists) { di.Create(AdminOnly(true)); di.Refresh(); }
-            if ((di.Attributes & FileAttributes.ReparsePoint) != 0) throw new IOException(path + " is a link, not a folder. Delete it and try again.");
-            var o = di.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier));
-            if (o == null || (!o.Equals(Admins) && !o.Equals(SystemSid))) throw new IOException(path + " is not owned by Administrators. Delete it and try again.");
-            di.SetAccessControl(AdminOnly(false));
         }
 
         static readonly string[] ExeTypes = { ".exe", ".msi", ".com", ".bat", ".cmd", ".ps1", ".vbs", ".lnk" };
@@ -401,6 +390,22 @@ namespace RogControl.Services
             return null;
         }
 
+        // The script backs the folder up with robocopy /MIR into <folder>.previous, as administrator. A link there (or anywhere on
+        // the program folder's path) would send that copy, and the delete of extra files, somewhere else. Null when there is none.
+        static string LinkProblem(string dst)
+        {
+            for (var di = new DirectoryInfo(dst); di != null; di = di.Parent)
+                if (di.Exists && (di.Attributes & FileAttributes.ReparsePoint) != 0) return "the folder " + di.FullName + " on the program folder's path is a link";
+            string prev = dst + ".previous";
+            if (File.Exists(prev)) return prev + " is a file, not a folder";
+            var p = new DirectoryInfo(prev);
+            if (!p.Exists) return null;
+            if ((p.Attributes & FileAttributes.ReparsePoint) != 0) return prev + " is a link, not a folder";
+            foreach (var e in p.EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0, IgnoreInaccessible = false }))
+                if ((e.Attributes & FileAttributes.ReparsePoint) != 0) return prev + " contains the link " + e.FullName;
+            return null;
+        }
+
         static bool IsCulture(string n)
         {
             try { return n.Length >= 2 && n.Length <= 10 && System.Globalization.CultureInfo.GetCultureInfo(n, true) != null; }
@@ -426,14 +431,12 @@ namespace RogControl.Services
                 try { Directory.SetCurrentDirectory(AppContext.BaseDirectory); } catch { }
                 if (info.ShaUrl.Length == 0) return Set("The release has no " + info.AssetName + ".sha256 file, so the download cannot be verified. Update cancelled.");
                 // The script runs elevated, so its files must not be writable by a normal user (%TEMP% is): stage them in an admin-only folder.
-                string data = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
-                string baseDir = System.IO.Path.Combine(data, "RogControl", "update");
-                SecureDir(System.IO.Path.Combine(data, "RogControl"));
-                SecureDir(baseDir);
+                string baseDir = System.IO.Path.Combine(Log.Dir, "update");
+                SecureFolder.Secure(baseDir);
                 CleanOld(baseDir);
                 string work = System.IO.Path.Combine(baseDir, DateTime.Now.ToString("yyyyMMdd-HHmmss"));
                 if (Directory.Exists(work)) return Set("An update folder of this second already exists. Try again.");
-                new DirectoryInfo(work).Create(AdminOnly(true));
+                new DirectoryInfo(work).Create(SecureFolder.AdminOnly(true));
                 string zip = System.IO.Path.Combine(work, "update.zip");
                 Set("Downloading " + info.AssetName + " ...");
                 if (!await Download(info.AssetUrl, s.UpdateToken, zip)) return Set("Download failed: " + _dlError);
@@ -464,11 +467,23 @@ namespace RogControl.Services
                     Log.Warn("Update not installed into " + dst + ": " + problem);
                     return Set("Update not installed: the program folder " + dst + " is not a folder of its own (" + problem + "). The update replaces everything in that folder, so move RogControl into a folder that holds only RogControl and try again.");
                 }
+                string link = LinkProblem(dst);
+                if (link != null)
+                {
+                    Log.Warn("Update not installed into " + dst + ": " + link);
+                    return Set("Update not installed: " + link + ". The elevated update would follow it, so nothing was changed. Remove it (or move RogControl into a folder of its own, for example C:\\Program Files\\RogControl) and try again.");
+                }
+                // A fresh admin-only backup folder: an old one may have been changed by a user, and it is restored if the copy fails.
+                string prev = dst + ".previous";
+                if (Directory.Exists(prev)) Directory.Delete(prev, true);
+                new DirectoryInfo(prev).Create(SecureFolder.ProgramAcl());
                 // Restart through the starter: it installs a newer .NET (or other prerequisite) the new version needs before it starts it.
                 string exe = System.IO.Path.Combine(dst, "RogControl.exe");
                 string cmd = System.IO.Path.Combine(work, "update.cmd");
                 File.WriteAllLines(cmd, Script(src, dst, exe, Environment.ProcessId), new UTF8Encoding(false));
-                Process.Start(new ProcessStartInfo("cmd.exe", "/c \"\"" + cmd + "\"\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = work });
+                string cmdExe = Proc.SystemExe("cmd");
+                if (cmdExe == null) return Set("cmd.exe was not found in System32. Update cancelled.");
+                Process.Start(new ProcessStartInfo(cmdExe, "/c \"\"" + cmd + "\"\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = work });
                 Log.Info("Installing " + info.Tag + ": RogControl exits now; the old version is kept in " + dst + ".previous");
                 Set("Installing " + info.Tag + " - RogControl restarts now.");
                 var _ = System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(_exit));

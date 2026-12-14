@@ -66,6 +66,108 @@ namespace RogControl.Services
         public static extern int GetPowerLimit(IntPtr device, out uint milliwatts);
     }
 
+    // Temperatures a sensor can really report. Anything outside (NVML or nvidia-smi have reported values like 500000 °C
+    // right after a wake or while the driver resets) is treated as "no reading", never as heat.
+    public static class TempSanity
+    {
+        public const double Min = 1, Max = 125;
+        public static bool Plausible(double t) { return !double.IsNaN(t) && !double.IsInfinity(t) && t >= Min && t <= Max; }
+
+        static readonly System.Collections.Generic.Dictionary<string, RejectLog> Logs = new System.Collections.Generic.Dictionary<string, RejectLog>();
+
+        // The reading if it is possible, otherwise NaN; a rejected reading is written to the log (see RejectLog).
+        public static double Check(string source, double raw)
+        {
+            if (Plausible(raw) || double.IsNaN(raw)) return raw;
+            For(source).Write("rejected " + source + " reading " + raw.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)
+                + " °C (outside " + Min + "-" + Max + " °C); used as no reading");
+            return double.NaN;
+        }
+
+        internal static RejectLog For(string source)
+        {
+            lock (Logs)
+            {
+                RejectLog l;
+                if (!Logs.TryGetValue(source, out l)) Logs[source] = l = new RejectLog(source);
+                return l;
+            }
+        }
+    }
+
+    // Writes rejected sensor readings to the log one by one. After 20 in 10 minutes from one source, further ones are only
+    // counted and summed up in one line when the 10 minutes are over, so a sensor stuck on nonsense cannot flood the log.
+    public sealed class RejectLog
+    {
+        const int Limit = 20;
+        readonly string _source;
+        readonly object _gate = new object();
+        DateTime _windowStart = DateTime.MinValue;
+        int _logged, _suppressed;
+        string _last = "";
+
+        public RejectLog(string source) { _source = source; }
+
+        public void Write(string text)
+        {
+            lock (_gate)
+            {
+                var now = DateTime.UtcNow;
+                if (now - _windowStart >= TimeSpan.FromMinutes(10))
+                {
+                    if (_suppressed > 0) Log.Warn("Sensors: " + _suppressed + " more " + _source + " readings were rejected in 10 minutes; the last: " + _last);
+                    _suppressed = 0;
+                    _windowStart = now;
+                    _logged = 0;
+                }
+                if (_logged < Limit)
+                {
+                    _logged++;
+                    Log.Warn("Sensors: " + text + (_logged == Limit ? " (" + Limit + " in 10 minutes: further " + _source + " rejections are counted and summed up)" : ""));
+                    return;
+                }
+                _suppressed++;
+                _last = text;
+            }
+        }
+    }
+
+    // Removes single glitches from a temperature series: a value outside TempSanity is dropped (NaN), and a jump of more
+    // than MaxJump degrees from the last accepted value is held back for up to two polls. If the new level stays, it is
+    // taken (a real fast rise is only delayed by two polls; the fan failsafe in the firmware covers that time).
+    public sealed class TempFilter
+    {
+        const double MaxJump = 25;
+        readonly string _name;
+        double _last = double.NaN;
+        int _held;
+        readonly RejectLog _log;
+
+        public TempFilter(string name) { _name = name; _log = TempSanity.For(name + " (filter)"); }
+
+        public double Accept(double raw)
+        {
+            if (!TempSanity.Plausible(raw))
+            {
+                if (!double.IsNaN(raw)) Warn("rejected " + _name + " reading " + raw.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " °C (outside " + TempSanity.Min + "-" + TempSanity.Max + " °C); used as no reading");
+                _last = double.NaN;
+                _held = 0;
+                return double.NaN;
+            }
+            if (!double.IsNaN(_last) && Math.Abs(raw - _last) > MaxJump && _held < 2)
+            {
+                _held++;
+                Warn("rejected " + _name + " reading " + raw.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " °C (jump from " + _last.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " °C, held back " + _held + " of 2); kept " + _last.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " °C");
+                return _last;
+            }
+            _held = 0;
+            _last = raw;
+            return raw;
+        }
+
+        void Warn(string text) { _log.Write(text); }
+    }
+
     public class SensorService : IDisposable
     {
         Computer _pc;
@@ -132,7 +234,9 @@ namespace RogControl.Services
                         int idx; int thr;
                         if (s.SensorType == SensorType.Temperature)
                         {
-                            if (v <= 0 || v > 125 || name.IndexOf("Distance", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                            if (v <= 0 || name.IndexOf("Distance", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                            // Above 125 °C is a broken reading, not heat: logged and skipped.
+                            if (double.IsNaN(TempSanity.Check("CPU sensor '" + name + "'", v))) continue;
                             if (double.IsNaN(r.MaxTemp) || v > r.MaxTemp) r.MaxTemp = v;
                             if (TryCore(name, out idx, out thr)) Core(cores, idx).Temp = v;
                             else r.Temps.Add(new KeyValuePair<string, double>(name, v));
@@ -263,7 +367,7 @@ namespace RogControl.Services
                 uint t;
                 if (Nvml.GetUtil(_nvmlDev, out u) != 0 || Nvml.GetTemp(_nvmlDev, 0, out t) != 0) { _nvmlInit = false; return false; }
                 r.Util = (int)u.Gpu;
-                r.Temp = t;
+                r.Temp = TempSanity.Check("GPU (NVML)", t);
                 uint mw;
                 // Power is optional: some drivers do not report it while the GPU sleeps.
                 try
@@ -300,7 +404,8 @@ namespace RogControl.Services
                 string first = o.Split('\n')[0];
                 var parts = first.Split(',');
                 r.Util = int.Parse(parts[0].Trim(), CultureInfo.InvariantCulture);
-                r.Temp = double.Parse(parts[1].Trim(), CultureInfo.InvariantCulture);
+                double gt;
+                r.Temp = double.TryParse(parts[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out gt) ? TempSanity.Check("GPU (nvidia-smi)", gt) : double.NaN;
                 double w;
                 if (parts.Length > 2 && double.TryParse(parts[2].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out w)) r.PowerW = w;
                 if (parts.Length > 3 && double.TryParse(parts[3].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out w)) r.LimitW = w;

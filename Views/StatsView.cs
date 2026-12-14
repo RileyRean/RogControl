@@ -95,7 +95,7 @@ namespace RogControl
                 _auto,
                 _recState,
                 Ui.Advanced(Ui.Stack(
-                    Ui.Note("Recordings are kept in %APPDATA%\\RogControl\\recordings as CSV: one line per sample with the time, the power mode, the game or heavy work, the temperatures, clocks, load, power, fan speeds, battery and every core's clock, temperature and load. Empty cells were not measured."),
+                    Ui.Note("Recordings are kept in %ProgramData%\\RogControl\\recordings as CSV: one line per sample with the time, the power mode, the game or heavy work, the temperatures, clocks, load, power, fan speeds, battery and every core's clock, temperature and load. Empty cells were not measured."),
                     Ui.Buttons(folder, delete)), "Recordings folder"),
                 _status)));
 
@@ -134,7 +134,13 @@ namespace RogControl
             _source.SelectionChanged += (s, a) => { if (!_filling) Open(); };
             folder.Click += (s, a) =>
             {
-                try { System.IO.Directory.CreateDirectory(Recorder.Dir); Process.Start("explorer.exe", "\"" + Recorder.Dir + "\""); }
+                try
+                {
+                    System.IO.Directory.CreateDirectory(Recorder.Dir);
+                    string exe = Proc.SystemExe("explorer.exe");
+                    if (exe == null) { _status.Text = "explorer.exe not found. The recordings are in " + Recorder.Dir; return; }
+                    using (Process.Start(new ProcessStartInfo(exe, "\"" + Recorder.Dir + "\"") { UseShellExecute = false })) { }
+                }
                 catch (Exception ex) { _status.Text = ex.Message; }
             };
             delete.Click += (s, a) =>

@@ -8,10 +8,24 @@ namespace RogControl.Services
     {
         readonly WinForms.NotifyIcon _icon;
         readonly MainWindow _win;
+        static TrayService _current;
+
+        // A balloon from the tray icon; safe to call from any thread, ignored before the tray exists.
+        public static void Notify(string title, string text)
+        {
+            var t = _current;
+            if (t == null) return;
+            UI(() =>
+            {
+                try { t._icon.ShowBalloonTip(15000, title, text.Length > 250 ? text.Substring(0, 247) + "..." : text, WinForms.ToolTipIcon.Warning); }
+                catch { }
+            });
+        }
 
         public TrayService(MainWindow win)
         {
             _win = win;
+            _current = this;
             var menu = new WinForms.ContextMenuStrip();
             menu.Items.Add("Open RogControl", null, (s, e) => UI(() => _win.ShowFromTray()));
             menu.Items.Add("Mode: Auto", null, (s, e) => UI(() => _win.SetMode(UserMode.Auto)));

@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -23,14 +25,76 @@ namespace RogControl.Launcher
     static class Program
     {
         const string AppExe = "RogControl.App.exe";
-        const string SingleInstance = "RogControl_SingleInstance";
         const string StarterInstance = "RogControl_Starter";
         // The .NET major version RogControl.App is built for. Change it together with the TargetFramework in RogControl.csproj.
         const int DotnetMajor = 10;
         const string DotnetDownload = "https://dotnet.microsoft.com/download/dotnet/10.0";
 
-        static string DataDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RogControl"); } }
-        static string StatePath { get { return Path.Combine(DataDir, "prerequisites.txt"); } }
+        static readonly SecurityIdentifier Admins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        static readonly SecurityIdentifier SystemSid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        static readonly SecurityIdentifier UsersSid = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+        static readonly SecurityIdentifier CreatorOwner = new SecurityIdentifier(WellKnownSidType.CreatorOwnerSid, null);
+        static readonly SecurityIdentifier TrustedInstaller = new SecurityIdentifier("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");
+
+        // Set by the autostart task and the updater: nobody started this by hand, so no winget from the user's PATH.
+        static bool _unattended;
+
+        static readonly object DataGate = new object();
+        static bool _dataChecked;
+        static string _data;
+
+        // %ProgramData%\RogControl, the app's data folder (Services/SecureFolder.cs): only Administrators and SYSTEM have access.
+        // Created admin-only when missing; used only while it is a real folder (no link) owned by Administrators or SYSTEM.
+        // Otherwise null and the starter reads and writes nothing there (the app renames such a folder and makes a new one).
+        // The app copies the data of older versions from %APPDATA%\RogControl.
+        static string DataDir
+        {
+            get
+            {
+                lock (DataGate)
+                {
+                    if (!_dataChecked) { _dataChecked = true; _data = SecureData(); }
+                    return _data;
+                }
+            }
+        }
+
+        static string StatePath { get { return DataDir == null ? null : Path.Combine(DataDir, "prerequisites.txt"); } }
+
+        static DirectorySecurity AdminOnly()
+        {
+            var ds = new DirectorySecurity();
+            ds.SetAccessRuleProtection(true, false);
+            foreach (var sid in new[] { Admins, SystemSid })
+                ds.AddAccessRule(new FileSystemAccessRule(sid, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            ds.SetOwner(Admins);
+            return ds;
+        }
+
+        static string SecureData()
+        {
+            try
+            {
+                string root = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+                if (IsLink(root)) return null;
+                string dir = Path.Combine(root, "RogControl");
+                var di = new DirectoryInfo(dir);
+                if (!di.Exists)
+                {
+                    if (File.Exists(dir)) return null;
+                    di.Create(AdminOnly());
+                    di.Refresh();
+                }
+                if ((di.Attributes & FileAttributes.ReparsePoint) != 0) return null;
+                var o = di.GetAccessControl(AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier));
+                if (o == null || (!o.Equals(Admins) && !o.Equals(SystemSid))) return null;
+                di.SetAccessControl(AdminOnly());
+                return dir;
+            }
+            catch { return null; }
+        }
+
+        static bool IsLink(string path) { return (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0; }
 
         static Prereq[] List()
         {
@@ -69,15 +133,18 @@ namespace RogControl.Launcher
             string dir = AppDomain.CurrentDomain.BaseDirectory;
             string app = Path.Combine(dir, AppExe);
             bool force = args.Contains("--prereqs-now");
-            var pass = args.Where(a => a != "--prereqs-now" && !a.StartsWith("--wait-pid=")).ToArray();
+            _unattended = args.Contains("--unattended");
+            var pass = args.Where(a => a != "--prereqs-now" && a != "--unattended" && !a.StartsWith("--wait-pid=")).ToArray();
 
             // 'Check now' from the app: wait until the app has closed, so no file or driver of a prerequisite is in use.
             string waitArg = args.FirstOrDefault(a => a.StartsWith("--wait-pid="));
             int waitPid;
-            if (waitArg != null && int.TryParse(waitArg.Substring(11), out waitPid)) WaitForExit(waitPid);
+            if (waitArg != null && int.TryParse(waitArg.Substring(11), out waitPid)) WaitForExit(waitPid, app);
+
+            CheckProgramFolder(dir);
 
             // RogControl already runs: hand over to it (it ends itself as a second instance). Nothing is installed while it runs.
-            if (AppRunning()) return Start(app, pass);
+            if (AppRunning(app)) return Start(app, pass);
 
             try { EnsurePrerequisites(force); }
             catch (Exception ex) { Log("ERROR", "Prerequisite check failed: " + ex.Message); }
@@ -94,7 +161,8 @@ namespace RogControl.Launcher
                     + (Directory.Exists(prev) ? Environment.NewLine + Environment.NewLine + "The previous RogControl version is kept in " + prev + "." : "")
                     + Environment.NewLine + Environment.NewLine + "Open the download page now?",
                     "RogControl", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
-                if (r == DialogResult.Yes) { try { Process.Start(DotnetDownload); } catch { } }
+                // Through Explorer, so the browser does not run as administrator.
+                if (r == DialogResult.Yes) { try { Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), "\"" + DotnetDownload + "\""); } catch { } }
                 return 1;
             }
             return Start(app, pass);
@@ -110,6 +178,7 @@ namespace RogControl.Launcher
             try
             {
                 var psi = new ProcessStartInfo(app, string.Join(" ", args.Select(Quote))) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(app) };
+                CleanEnvironment(psi);
                 Process.Start(psi);
                 return 0;
             }
@@ -123,22 +192,239 @@ namespace RogControl.Launcher
 
         static string Quote(string a) { return a.IndexOf(' ') >= 0 ? "\"" + a + "\"" : a; }
 
-        static bool AppRunning()
+        // Variables from the user's environment that make .NET load code into a process (startup hooks, profilers) or change
+        // how its runtime works. The app and winget run as administrator, so they start without them.
+        static void CleanEnvironment(ProcessStartInfo psi)
         {
-            Mutex m;
-            if (!Mutex.TryOpenExisting(SingleInstance, out m)) return false;
-            m.Dispose();
-            return true;
+            var drop = psi.EnvironmentVariables.Keys.Cast<string>().Where(k => new[] { "DOTNET_", "CORECLR_", "COR_", "COMPlus_" }.Any(x => k.StartsWith(x, StringComparison.OrdinalIgnoreCase))).ToList();
+            foreach (var k in drop) psi.EnvironmentVariables.Remove(k);
+            if (drop.Count > 0) Log("INFO", "Not passed on to " + Path.GetFileName(psi.FileName) + ": " + string.Join(", ", drop));
         }
 
-        static void WaitForExit(int pid)
+        // The app's single-instance mutex (App.SingleInstanceName): per session and user.
+        static string SingleInstanceName()
+        {
+            using (var id = WindowsIdentity.GetCurrent()) return @"Local\RogControl_SingleInstance_" + id.User.Value;
+        }
+
+        static bool AppRunning(string app)
+        {
+            Mutex m;
+            try
+            {
+                if (!Mutex.TryOpenExisting(SingleInstanceName(), out m)) return false;
+                m.Dispose();
+            }
+            catch (UnauthorizedAccessException) { }
+            // Any program of the same user can take that name: it counts only while RogControl.App really runs from this folder.
+            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(AppExe)))
+                using (p)
+                {
+                    try { if (string.Equals(Path.GetFullPath(p.MainModule.FileName), Path.GetFullPath(app), StringComparison.OrdinalIgnoreCase)) return true; }
+                    catch { return true; }
+                }
+            return false;
+        }
+
+        static void WaitForExit(int pid, string app)
         {
             try
             {
                 using (var p = Process.GetProcessById(pid)) p.WaitForExit(30000);
             }
             catch { }
-            for (int i = 0; i < 30 && AppRunning(); i++) Thread.Sleep(500);
+            for (int i = 0; i < 30 && AppRunning(app); i++) Thread.Sleep(500);
+        }
+
+        // ---------- program folder ----------
+
+        // The autostart task runs RogControl.exe as administrator without asking, so nobody but administrators may change the
+        // program folder. A folder made under C:\ (or another drive) lets every user change it. Such a folder is locked down
+        // when it holds only RogControl (the updater's rule); otherwise, and when a folder above it can be renamed by a user,
+        // a message asks to move RogControl into a folder of its own.
+        static void CheckProgramFolder(string dir)
+        {
+            try
+            {
+                string full = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar);
+                string above = PathProblem(full);
+                string writer = TreeWriter(full, 0);
+                string why = above;
+                if (writer != null)
+                {
+                    string notOwn = NotOwnFolder(full);
+                    if (notOwn != null) why = writer + " can change it, and it is not a folder of RogControl's own (" + notOwn + "), so its access rights were left as they are";
+                    else
+                    {
+                        int n = LockDown(full);
+                        string still = TreeWriter(full, 0);
+                        Log(still == null ? "INFO" : "WARN", "Program folder " + full + " could be changed by " + writer + "; access set to Administrators and SYSTEM full control, Users read and execute, owner Administrators (" + n + " entries)" + (still == null ? "" : ", but " + still + " can still change it"));
+                        if (still != null && why == null) why = still + " can change it, also after its access rights were reset";
+                    }
+                }
+                if (why == null) return;
+                Log("WARN", "Program folder " + full + " is not safe: " + why);
+                MessageBox.Show("RogControl runs as administrator, also when Windows starts, but other programs can change its program folder" + Environment.NewLine + full + Environment.NewLine + Environment.NewLine
+                    + "Reason: " + why + "." + Environment.NewLine + Environment.NewLine
+                    + "Move RogControl into a folder of its own that only administrators can change, for example C:\\Program Files\\RogControl, and start it from there (Start with Windows follows it)." + Environment.NewLine + Environment.NewLine
+                    + "RogControl starts now anyway.", "RogControl", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+            catch (Exception ex) { Log("WARN", "Program folder check failed: " + ex.Message); }
+        }
+
+        const int GenericAll = 0x10000000, GenericWrite = 0x40000000;
+        const FileSystemRights WriteRights = FileSystemRights.WriteData | FileSystemRights.AppendData | FileSystemRights.WriteExtendedAttributes
+            | FileSystemRights.WriteAttributes | FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles
+            | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
+
+        static bool Trusted(IdentityReference id)
+        {
+            var sid = id as SecurityIdentifier;
+            return sid != null && (sid.Equals(Admins) || sid.Equals(SystemSid) || sid.Equals(TrustedInstaller));
+        }
+
+        static string Name(IdentityReference id)
+        {
+            if (id == null) return "nobody";
+            try { return id.Translate(typeof(NTAccount)).Value; } catch { return id.Value; }
+        }
+
+        // Who other than Administrators, SYSTEM, TrustedInstaller and CREATOR OWNER holds one of the rights (or owns it, which
+        // allows changing its access); null when nobody. self: only entries that apply to this object, not only to its children.
+        static string Writer(FileSystemSecurity sec, int rights, bool self, bool owner)
+        {
+            var o = sec.GetOwner(typeof(SecurityIdentifier));
+            if (owner && !Trusted(o)) return Name(o) + " (owner)";
+            foreach (FileSystemAccessRule r in sec.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+            {
+                if (r.AccessControlType != AccessControlType.Allow || ((int)r.FileSystemRights & rights) == 0) continue;
+                if (self && (r.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
+                if (Trusted(r.IdentityReference) || r.IdentityReference.Equals(CreatorOwner)) continue;
+                return Name(r.IdentityReference);
+            }
+            return null;
+        }
+
+        // The folder (including what its entries pass on to new files), then every file and folder in it; links are not followed.
+        static string TreeWriter(string dir, int depth)
+        {
+            string w = Writer(Directory.GetAccessControl(dir), (int)WriteRights | GenericAll | GenericWrite, false, true);
+            if (w != null) return w + (depth == 0 ? "" : " (" + dir + ")");
+            if (depth > 8) return null;
+            foreach (var f in Directory.GetFiles(dir))
+            {
+                if (IsLink(f)) continue;
+                w = Writer(File.GetAccessControl(f), (int)WriteRights | GenericAll | GenericWrite, true, true);
+                if (w != null) return w + " (" + Path.GetFileName(f) + ")";
+            }
+            foreach (var d in Directory.GetDirectories(dir))
+            {
+                if (IsLink(d)) continue;
+                w = TreeWriter(d, depth + 1);
+                if (w != null) return w;
+            }
+            return null;
+        }
+
+        // A link on the path, or a user who can rename the program folder or a folder above it (and put another one in its place).
+        static string PathProblem(string full)
+        {
+            for (var d = new DirectoryInfo(full); d != null; d = d.Parent)
+            {
+                if ((d.Attributes & FileAttributes.ReparsePoint) != 0) return d.FullName + " is a link";
+                if (d.FullName.TrimEnd(Path.DirectorySeparatorChar).Equals(full, StringComparison.OrdinalIgnoreCase)) continue;
+                bool root = d.Parent == null;
+                // On a parent: deleting children (renames the folder below); on a folder below the root: delete, access or owner changes.
+                int rights = (int)FileSystemRights.DeleteSubdirectoriesAndFiles | GenericAll
+                    | (root ? 0 : (int)(FileSystemRights.Delete | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership));
+                string w = Writer(d.GetAccessControl(), rights, true, !root);
+                if (w != null) return w + " can rename or replace " + d.FullName + " or the folders in it";
+            }
+            return null;
+        }
+
+        static readonly string[] ExeTypes = { ".exe", ".msi", ".com", ".bat", ".cmd", ".ps1", ".vbs", ".lnk" };
+        static readonly string[] BuildTypes = { ".dll", ".pdb", ".json", ".config" };
+
+        // The updater's InstallFolderProblem (Services/UpdateService.cs) without a release to compare with: not a drive root or a
+        // Windows or user folder, no link, no program file but RogControl's, no folder but runtimes and language folders, at
+        // most 3 other files (RogControl's own are .dll, .pdb, .json and .config). Null when it looks like RogControl's own folder.
+        static string NotOwnFolder(string full)
+        {
+            string root = (Path.GetPathRoot(full) ?? "").TrimEnd(Path.DirectorySeparatorChar);
+            if (full.Length <= root.Length) return "it is the root of a drive";
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var known = new[]
+            {
+                home, Path.Combine(home, "Downloads"),
+                Environment.GetFolderPath(Environment.SpecialFolder.Desktop), Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonDesktopDirectory), Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments),
+                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                Environment.GetFolderPath(Environment.SpecialFolder.System), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),
+                Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), Environment.GetEnvironmentVariable("ProgramW6432") ?? "", Path.GetTempPath()
+            };
+            if (known.Any(k => k.Length > 0 && string.Equals(k.TrimEnd(Path.DirectorySeparatorChar), full, StringComparison.OrdinalIgnoreCase)))
+                return "it is a Windows or user folder";
+            var cultures = new HashSet<string>(System.Globalization.CultureInfo.GetCultures(System.Globalization.CultureTypes.AllCultures).Select(c => c.Name).Where(n => n.Length > 0), StringComparer.OrdinalIgnoreCase);
+            foreach (var d in Directory.GetDirectories(full))
+            {
+                string n = Path.GetFileName(d);
+                if (IsLink(d)) return "it contains the link '" + n + "'";
+                if (n.Equals("runtimes", StringComparison.OrdinalIgnoreCase) || cultures.Contains(n)) continue;
+                return "it contains the folder '" + n + "', which is not part of RogControl";
+            }
+            var foreign = new List<string>();
+            foreach (var f in Directory.GetFiles(full))
+            {
+                string n = Path.GetFileName(f), ext = Path.GetExtension(n);
+                if (IsLink(f)) return "it contains the link '" + n + "'";
+                if (n.Equals("RogControl.exe", StringComparison.OrdinalIgnoreCase) || n.Equals(AppExe, StringComparison.OrdinalIgnoreCase)) continue;
+                if (ExeTypes.Contains(ext, StringComparer.OrdinalIgnoreCase)) return "it contains the program file '" + n + "', which is not part of RogControl";
+                if (!BuildTypes.Contains(ext, StringComparer.OrdinalIgnoreCase)) foreign.Add(n);
+            }
+            if (foreign.Count > 3) return "it contains " + foreign.Count + " files that are not part of RogControl (" + string.Join(", ", foreign.Take(5)) + (foreign.Count > 5 ? ", ..." : "") + ")";
+            return null;
+        }
+
+        // Owner Administrators; Administrators and SYSTEM full control, Users read and execute; nothing inherited from above.
+        // Everything inside gets owner Administrators and only what it inherits from the folder. Returns the number of entries.
+        static int LockDown(string full)
+        {
+            var ds = new DirectorySecurity();
+            ds.SetOwner(Admins);
+            ds.SetAccessRuleProtection(true, false);
+            const InheritanceFlags All = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+            ds.AddAccessRule(new FileSystemAccessRule(Admins, FileSystemRights.FullControl, All, PropagationFlags.None, AccessControlType.Allow));
+            ds.AddAccessRule(new FileSystemAccessRule(SystemSid, FileSystemRights.FullControl, All, PropagationFlags.None, AccessControlType.Allow));
+            ds.AddAccessRule(new FileSystemAccessRule(UsersSid, FileSystemRights.ReadAndExecute, All, PropagationFlags.None, AccessControlType.Allow));
+            Directory.SetAccessControl(full, ds);
+            return 1 + ResetInside(full, 0);
+        }
+
+        static int ResetInside(string dir, int depth)
+        {
+            int n = 0;
+            foreach (var f in Directory.GetFiles(dir))
+            {
+                if (IsLink(f)) continue;
+                var fs = new FileSecurity();
+                fs.SetOwner(Admins);
+                fs.SetAccessRuleProtection(false, false);
+                File.SetAccessControl(f, fs);
+                n++;
+            }
+            if (depth > 8) return n;
+            foreach (var d in Directory.GetDirectories(dir))
+            {
+                if (IsLink(d)) continue;
+                var ds = new DirectorySecurity();
+                ds.SetOwner(Admins);
+                ds.SetAccessRuleProtection(false, false);
+                Directory.SetAccessControl(d, ds);
+                n += 1 + ResetInside(d, depth + 1);
+            }
+            return n;
         }
 
         // ---------- what is installed ----------
@@ -182,10 +468,59 @@ namespace RogControl.Launcher
 
         // ---------- winget ----------
 
+        // winget.exe from the App Installer package folder under %ProgramFiles%\WindowsApps (owned by TrustedInstaller), found
+        // through the machine-wide package list in HKLM; the highest version wins. Same code as PrerequisiteService.WingetPath.
+        static string PackageWinget()
+        {
+            const string Key = @"SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\PackageRepository\Packages";
+            string pf = Environment.GetEnvironmentVariable("ProgramW6432");
+            if (string.IsNullOrEmpty(pf)) pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string apps = Path.Combine(pf, "WindowsApps") + Path.DirectorySeparatorChar;
+            Version best = null;
+            string found = null;
+            try
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(Key))
+                {
+                    if (k == null) return null;
+                    foreach (var name in k.GetSubKeyNames())
+                    {
+                        // Microsoft.DesktopAppInstaller_<version>_x64__8wekyb3d8bbwe
+                        var p = name.Split('_');
+                        Version v;
+                        if (p.Length != 5 || p[0] != "Microsoft.DesktopAppInstaller" || p[2] != "x64" || p[3].Length != 0 || p[4] != "8wekyb3d8bbwe" || !Version.TryParse(p[1], out v)) continue;
+                        string dir;
+                        using (var sub = k.OpenSubKey(name)) dir = sub == null ? null : sub.GetValue("Path") as string;
+                        if (string.IsNullOrEmpty(dir)) continue;
+                        dir = Path.GetFullPath(dir);
+                        if (!dir.StartsWith(apps, StringComparison.OrdinalIgnoreCase)) continue;
+                        string exe = Path.Combine(dir, "winget.exe");
+                        if (File.Exists(exe) && (best == null || v > best)) { best = v; found = exe; }
+                    }
+                }
+            }
+            catch { }
+            return found;
+        }
+
+        static string[] _winget;
+
+        // The package's winget. Only when that is not found and the user started RogControl by hand (and so agreed to the
+        // administrator prompt), also the winget on the user's PATH, which any program of the user could replace.
+        static string[] WingetCandidates()
+        {
+            if (_winget != null) return _winget;
+            string pkg = PackageWinget();
+            if (pkg != null) _winget = new[] { pkg };
+            else if (_unattended) { _winget = new string[0]; Log("WARN", "winget of the App Installer package not found; the winget on the user's PATH is only used when RogControl is started by hand"); }
+            else { _winget = new[] { "winget", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "winget.exe") }; Log("WARN", "winget of the App Installer package not found; using the winget on the user's PATH (started by hand)"); }
+            return _winget;
+        }
+
         static int Winget(string args, int timeoutMs, out string output)
         {
             output = "";
-            foreach (var exe in new[] { "winget", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "winget.exe") })
+            foreach (var exe in WingetCandidates())
             {
                 try
                 {
@@ -195,6 +530,7 @@ namespace RogControl.Launcher
                         RedirectStandardOutput = true, RedirectStandardError = true,
                         StandardOutputEncoding = Encoding.UTF8
                     };
+                    CleanEnvironment(psi);
                     using (var p = Process.Start(psi))
                     {
                         var so = p.StandardOutput.ReadToEndAsync();
@@ -207,7 +543,7 @@ namespace RogControl.Launcher
                 }
                 catch (System.ComponentModel.Win32Exception) { continue; }
             }
-            output = "winget was not found (install 'App Installer' from the Microsoft Store)";
+            output = "winget was not found (install or update 'App Installer' from the Microsoft Store)";
             return -2;
         }
 
@@ -235,6 +571,7 @@ namespace RogControl.Launcher
         {
             try
             {
+                if (DataDir == null) return true;
                 string f = Path.Combine(DataDir, "settings.json");
                 if (!File.Exists(f)) return true;
                 var m = Regex.Match(File.ReadAllText(f), "\"PrereqAutoUpdate\"\\s*:\\s*(true|false)", RegexOptions.IgnoreCase);
@@ -250,7 +587,7 @@ namespace RogControl.Launcher
             var d = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                if (File.Exists(StatePath))
+                if (StatePath != null && File.Exists(StatePath))
                     foreach (var line in File.ReadAllLines(StatePath))
                     {
                         int i = line.IndexOf('=');
@@ -330,7 +667,7 @@ namespace RogControl.Launcher
             sb.AppendLine("checked=" + DateTime.Now.ToString("o"));
             sb.AppendLine("pending=");
             foreach (var p in list) sb.AppendLine(p.WingetId + "=" + (p.Installed() ?? "missing"));
-            try { Directory.CreateDirectory(DataDir); File.WriteAllText(StatePath, sb.ToString()); } catch { }
+            try { if (StatePath != null) File.WriteAllText(StatePath, sb.ToString()); } catch { }
             Log("INFO", "Prerequisites checked with winget: " + (updated.Count == 0 ? "all up to date" : "updated " + string.Join(", ", updated)));
         }
 
@@ -339,8 +676,9 @@ namespace RogControl.Launcher
         {
             try
             {
-                Directory.CreateDirectory(DataDir);
-                File.AppendAllText(Path.Combine(DataDir, "log.txt"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " [" + level + "] Starter: " + m + Environment.NewLine);
+                string d = DataDir;
+                if (d == null) return;
+                File.AppendAllText(Path.Combine(d, "log.txt"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " [" + level + "] Starter: " + m + Environment.NewLine);
             }
             catch { }
         }

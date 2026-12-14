@@ -14,9 +14,7 @@ namespace RogControl
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
-            bool created;
-            _mutex = new Mutex(true, "RogControl_SingleInstance", out created);
-            if (!created) { Shutdown(); return; }
+            if (!SingleInstance()) { Shutdown(); return; }
             if (!PawnIoCheck.Confirm()) { Shutdown(); return; }
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             _win = new MainWindow();
@@ -41,6 +39,7 @@ namespace RogControl
             Updater.Start();
             PrerequisiteService.Start(_win.Engine);
             CoreTuner.Init(_win.Engine);
+            GpuWakeGuard.Init(_win.Engine);
             if (_win.Engine.Settings.StartWithWindows) System.Threading.Tasks.Task.Run(() => StartupService.EnsureTarget());
             // Without this, hiding the window to the tray on close would block Windows logoff and shutdown.
             // The crash-guard marker is removed at once, because Windows may end the process before OnExit has finished.
@@ -48,6 +47,52 @@ namespace RogControl
             SessionEnding += (s, a) => { TuningGuard.Disarm(); CoreTuner.SessionEnding(); if (_win != null) _win.Exiting = true; };
             _tray = new TrayService(_win);
             if (!_win.Engine.Settings.StartMinimized) _win.Show();
+        }
+
+        // Per user (the SID is in the name); Launcher/Program.cs checks the same name. Any process of this user can create or
+        // lock this name, so an existing or locked mutex only ends this start when another RogControl.App really runs.
+        internal static string SingleInstanceName
+        {
+            get
+            {
+                string sid = "unknown";
+                try { using (var id = System.Security.Principal.WindowsIdentity.GetCurrent()) sid = id.User != null ? id.User.Value : sid; } catch { }
+                return @"Local\RogControl_SingleInstance_" + sid;
+            }
+        }
+
+        bool SingleInstance()
+        {
+            string name = SingleInstanceName;
+            string why;
+            try
+            {
+                bool created;
+                _mutex = new Mutex(true, name, out created);
+                if (created) return true;
+                why = "already exists";
+            }
+            catch (System.Exception ex) { why = "cannot be opened (" + ex.GetType().Name + ": " + ex.Message + ")"; }
+            if (OtherInstanceRuns())
+            {
+                Log.Info("RogControl is already running (" + name + " " + why + "); this start ends.");
+                return false;
+            }
+            Log.Warn("Single-instance mutex " + name + " " + why + ", but no other RogControl.App runs: another program holds it. Starting anyway.");
+            return true;
+        }
+
+        static bool OtherInstanceRuns()
+        {
+            int me = System.Environment.ProcessId;
+            string self = System.IO.Path.GetFileNameWithoutExtension(System.Environment.ProcessPath ?? "RogControl.App");
+            bool found = false;
+            foreach (var p in System.Diagnostics.Process.GetProcessesByName(self))
+            {
+                try { if (p.Id != me) found = true; }
+                finally { p.Dispose(); }
+            }
+            return found;
         }
 
         protected override void OnExit(ExitEventArgs e)

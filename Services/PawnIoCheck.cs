@@ -33,10 +33,54 @@ namespace RogControl.Services
                 "PawnIO required", System.Windows.MessageBoxButton.YesNoCancel, System.Windows.MessageBoxImage.Warning);
             if (r == System.Windows.MessageBoxResult.Yes)
             {
-                try { Process.Start(new ProcessStartInfo("https://pawnio.eu") { UseShellExecute = true }); } catch { }
+                OpenLink.Open("https://pawnio.eu");
                 return false;
             }
             return r == System.Windows.MessageBoxResult.No;
+        }
+    }
+
+    // Opens a web page or a Windows Settings page as the signed-in user, not as administrator: explorer.exe started from the
+    // elevated app hands the address to the running desktop shell, so the browser does not run elevated. Only https:// and
+    // ms-settings: addresses. If that fails, the address is copied to the clipboard. Call on the UI thread.
+    public static class OpenLink
+    {
+        public static bool Open(string uri)
+        {
+            uri = (uri ?? "").Trim();
+            if (Allowed(uri))
+            {
+                string exe = Proc.SystemExe("explorer.exe");
+                if (exe != null)
+                {
+                    try
+                    {
+                        using (Process.Start(new ProcessStartInfo(exe, "\"" + uri + "\"") { UseShellExecute = false })) { }
+                        return true;
+                    }
+                    catch (Exception ex) { Log.Warn("Could not open " + uri + ": " + ex.Message); }
+                }
+                else Log.Warn("Could not open " + uri + ": explorer.exe not found");
+            }
+            else Log.Warn("Not opened (only https:// and ms-settings: addresses): " + uri);
+            string copied = "";
+            try { System.Windows.Clipboard.SetText(uri); copied = "\n\nThe address was copied to the clipboard; paste it into your browser."; } catch { }
+            System.Windows.MessageBox.Show("Could not open " + uri + "." + copied, "RogControl", System.Windows.MessageBoxButton.OK, System.Windows.MessageBoxImage.Information);
+            return false;
+        }
+
+        static bool Allowed(string uri)
+        {
+            if (uri.Length == 0 || uri.Length > 2000) return false;
+            foreach (char c in uri) if (char.IsWhiteSpace(c) || char.IsControl(c) || c == '"') return false;
+            const string settings = "ms-settings:";
+            if (uri.StartsWith(settings, StringComparison.OrdinalIgnoreCase))
+            {
+                for (int i = settings.Length; i < uri.Length; i++) if (!char.IsLetterOrDigit(uri[i]) && uri[i] != '-') return false;
+                return uri.Length > settings.Length;
+            }
+            Uri u;
+            return Uri.TryCreate(uri, UriKind.Absolute, out u) && u.Scheme == Uri.UriSchemeHttps;
         }
     }
 }

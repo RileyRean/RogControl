@@ -203,6 +203,9 @@ namespace RogControl
         readonly TextBlock _state = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
         readonly WrapPanel _buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         readonly TextBlock _note = Ui.Status();
+        readonly CheckBox _guard = Ui.Check("If the NVIDIA GPU does not wake up from sleep in Ultimate mode, switch to Standard so the AMD graphics drive the screen");
+        readonly CheckBox _guardRestart = Ui.Check("Then restart Windows at once (otherwise the AMD graphics take over at the next restart)", 22);
+        readonly TextBlock _guardState = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap };
 
         public GpuModeCard(MainWindow w)
         {
@@ -214,12 +217,52 @@ namespace RogControl
                 _state,
                 _buttons,
                 GeneralExtras.Warning("A GPU mode change needs a Windows restart."),
+                Ui.Section("NVIDIA wake fallback"),
+                _guard,
+                _guardRestart,
+                _guardState,
+                Ui.Advanced(Ui.Stack(
+                    Ui.Note("In Ultimate mode the laptop screen hangs on the NVIDIA GPU. If its driver does not come back after sleep, the screen stays black and Windows restarts. The screen cannot be moved to the AMD graphics while Windows runs, but the GPU mode set now is used at the next start."),
+                    Ui.Note("After every wake in Ultimate mode RogControl watches the NVIDIA GPU for 90 seconds: the NVIDIA driver must answer and drive the main screen. If it does not recover within about a minute, the GPU mode is set to Standard, so the restart that follows comes up on the AMD graphics. At start RogControl also looks in the Windows log for an unexpected shutdown shortly after a wake with NVIDIA display driver errors, and then sets Standard for the next start."),
+                    Ui.Note("Standard (Optimus) still uses the NVIDIA GPU for games; only G-Sync on the laptop screen needs Ultimate. Switch back with the button above. Nothing is changed while dry run is on.")), "How the wake fallback works"),
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("G-Sync on the laptop screen needs Ultimate mode, because only then is the panel connected to the NVIDIA GPU; turn it on afterwards in the NVIDIA Control Panel (Display > Set up G-SYNC). In Standard mode the AMD graphics drive the screen; Adaptive-Sync / FreeSync is then set in AMD Software."),
                     Ui.Note("Ultimate uses more power on battery, and Eco mode (NVIDIA off, Power tab) is not possible in Ultimate. External monitors on ports wired to the NVIDIA GPU keep G-Sync in both modes.")), "About G-Sync and the GPU modes"),
                 _note);
             Probe();
             Shell.WhenShown(this, Probe);
+            _guard.Click += (s, a) => SaveGuard();
+            _guardRestart.Click += (s, a) => SaveGuard();
+            GpuWakeGuard.Changed += () => Dispatcher.BeginInvoke(new Action(() => { ShowGuard(); Probe(); }));
+            SettingsEvents.Replaced += LoadGuard;
+            LoadGuard();
+        }
+
+        void LoadGuard()
+        {
+            var s = _w.Engine.Settings;
+            _guard.IsChecked = s.GpuWakeGuard;
+            _guardRestart.IsChecked = s.GpuWakeGuardRestart;
+            _guardRestart.IsEnabled = s.GpuWakeGuard;
+            ShowGuard();
+        }
+
+        void SaveGuard()
+        {
+            var s = _w.Engine.Settings;
+            s.GpuWakeGuard = _guard.IsChecked == true;
+            s.GpuWakeGuardRestart = _guardRestart.IsChecked == true;
+            _guardRestart.IsEnabled = s.GpuWakeGuard;
+            ConfigService.Save(s);
+        }
+
+        void ShowGuard()
+        {
+            var last = GpuWakeGuard.Last;
+            string history = last.Time > DateTime.MinValue
+                ? "Last failed wake: " + last.Time.ToString("d MMM HH:mm") + " - " + last.Reason + (last.Switched ? " (switched to Standard)" : "") + "."
+                : "No failed wake recorded.";
+            _guardState.Text = (GpuWakeGuard.Status.Length > 0 ? GpuWakeGuard.Status + " " : "") + history;
         }
 
         void Probe()
@@ -301,7 +344,12 @@ namespace RogControl
             var restart = MessageBox.Show("The GPU mode changes at the next restart.\n\nRestart Windows now?", "GPU mode", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (restart == MessageBoxResult.Yes)
             {
-                try { Process.Start(new ProcessStartInfo("shutdown", "/r /t 5") { UseShellExecute = false, CreateNoWindow = true }); }
+                try
+                {
+                    string exe = Proc.SystemExe("shutdown.exe");
+                    if (exe == null) _note.Text = "Accepted. shutdown.exe was not found: restart Windows yourself.";
+                    else using (Process.Start(new ProcessStartInfo(exe, "/r /t 5") { UseShellExecute = false, CreateNoWindow = true })) { }
+                }
                 catch (Exception ex) { _note.Text = "Restart failed: " + ex.Message + ". Restart Windows yourself."; }
             }
         }
@@ -359,10 +407,7 @@ namespace RogControl
             _w.Engine.SettingsChanged();
         }
 
-        static void Open(string uri)
-        {
-            try { Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true }); }
-            catch (Exception ex) { Log.Warn("Could not open " + uri + ": " + ex.Message); }
-        }
+        // Through the user's own desktop shell, not as administrator.
+        static void Open(string uri) { OpenLink.Open(uri); }
     }
 }

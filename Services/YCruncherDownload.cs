@@ -13,7 +13,7 @@ namespace RogControl.Services
 {
     // Downloads y-cruncher (Alexander J. Yee, freeware) from the author's GitHub releases when the user asks for it, checks the
     // zip's SHA-256 against the digest GitHub publishes for the asset (or the pinned value of a known release), unpacks it to
-    // %LOCALAPPDATA%\RogControl\y-cruncher\<version> and picks the binary built for this processor. Nothing is ever run here.
+    // %ProgramData%\RogControl\y-cruncher\<version> (admin-only, because the elevated app runs it for the core tests) and picks the binary built for this processor. Nothing is ever run here.
     public static class YCruncherDownload
     {
         const string LatestApi = "https://api.github.com/repos/Mysticial/y-cruncher/releases/latest";
@@ -33,7 +33,7 @@ namespace RogControl.Services
 
         public static string Dir
         {
-            get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "RogControl", "y-cruncher"); }
+            get { return Path.Combine(Log.Dir, "y-cruncher"); }
         }
 
         sealed class Release
@@ -55,7 +55,7 @@ namespace RogControl.Services
                 return existing;
             }
 
-            Directory.CreateDirectory(Dir);
+            SecureFolder.Secure(Dir);
             string zip = Path.Combine(Dir, Safe(rel.Tag) + ".zip.part");
             try
             {
