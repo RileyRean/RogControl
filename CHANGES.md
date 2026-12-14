@@ -51,6 +51,9 @@ None of the changes below has been run on a real laptop yet. The code has not be
 - The mouse wheel scrolls the page also over text boxes, unless the box itself still has text to scroll.
 - Live values (CPU tab, power limits, dashboard tiles) only update while their section is on screen, as before with tabs.
 
+### New background
+- The window has a dark halftone background: grey dot clouds with a slight red tint in places, darker towards the lower corners. It is drawn for the screen's real resolution, so the dots stay sharp at any display scaling. The title bar and the left menu let it show through; cards stay solid so text is easy to read.
+
 ### Full code review fixes
 A review of every part of the app found these problems; all are fixed. No path could send a positive Curve Optimizer value; the checks are now stricter still.
 - **Crash detection:** RogControl now records which Windows start an undervolt or test step was written in, so a crash and restart within seconds of a write is caught (before, the first minute after a write was blind and the tester could send the crashing value again).

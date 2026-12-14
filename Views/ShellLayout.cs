@@ -138,6 +138,13 @@ namespace RogControl
 
                 // The menu takes 180 px, so the window starts wider and cannot get as narrow as with tabs.
                 w.MinWidth = Math.Max(w.MinWidth, 900);
+                // Halftone background behind everything; the title bar and the menu let it show through.
+                var backdrop = new Backdrop();
+                Grid.SetRowSpan(backdrop, Math.Max(1, root.RowDefinitions.Count));
+                root.Children.Insert(0, backdrop);
+                w.Background = new SolidColorBrush(Backdrop.BaseColor);
+                var titleBar = root.Children.OfType<Grid>().FirstOrDefault(g => Grid.GetRow(g) == 0);
+                if (titleBar != null) titleBar.Background = UiExtras.Br("#B30E0E10");
                 if (w.Width < 1100) w.Width = 1100;
                 AddSearch(root, w);
                 if (Sections.Count > 0) Sections[0].Nav.IsChecked = true;
@@ -273,7 +280,7 @@ namespace RogControl
             }
             return new Border
             {
-                Background = UiExtras.Br("#17171A"),
+                Background = UiExtras.Br("#A6121214"),
                 BorderBrush = UiExtras.Br("#2E2F36"),
                 BorderThickness = new Thickness(0, 0, 1, 0),
                 Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list, Focusable = false }
