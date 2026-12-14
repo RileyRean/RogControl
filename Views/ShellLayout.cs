@@ -274,16 +274,9 @@ namespace RogControl
             {
                 var sec = s;
                 string group;
-                if (SectionPlan.GroupStart.TryGetValue(sec.Name, out group))
-                    list.Children.Add(new TextBlock
-                    {
-                        Text = group.ToUpperInvariant(),
-                        FontSize = 11,
-                        FontWeight = FontWeights.SemiBold,
-                        Foreground = Ui.Muted,
-                        Margin = new Thickness(12, list.Children.Count == 0 ? 4 : 14, 0, 4)
-                    });
-                var rb = new RadioButton { Content = sec.Name, GroupName = "ShellNav", Style = style };
+                if (SectionPlan.GroupStart.TryGetValue(sec.Name, out group)) list.Children.Add(GroupHeading(group, list.Children.Count == 0));
+                // Sections are indented under their group and a little smaller and softer, so the groups stand out.
+                var rb = new RadioButton { Content = sec.Name, GroupName = "ShellNav", Style = style, FontSize = 13, Foreground = UiExtras.Br("#C4C4CA"), Margin = new Thickness(10, 0, 0, 0) };
                 rb.Click += (o, a) => ScrollTo(sec.Root, 0);
                 sec.Nav = rb;
                 list.Children.Add(rb);
@@ -295,6 +288,22 @@ namespace RogControl
                 BorderThickness = new Thickness(0, 0, 1, 0),
                 Child = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list, Focusable = false }
             };
+        }
+
+        // A group heading in the left menu: bold white capitals with a red mark in front and a line after, clearly above the
+        // sections listed under it.
+        static FrameworkElement GroupHeading(string group, bool first)
+        {
+            var row = new DockPanel { Margin = new Thickness(4, first ? 4 : 20, 4, 6), LastChildFill = true };
+            var mark = new Border { Width = 3, Height = 14, CornerRadius = new CornerRadius(1.5), Background = UiExtras.Br("#E22E3A"), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            var text = new TextBlock { Text = group.ToUpperInvariant(), FontSize = 13, FontWeight = FontWeights.Bold, Foreground = UiExtras.Br("#F4F4F6"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+            var line = new Border { Height = 1, Background = UiExtras.Br("#3A3B42"), VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(mark, Dock.Left);
+            DockPanel.SetDock(text, Dock.Left);
+            row.Children.Add(mark);
+            row.Children.Add(text);
+            row.Children.Add(line);
+            return row;
         }
 
         static void ScrollTo(FrameworkElement el, double above)

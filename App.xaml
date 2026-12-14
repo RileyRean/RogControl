@@ -198,7 +198,7 @@
                     <ControlTemplate TargetType='RadioButton'>
                         <Grid Margin='0,1'>
                             <Border x:Name='B' Background='Transparent' CornerRadius='6' Padding='12,7'>
-                                <ContentPresenter VerticalAlignment='Center'/>
+                                <ContentPresenter x:Name='C' VerticalAlignment='Center'/>
                             </Border>
                             <Border x:Name='Bar' Width='3' HorizontalAlignment='Left' Margin='0,7' CornerRadius='2' Background='#E22E3A' Visibility='Collapsed'/>
                         </Grid>
@@ -209,6 +209,7 @@
                                 <Setter TargetName='B' Property='Background' Value='#2E2F36'/>
                                 <Setter TargetName='Bar' Property='Visibility' Value='Visible'/>
                                 <Setter Property='FontWeight' Value='SemiBold'/>
+                                <Setter TargetName='C' Property='TextElement.Foreground' Value='#FFFFFF'/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
