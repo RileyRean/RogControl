@@ -186,7 +186,7 @@ namespace RogControl
 
         static string FilePath
         {
-            get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RogControl", "power-limits.json"); }
+            get { return System.IO.Path.Combine(Log.Dir, "power-limits.json"); }
         }
 
         public static void Load()

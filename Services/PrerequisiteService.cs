@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using Microsoft.Win32;
 
 namespace RogControl.Services
 {
@@ -56,6 +57,41 @@ namespace RogControl.Services
             return ReadState().TryGetValue("pending", out v) ? v.Split(new[] { ',' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).ToList() : new List<string>();
         }
 
+        // winget.exe from the App Installer package folder under %ProgramFiles%\WindowsApps (owned by TrustedInstaller), found
+        // through the machine-wide package list in HKLM; the highest installed version wins. The winget on the user's PATH
+        // (%LOCALAPPDATA%\Microsoft\WindowsApps) can be replaced by any program of the user, so the elevated app never runs it.
+        // Null when not found. The starter (Launcher/Program.cs) has the same code.
+        public static string WingetPath()
+        {
+            const string Key = @"SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\PackageRepository\Packages";
+            string apps = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps") + Path.DirectorySeparatorChar;
+            Version best = null;
+            string found = null;
+            try
+            {
+                using (var k = Registry.LocalMachine.OpenSubKey(Key))
+                {
+                    if (k == null) return null;
+                    foreach (var name in k.GetSubKeyNames())
+                    {
+                        // Microsoft.DesktopAppInstaller_<version>_x64__8wekyb3d8bbwe
+                        var p = name.Split('_');
+                        Version v;
+                        if (p.Length != 5 || p[0] != "Microsoft.DesktopAppInstaller" || p[2] != "x64" || p[3].Length != 0 || p[4] != "8wekyb3d8bbwe" || !Version.TryParse(p[1], out v)) continue;
+                        string dir;
+                        using (var sub = k.OpenSubKey(name)) dir = sub == null ? null : sub.GetValue("Path") as string;
+                        if (string.IsNullOrEmpty(dir)) continue;
+                        dir = Path.GetFullPath(dir);
+                        if (!dir.StartsWith(apps, StringComparison.OrdinalIgnoreCase)) continue;
+                        string exe = Path.Combine(dir, "winget.exe");
+                        if (File.Exists(exe) && (best == null || v > best)) { best = v; found = exe; }
+                    }
+                }
+            }
+            catch (Exception ex) { Log.Debug("winget not looked up: " + ex.Message); }
+            return found;
+        }
+
         public static void Start(Engine e)
         {
             // First look a few minutes after start, then every hour whether a day has passed; after an incomplete check, again after 6 hours.
@@ -73,11 +109,13 @@ namespace RogControl.Services
                 _lastTry = DateTime.Now;
                 var pending = new List<string>();
                 var unsure = new List<string>();
+                string winget = WingetPath();
+                if (winget == null) return "winget was not found; prerequisites are not checked (install or update 'App Installer' from the Microsoft Store).";
                 foreach (var id in Ids)
                 {
                     string o;
-                    int c = Proc.Run("winget", "list --id " + id + Common + " --upgrade-available", out o, 120000);
-                    if (c == -2) return "winget was not found; prerequisites are not checked (install 'App Installer' from the Microsoft Store).";
+                    int c = Proc.Run(winget, "list --id " + id + Common + " --upgrade-available", out o, 120000);
+                    if (c == -2) return "winget could not be started (" + o + "); prerequisites are not checked.";
                     // 0 lists the package when an update exists; NoneFound means no update. Anything else (timeout, source error) is no answer.
                     if (c == 0 && o.IndexOf(id, StringComparison.OrdinalIgnoreCase) >= 0) pending.Add(id);
                     else if (c != 0 && c != NoneFound) unsure.Add(id + " (exit " + c + ")");

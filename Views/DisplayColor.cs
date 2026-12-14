@@ -57,7 +57,7 @@ namespace RogControl
 
         static string FilePath
         {
-            get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RogControl", "display-color.json"); }
+            get { return System.IO.Path.Combine(Log.Dir, "display-color.json"); }
         }
 
         public static void Load()

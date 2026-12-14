@@ -17,6 +17,8 @@
     <Version>21.0.0</Version>
     <!-- The starter is its own project. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);Launcher/**</DefaultItemExcludes>
+    <!-- The app runs elevated: never load assemblies named in DOTNET_STARTUP_HOOKS from the user's environment. -->
+    <StartupHookSupport>false</StartupHookSupport>
   </PropertyGroup>
     <ItemGroup>
       <Resource Include="Assets\RogControl.ico" />

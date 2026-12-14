@@ -296,10 +296,22 @@ namespace RogControl.Services
                 var fi = new FileInfo(full);
                 if (!fi.Exists) return "file not found (" + exe + ")";
                 if (fi.LinkTarget != null) return "a link, not the binary itself (" + exe + ")";
+                // Only from a folder ordinary programs cannot change: RogControl's own data folder (Download y-cruncher) or
+                // Program Files. A copy in Downloads or %LOCALAPPDATA% could be swapped and would then run as administrator.
+                if (!Inside(full, Log.Dir) && !Inside(full, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles))
+                    && !Inside(full, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)))
+                    return "only a y-cruncher from 'Download y-cruncher' (RogControl's data folder) or from Program Files is started, because RogControl runs as administrator (" + exe + ")";
                 return null;
             }
             catch (Exception ex) { return "path not usable (" + exe + "): " + ex.Message; }
         }
+        static bool Inside(string path, string folder)
+        {
+            if (string.IsNullOrEmpty(folder)) return false;
+            string f = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
+            return path.StartsWith(f, StringComparison.OrdinalIgnoreCase);
+        }
+
         public string Name { get { return "y-cruncher (" + Path.GetFileNameWithoutExtension(_exe) + ")"; } }
 
         // The y-cruncher binaries for this folder (y-cruncher.exe's folder, or its Binaries subfolder).

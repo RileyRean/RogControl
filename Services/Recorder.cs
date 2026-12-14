@@ -31,7 +31,7 @@ namespace RogControl.Services
     }
 
     // Keeps the last hour of samples in memory and, while recording, writes every sample to a CSV file in
-    // %APPDATA%\RogControl\recordings. Each line is written at once, so a recording survives a crash up to its last sample.
+    // %ProgramData%\RogControl\recordings (Log.Dir). Each line is written at once, so a recording survives a crash up to its last sample.
     // CSV: invariant culture, empty cell = not measured; it opens in Excel or any spreadsheet.
     public static class Recorder
     {

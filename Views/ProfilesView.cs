@@ -20,7 +20,7 @@ namespace RogControl
         public ColorValues DisplayColor { get; set; }
     }
 
-    // Profiles are files in %APPDATA%\RogControl\profiles. Loading one copies its values over the current settings,
+    // Profiles are files in %ProgramData%\RogControl\profiles (Log.Dir). Loading one copies its values over the current settings,
     // except the values below, which belong to this PC or are safety switches and never come from a profile.
     public static class ProfileStore
     {

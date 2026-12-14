@@ -15,10 +15,8 @@ namespace RogControl.Services
         public static bool Verbose;
         public static event Action<string> Line;
 
-        public static string Dir
-        {
-            get { return System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "RogControl"); }
-        }
+        // %ProgramData%\RogControl, admin-only (SecureFolder): settings, profiles, recordings, test state and logs.
+        public static string Dir { get { return SecureFolder.Data; } }
         static string FilePath { get { return System.IO.Path.Combine(Dir, "log.txt"); } }
 
         public static void Debug(string m) { if (Verbose) Write("DEBUG", m); }
@@ -44,6 +42,8 @@ namespace RogControl.Services
 
         static void Write(string level, string m)
         {
+            // Resolved before the lock: the first use of the folder may write log lines itself.
+            string dir = Dir;
             string key = level + "|" + m;
             var lines = new List<string>();
             lock (Gate)
@@ -58,7 +58,7 @@ namespace RogControl.Services
                 if (Buffer.Length > 60000) Buffer.Remove(0, 15000);
                 try
                 {
-                    Directory.CreateDirectory(Dir);
+                    Directory.CreateDirectory(dir);
                     Rotate();
                     File.AppendAllText(FilePath, string.Join(Environment.NewLine, lines) + Environment.NewLine);
                 }

@@ -161,8 +161,10 @@ namespace RogControl.Services
             l.Add(Check(ENV, "Prerequisites (.NET, winget, starter)", () =>
             {
                 string starter = System.IO.Path.Combine(AppContext.BaseDirectory, "RogControl.exe");
-                string o;
-                int c = Proc.Run("winget", "--version", out o, 15000);
+                // Only the winget of the App Installer package folder; the one on the user's PATH is never run elevated.
+                string o = "";
+                string winget = PrerequisiteService.WingetPath();
+                int c = winget == null ? -4 : Proc.Run(winget, "--version", out o, 15000);
                 string t = ".NET " + Environment.Version + ", winget " + (c == 0 ? o.Trim() : "not found") + ", starter " + (File.Exists(starter) ? "present" : "missing");
                 if (!File.Exists(starter)) return W(t, "Start RogControl through RogControl.exe so prerequisites are installed and updated");
                 if (c != 0) return W(t, "Install 'App Installer' from the Microsoft Store; without winget prerequisites are not installed or updated");
@@ -174,7 +176,8 @@ namespace RogControl.Services
                 Directory.CreateDirectory(Log.Dir);
                 File.WriteAllText(p, "x");
                 File.Delete(p);
-                return P(Log.Dir);
+                if (SecureFolder.Problem != null) return W(Log.Dir + ": " + SecureFolder.Problem, "Delete the renamed or untrusted folder once you no longer need it");
+                return P(Log.Dir + " (Administrators and SYSTEM only)");
             }));
 
             l.Add(Check(SEN, "PawnIO driver", () => PawnIoCheck.IsInstalled() ? P("Detected") : F("Not detected", "Install PawnIO from pawnio.eu (needed for CPU temperature)")));
