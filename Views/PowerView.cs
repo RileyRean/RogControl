@@ -87,7 +87,6 @@ namespace RogControl
         // Windows CPU limits and Eco
         readonly CheckBox _chkCap = Ui.Check("Windows CPU limits: cap the maximum processor state and set the energy preference (does not touch CPU power limits)");
         readonly TextBox _tbCapS = Ui.Number(), _tbEppS = Ui.Number(), _tbCapP = Ui.Number(), _tbEppP = Ui.Number();
-        readonly CheckBox _chkEco = Ui.Check("In Silent switch off the NVIDIA GPU (ASUS Eco mode: AMD graphics only)");
 
         // Games and heavy work
         readonly TextBox _tbSteam = new TextBox { VerticalContentAlignment = VerticalAlignment.Center };
@@ -343,7 +342,7 @@ namespace RogControl
                 s.UseOverlay = _chkOverlay.IsChecked == true; s.WriteBoostToOverlay = _chkBoostOv.IsChecked == true;
                 s.FirmwareModeEnabled = _chkFw.IsChecked == true;
             };
-            return Card("Power profiles", "What Silent, Balanced and Turbo set; 'Don't change' leaves the Windows value alone. Saved app profiles (all settings) are in the General tab. Nothing is written while dry run is on.", body, save, load);
+            return Card("Power profiles", "What Silent, Balanced and Turbo set; 'Don't change' leaves the Windows value alone. Saved app profiles (all settings) are in the General section. Nothing is written while dry run is on.", body, save, load);
         }
 
         // ---------- energy saver ----------
@@ -442,13 +441,11 @@ namespace RogControl
             return Card("Automatic switching", "Used in Auto mode. Battery and a low-wattage charger always win over the load triggers. Switching the power manager off goes back to Auto and puts boost, CPU limits, the power mode and the NVIDIA GPU back.", body, save, load);
         }
 
-        // ---------- Windows CPU limits and Eco ----------
+        // ---------- Windows CPU limits (Eco mode is in the Graphics section) ----------
         Border BuildExtras()
         {
             var body = Ui.Stack(
                 _chkCap,
-                _chkEco,
-                Ui.Note("Eco turns the NVIDIA GPU back on when a game starts. A game that is already running keeps using AMD graphics until you restart it."),
                 Ui.Advanced(Ui.Stack(
                     Ui.Row("Silent: maximum processor state", _tbCapS, Unit("%")),
                     Ui.Row("Silent: energy preference (100 = efficiency)", _tbEppS),
@@ -461,7 +458,6 @@ namespace RogControl
                 _chkCap.IsChecked = s.SaverCpuCap;
                 _tbCapS.Text = s.SaverMaxCpuPercent.ToString(CultureInfo.InvariantCulture); _tbEppS.Text = s.SaverEpp.ToString(CultureInfo.InvariantCulture);
                 _tbCapP.Text = s.PerformanceMaxCpuPercent.ToString(CultureInfo.InvariantCulture); _tbEppP.Text = s.PerformanceEpp.ToString(CultureInfo.InvariantCulture);
-                _chkEco.IsChecked = s.EcoInSaver;
             };
             Action save = () =>
             {
@@ -469,9 +465,8 @@ namespace RogControl
                 s.SaverCpuCap = _chkCap.IsChecked == true;
                 s.SaverMaxCpuPercent = PI(_tbCapS, 60, 5, 100); s.SaverEpp = PI(_tbEppS, 100, 0, 100);
                 s.PerformanceMaxCpuPercent = PI(_tbCapP, 100, 5, 100); s.PerformanceEpp = PI(_tbEppP, 33, 0, 100);
-                s.EcoInSaver = _chkEco.IsChecked == true;
             };
-            return Card("Windows CPU limits and Eco (optional)", "Off by default. A CPU cap slows the whole PC, so leave it off unless you need it.", body, save, load);
+            return Card("Windows CPU limits (optional)", "Off by default. A CPU cap slows the whole PC, so leave it off unless you need it.", body, save, load);
         }
 
         // ---------- games ----------

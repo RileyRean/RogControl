@@ -50,7 +50,6 @@ namespace RogControl
                 var tabs = App.FindTabs(w);
                 if (tabs == null) { Log.Warn("Extra tabs not added: tab control not found"); return; }
                 var engine = w.Engine;
-                InsertBeforeLast(tabs, "Advanced", new AdvancedView(engine));
                 InsertBeforeLast(tabs, "Self-test and diagnostics", SelfTestAndDiagnostics(tabs, engine));
                 DashboardLayout.Apply(w, tabs);
             }
@@ -209,7 +208,7 @@ namespace RogControl
                 Ui.Title("Diagnostics", _run, copyReport),
                 Ui.Note("Press 'Run diagnostics' while the slowdown or stutter is happening, then copy the report."),
                 Ui.Advanced(Ui.Stack(
-                    Ui.Note("The log files are kept in the log folder. Turn on the verbose log (Advanced tab) for more detail."),
+                    Ui.Note("The log files are kept in the log folder. Turn on the verbose log (CPU and undervolt section) for more detail."),
                     Ui.Buttons(copyLog, folder)), "More log tools"),
                 _status));
             card.Margin = new Thickness(0, 0, 0, 4);
@@ -291,61 +290,6 @@ namespace RogControl
                 Log.Error("Diagnostics failed: " + ex);
             }
             finally { _run.IsEnabled = true; }
-        }
-    }
-
-    // Advanced tab: sensor and log settings, then the Curve Optimizer card.
-    public class AdvancedView : UserControl
-    {
-        readonly Engine _e;
-        readonly TextBox _gpuPoll = Ui.Number();
-        readonly CheckBox _verbose = Ui.Check("Verbose log (adds debug detail such as sensor and powercfg readbacks)");
-        readonly TextBlock _saved = Ui.Status();
-
-        public AdvancedView(Engine e)
-        {
-            _e = e;
-            var p = new StackPanel { Margin = new Thickness(18) };
-
-            var save = new Button { Content = "Apply advanced settings" };
-            save.Click += (s, a) => { Save(); _saved.Text = "Saved " + DateTime.Now.ToString("HH:mm:ss"); };
-            p.Children.Add(Ui.Card(Ui.Stack(
-                Ui.Title("Sensors and log"),
-                Ui.Note("How often the GPU sensors are read and how much detail the log keeps."),
-                Ui.Row("GPU sensor refresh every", _gpuPoll, new TextBlock { Text = "seconds (0 = every poll)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }),
-                _verbose,
-                Ui.Note("Whether the CPU may be limited in Silent while a game runs is set on the Power tab. Variable refresh rate (Windows switch, G-Sync and the GPU mode) is on the Display tab."),
-                Ui.Buttons(save),
-                _saved)));
-
-            p.Children.Add(new CurveOptimizerCard(e));
-
-            Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = p };
-            // Loaded at start and when all settings are replaced, not when scrolled into view (that would drop typed values).
-            SettingsEvents.Replaced += Load;
-            Load();
-        }
-
-        static int ParseInt(string t, int def, int min, int max)
-        {
-            int v;
-            if (!int.TryParse((t ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) return def;
-            return Math.Max(min, Math.Min(max, v));
-        }
-
-        void Load()
-        {
-            var s = _e.Settings;
-            _gpuPoll.Text = s.GpuPollSeconds.ToString(CultureInfo.InvariantCulture);
-            _verbose.IsChecked = s.VerboseLog;
-        }
-
-        void Save()
-        {
-            var s = _e.Settings;
-            s.GpuPollSeconds = ParseInt(_gpuPoll.Text, 6, 0, 120);
-            s.VerboseLog = _verbose.IsChecked == true;
-            _e.SettingsChanged();
         }
     }
 }

@@ -502,6 +502,44 @@ namespace RogControl
                     }
             }
             dc.Pop();
+            // The values next to the pointer, on the graph being pointed at (the others show the line and dots).
+            if (_mouse.HasValue && cur.HasValue && cur.Value >= start && cur.Value <= end) DrawTip(dc, _owner.At(cur.Value), _mouse.Value, w, h);
+        }
+
+        static readonly Brush TipBack = Freeze(new SolidColorBrush(Color.FromArgb(0xF2, 0x1F, 0x1F, 0x23)));
+        static readonly Pen TipEdge = Freeze(new Pen(UiExtras.Br("#3A3D48"), 1));
+
+        static Brush Freeze(Brush b) { b.Freeze(); return b; }
+
+        // A small box beside the pointer: the sample's time, then each series with its colour, name and value.
+        void DrawTip(DrawingContext dc, Sample smp, Point mouse, double w, double h)
+        {
+            if (smp == null) return;
+            var lines = new List<Tuple<Brush, FormattedText>>();
+            lines.Add(Tuple.Create((Brush)null, Text(smp.Time.ToString("HH:mm:ss"), Ui.Muted)));
+            foreach (var s in Series) lines.Add(Tuple.Create(s.Color, Text(s.Name + "  " + Format(s.Get(smp)), Ui.Text)));
+            const double pad = 7, swatch = 12, gap = 2;
+            double tw = lines.Max(l => l.Item2.Width + (l.Item1 != null ? swatch + 5 : 0));
+            double th = lines.Sum(l => l.Item2.Height + gap) - gap;
+            double bw = tw + pad * 2, bh = th + pad * 2;
+            // Right and below the pointer; to the left or above when there is no room.
+            double bx = mouse.X + 14, by = mouse.Y + 12;
+            if (bx + bw > w - 2) bx = mouse.X - 14 - bw;
+            if (by + bh > h - 2) by = Math.Max(2, h - 2 - bh);
+            if (bx < 2) bx = 2;
+            dc.DrawRoundedRectangle(TipBack, TipEdge, new Rect(Math.Round(bx) + 0.5, Math.Round(by) + 0.5, Math.Round(bw), Math.Round(bh)), 5, 5);
+            double y = by + pad;
+            foreach (var l in lines)
+            {
+                double x = bx + pad;
+                if (l.Item1 != null)
+                {
+                    dc.DrawRoundedRectangle(l.Item1, null, new Rect(x, y + l.Item2.Height / 2 - 1.5, swatch, 3), 1.5, 1.5);
+                    x += swatch + 5;
+                }
+                dc.DrawText(l.Item2, new Point(x, y));
+                y += l.Item2.Height + gap;
+            }
         }
 
         void DrawTimes(DrawingContext dc, DateTime start, DateTime end, double pw, double h)
@@ -605,8 +643,10 @@ namespace RogControl
             return start.AddSeconds((end - start).TotalSeconds * f);
         }
 
-        protected override void OnMouseMove(MouseEventArgs e) { _owner.Hover(TimeAt(e.GetPosition(this).X)); }
-        protected override void OnMouseLeave(MouseEventArgs e) { _owner.Hover(null); }
+        Point? _mouse;
+
+        protected override void OnMouseMove(MouseEventArgs e) { _mouse = e.GetPosition(this); _owner.Hover(TimeAt(_mouse.Value.X)); }
+        protected override void OnMouseLeave(MouseEventArgs e) { _mouse = null; _owner.Hover(null); }
         protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e) { _owner.Seek(TimeAt(e.GetPosition(this).X)); e.Handled = true; }
     }
 }

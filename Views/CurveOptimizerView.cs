@@ -72,7 +72,7 @@ namespace RogControl
         }
     }
 
-    // Advanced tab: Curve Optimizer undervolt sent straight to the AMD SMU, for all cores or per core.
+    // CPU and undervolt section: Curve Optimizer undervolt sent straight to the AMD SMU, for all cores or per core.
     public class CurveOptimizerCard : Border
     {
         readonly Engine _e;
@@ -88,7 +88,7 @@ namespace RogControl
         readonly List<TextBox> _cores = new List<TextBox>();
         readonly TextBlock _warn = new TextBlock { Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
         readonly CheckBox _extended = Ui.Check("Allow offsets below -50, down to -100 (beyond the usual Curve Optimizer range)");
-        readonly CheckBox _start = Ui.Check("Apply automatically at start (after the start delay in the General tab) and after sleep");
+        readonly CheckBox _start = Ui.Check("Apply automatically at start (after the start delay below) and after sleep");
         readonly TextBlock _status = Ui.Status();
         readonly Button _read = new Button { Content = "Read from CPU", IsEnabled = false };
         readonly Expander _limits;
@@ -97,7 +97,7 @@ namespace RogControl
         public CurveOptimizerCard(Engine e)
         {
             _e = e;
-            // Same look as Ui.Card (the card is a Border itself so the Advanced tab can hold it directly).
+            // Same look as Ui.Card (the card is a Border itself so a section can hold it directly).
             UiExtras.CardStyle(this, new Thickness(0, 0, 0, 12));
             Padding = new Thickness(14, 10, 14, 12);
             Action<string> warn = m => { _warn.Text = m; _warn.Foreground = Ui.Bad; };
@@ -166,7 +166,7 @@ namespace RogControl
                 Ui.Note("A negative offset lowers the CPU voltage at each clock: less heat and often more boost. Start small (for example -5), test stability for a while, then go lower in small steps."),
                 new TextBlock
                 {
-                    Text = "Too much undervolt makes the PC crash or freeze, usually at idle or under light load. The CPU forgets the values at a restart; the start delay and crash guard in the General tab decide when they are applied again. Dry run only logs what would be sent.",
+                    Text = "Too much undervolt makes the PC crash or freeze, usually at idle or under light load. The CPU forgets the values at a restart; the start delay and crash guard below decide when they are applied again. Dry run only logs what would be sent.",
                     Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4)
                 },
                 _cpu,
@@ -186,7 +186,7 @@ namespace RogControl
             _modeCore.Checked += (s, a) => ShowMode();
             BuildGrid(warn);
             // Typed values are kept when the section is scrolled away and back; they are reloaded only when the saved
-            // values changed elsewhere (for example the CPU tab's 'Use these results') or all settings were replaced.
+            // values changed elsewhere (for example the CPU and undervolt section's 'Use these results') or all settings were replaced.
             Shell.WhenShown(this, () => { if (Saved(_e.Settings) != _loaded) Load(); else ShowStatus(); });
             SettingsEvents.Replaced += Load;
             Load();

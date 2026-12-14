@@ -55,7 +55,7 @@ namespace RogControl.Services
         string SendLocked(AppSettings s, bool dry, bool zero)
         {
             // The Curve Optimizer tester owns the values while it runs; anything else would spoil its results.
-            if (CoreTuner.Active) return Set("Not changed: the Curve Optimizer test is running (CPU tab). Stop it first.");
+            if (CoreTuner.Active) return Set("Not changed: the Curve Optimizer test is running (CPU and undervolt section). Stop it first.");
             if (!s.UvAck && !zero) return Set("Not applied: tick the risk box first.");
             var cores = CpuTopology.Cores;
             var plan = zero ? cores.Select(c => 0).ToList() : Planned(s);

@@ -63,7 +63,7 @@ namespace RogControl.Services
         {
             parent.DropDownItems.Clear();
             var names = RogControl.ProfileStore.Names();
-            if (names.Count == 0) { parent.DropDownItems.Add(new WinForms.ToolStripMenuItem("No profiles saved (General tab)") { Enabled = false }); return; }
+            if (names.Count == 0) { parent.DropDownItems.Add(new WinForms.ToolStripMenuItem("No profiles saved (General section)") { Enabled = false }); return; }
             string active = _win.Engine.Settings.ActiveProfile ?? "";
             var areas = RogControl.ProfileStore.ChangedAreas(_win.Engine.Settings);
             bool changed = areas != null && areas.Count > 0;

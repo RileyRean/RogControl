@@ -167,7 +167,7 @@ namespace RogControl
             w.ReloadAllSettings("after loading a profile");
             Log.Info("Profile '" + name + "' loaded");
             RaiseChanged();
-            string note = s.UvApplyOnStart && !s.UvAck ? " Its undervolt is not applied until you tick the risk box in the Advanced tab." : "";
+            string note = s.UvApplyOnStart && !s.UvAck ? " Its undervolt is not applied until you tick the risk box in the CPU and undervolt section." : "";
             return "Profile '" + name + "' loaded " + DateTime.Now.ToString("HH:mm:ss") + "." + (s.DryRun ? " Dry run is on, so nothing is written to the laptop." : "") + note;
         }
 
@@ -190,7 +190,7 @@ namespace RogControl
         }
 
         // ---------- changed since saved ----------
-        // Not compared: the values a profile never sets, plus the CPU tab's test choices and view options, which change
+        // Not compared: the values a profile never sets, plus the CPU and undervolt section's test choices and view options, which change
         // while you use the app and would mark every profile as changed.
         static bool NotCompared(string n)
         {
@@ -324,7 +324,7 @@ namespace RogControl
         }
     }
 
-    // Card at the top of the General tab: choose, load, save and delete profiles.
+    // Card at the top of the General section: choose, load, save and delete profiles.
     public class ProfileCard : Border
     {
         readonly MainWindow _w;
@@ -479,7 +479,7 @@ namespace RogControl
                 var hit = _list.Items.Cast<string>().FirstOrDefault(n => string.Equals(n, active, StringComparison.CurrentCultureIgnoreCase));
                 _list.SelectedItem = hit;
                 _list.IsEnabled = _list.Items.Count > 0;
-                _note = _list.Items.Count == 0 ? "No profiles saved yet (General tab)." : hit == null ? "Current settings are not a saved profile." : "";
+                _note = _list.Items.Count == 0 ? "No profiles saved yet (General section)." : hit == null ? "Current settings are not a saved profile." : "";
                 _status.Text = _note;
                 _status.Foreground = Ui.Muted;
                 _status.ToolTip = null;

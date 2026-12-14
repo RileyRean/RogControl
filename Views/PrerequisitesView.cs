@@ -8,7 +8,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // General tab: what the starter (RogControl.exe) installs and keeps up to date with winget.
+    // Updates section: what the starter (RogControl.exe) installs and keeps up to date with winget.
     public class PrerequisitesCard : Border
     {
         readonly MainWindow _w;

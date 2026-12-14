@@ -7,6 +7,9 @@ namespace RogControl
     {
         public KeyboardLightingService Kb { get { return _kb; } }
 
+        // 'Reset all settings to defaults' (the Reset section's button).
+        public void ResetAllToDefaults() { BtnReset_Click(null, null); }
+
         // Copies the current settings into the controls of the XAML tabs, so "Save all" never writes stale values back
         // after code changed the settings (for example 'Hand control back to Windows').
         public void ReloadXamlControls() { LoadToUi(); }

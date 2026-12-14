@@ -273,6 +273,16 @@ namespace RogControl
             foreach (var s in Sections)
             {
                 var sec = s;
+                string group;
+                if (SectionPlan.GroupStart.TryGetValue(sec.Name, out group))
+                    list.Children.Add(new TextBlock
+                    {
+                        Text = group.ToUpperInvariant(),
+                        FontSize = 11,
+                        FontWeight = FontWeights.SemiBold,
+                        Foreground = Ui.Muted,
+                        Margin = new Thickness(12, list.Children.Count == 0 ? 4 : 14, 0, 4)
+                    });
                 var rb = new RadioButton { Content = sec.Name, GroupName = "ShellNav", Style = style };
                 rb.Click += (o, a) => ScrollTo(sec.Root, 0);
                 sec.Nav = rb;

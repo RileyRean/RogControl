@@ -12,7 +12,7 @@ namespace RogControl.Services
     // 2) Crash guard: a marker file is written when values are sent to the CPU or firmware and removed when RogControl
     //    closes normally (also at Windows shut down). If the marker is still there after Windows has restarted, the PC
     //    went down while the values were active (crash, freeze, power button), so nothing is applied automatically
-    //    until the user confirms in the General tab.
+    //    until the user confirms in the CPU and undervolt section.
     public static class TuningGuard
     {
         static readonly DateTime AppStartUtc = Process.GetCurrentProcess().StartTime.ToUniversalTime();
@@ -61,7 +61,7 @@ namespace RogControl.Services
                         // A crash found in an earlier session that the user has not confirmed yet.
                         _suspect = true;
                         _suspectAt = ReadTime(CrashPath).ToLocalTime();
-                        Log.Warn("Crash guard: still waiting for your confirmation after the crash of " + _suspectAt.ToString("yyyy-MM-dd HH:mm") + ". Nothing is applied automatically until you confirm in the General tab.");
+                        Log.Warn("Crash guard: still waiting for your confirmation after the crash of " + _suspectAt.ToString("yyyy-MM-dd HH:mm") + ". Nothing is applied automatically until you confirm in the CPU and undervolt section.");
                         return;
                     }
                     if (!File.Exists(MarkerPath)) return;
@@ -76,7 +76,7 @@ namespace RogControl.Services
                         _suspect = true;
                         _suspectAt = armed.ToLocalTime();
                         File.WriteAllText(CrashPath, armed.ToString("o", CultureInfo.InvariantCulture));
-                        Log.Warn("Crash guard: undervolt or power limits were active when Windows last stopped (" + _suspectAt.ToString("yyyy-MM-dd HH:mm") + ") and RogControl did not close normally. Nothing is applied automatically until you confirm in the General tab.");
+                        Log.Warn("Crash guard: undervolt or power limits were active when Windows last stopped (" + _suspectAt.ToString("yyyy-MM-dd HH:mm") + ") and RogControl did not close normally. Nothing is applied automatically until you confirm in the CPU and undervolt section.");
                     }
                 }
                 catch (Exception ex) { Log.Warn("Crash guard check failed: " + ex.Message); }

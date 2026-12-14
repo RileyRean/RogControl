@@ -71,7 +71,7 @@ namespace RogControl.Services
         public TuneSession Tune { get; set; }
     }
 
-    // The CPU tab's tests: a single-core boost test (each core in turn), an all-core test, and the Curve Optimizer tester,
+    // The CPU and undervolt section's tests: a single-core boost test (each core in turn), an all-core test, and the Curve Optimizer tester,
     // which finds the lowest stable value per core like CoreCycler's automatic mode and 1usmus' Hydra do it: one core at a
     // time under a single-thread load with the other cores at values that already passed, so a failure points at that core.
     public static class CoreTuner
@@ -380,8 +380,8 @@ namespace RogControl.Services
         public static string CannotTune(AppSettings s, TuneSession t = null)
         {
             if (s.DryRun) return "Dry run is on: the test has to send Curve Optimizer values. Turn dry run off first.";
-            if (!s.UvAck) return "Tick the undervolt risk box in the Advanced tab first.";
-            if (!s.UvCrashGuard) return "Turn the crash guard on (General tab) first: it keeps a crashing value from being applied again at the next start.";
+            if (!s.UvAck) return "Tick the undervolt risk box in the CPU and undervolt section first.";
+            if (!s.UvCrashGuard) return "Turn the crash guard on (CPU and undervolt section, start-up safety) first: it keeps a crashing value from being applied again at the next start.";
             var smu = RyzenSmu.Shared;
             if (!smu.CanCurve) return "The Curve Optimizer is not available: " + (smu.Error.Length > 0 ? smu.Error : "the SMU did not answer") + ".";
             if (t != null && t.Load == "ycruncher")
@@ -389,7 +389,7 @@ namespace RogControl.Services
                 string bad = YCruncherLoad.PathProblem(t.YCruncherExe);
                 if (bad != null) return "y-cruncher cannot be used: " + bad + ". Start a new test with another binary or the built-in load.";
             }
-            if (t != null && t.Floor < s.UvFloor) return "This test goes down to " + t.Floor + ", but the lowest allowed value is now " + s.UvFloor + " ('Allow offsets below -50' in the Advanced tab was switched off). Switch it on again, or start a new test.";
+            if (t != null && t.Floor < s.UvFloor) return "This test goes down to " + t.Floor + ", but the lowest allowed value is now " + s.UvFloor + " ('Allow offsets below -50' in the CPU and undervolt section was switched off). Switch it on again, or start a new test.";
             return null;
         }
 
@@ -415,7 +415,7 @@ namespace RogControl.Services
                 {
                     int v = i < asked.Count ? asked[i] : 0;
                     if (v < s.UvFloor)
-                        return "Core " + (i + 1) + " is set to " + v + ", below the lowest allowed value (" + s.UvFloor + "). Change the Curve Optimizer settings, or allow offsets below -50 in the Advanced tab, first.";
+                        return "Core " + (i + 1) + " is set to " + v + ", below the lowest allowed value (" + s.UvFloor + "). Change the Curve Optimizer settings, or allow offsets below -50 in the CPU and undervolt section, first.";
                     if (start[i] < setup.Floor)
                         return "Core " + (i + 1) + " starts at " + start[i] + ", below the lowest value to try (" + setup.Floor + "). Lower the lowest value to try, or change the Curve Optimizer settings first.";
                 }
@@ -633,7 +633,7 @@ namespace RogControl.Services
             if (vals.Min() < s.UvMin) s.UvMin = vals.Min();
             _e.SettingsChanged();
             Log.Info("CPU test results used as the per-core Curve Optimizer settings: " + string.Join(" ", vals));
-            return "Per-core values " + string.Join(" ", vals) + " are now the Curve Optimizer settings (Advanced tab). They are not sent yet: press 'Save and apply now' there. Leave 'Apply automatically at start' off until they have run stable for a while.";
+            return "Per-core values " + string.Join(" ", vals) + " are now the Curve Optimizer settings (CPU and undervolt section). They are not sent yet: press 'Save and apply now' there. Leave 'Apply automatically at start' off until they have run stable for a while.";
         }
 
         // Cores that reached the lowest value without an error: test them further, down to a new lowest value.
@@ -655,7 +655,7 @@ namespace RogControl.Services
             newFloor = Math.Max(s.UvFloor, Math.Min(0, newFloor));
             var cores = t.Cores.Where(c => c.ReachedFloor).ToList();
             if (cores.Count == 0) return "No core reached the lowest value; there is nothing to test further.";
-            if (newFloor >= t.Floor) return "Choose a value below the last lowest value (" + t.Floor + "). Values below -50 need 'Allow offsets below -50' in the Advanced tab.";
+            if (newFloor >= t.Floor) return "Choose a value below the last lowest value (" + t.Floor + "). Values below -50 need 'Allow offsets below -50' in the CPU and undervolt section.";
             foreach (var c in cores)
             {
                 c.Done = false;
