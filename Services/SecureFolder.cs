@@ -84,6 +84,48 @@ namespace RogControl.Services
             new DirectoryInfo(full).SetAccessControl(AdminOnly(false));
         }
 
+        static readonly SecurityIdentifier Users = new SecurityIdentifier(WellKnownSidType.BuiltinUsersSid, null);
+
+        // Lets Users list the data folder itself (this folder only, nothing inherited), so Explorer and Excel, which run
+        // without elevation, can open the shared folders and files below. Settings, gates and markers stay admin-only.
+        static void AllowList(string dir)
+        {
+            try
+            {
+                var di = new DirectoryInfo(dir);
+                var ds = di.GetAccessControl(AccessControlSections.Access);
+                ds.AddAccessRule(new FileSystemAccessRule(Users, FileSystemRights.ReadAndExecute, InheritanceFlags.None, PropagationFlags.None, AccessControlType.Allow));
+                di.SetAccessControl(ds);
+            }
+            catch (Exception ex) { Note(false, "Data folder: listing for users not allowed: " + ex.Message); }
+        }
+
+        // A subfolder Users may read but not change (recordings): checked and created like the data folder, then read access
+        // for Users on it and everything inside.
+        public static string ReadableFolder(string path)
+        {
+            Secure(path);
+            var di = new DirectoryInfo(path);
+            var ds = di.GetAccessControl(AccessControlSections.Access);
+            ds.AddAccessRule(new FileSystemAccessRule(Users, FileSystemRights.ReadAndExecute, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            di.SetAccessControl(ds);
+            return path;
+        }
+
+        // Read access for Users on one file in the data folder (the log), never write.
+        public static void ReadableFile(string file)
+        {
+            try
+            {
+                var fi = new FileInfo(file);
+                if (!fi.Exists || (fi.Attributes & FileAttributes.ReparsePoint) != 0) return;
+                var fs = fi.GetAccessControl(AccessControlSections.Access);
+                fs.AddAccessRule(new FileSystemAccessRule(Users, FileSystemRights.Read, AccessControlType.Allow));
+                fi.SetAccessControl(fs);
+            }
+            catch { }
+        }
+
         static void Note(bool warn, string text) { _notes.Add((warn, text)); }
 
         // Log lines from Prepare, written once the folder is known (Log needs it).
@@ -134,6 +176,7 @@ namespace RogControl.Services
                     }
                 }
             }
+            AllowList(dir);
             Migrate(dir);
             return dir;
         }

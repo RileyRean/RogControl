@@ -51,6 +51,14 @@ None of the changes below has been run on a real laptop yet. The code has not be
 - The mouse wheel scrolls the page also over text boxes, unless the box itself still has text to scroll.
 - Live values (CPU tab, power limits, dashboard tiles) only update while their section is on screen, as before with tabs.
 
+### Checked after all changes
+Two full read-throughs of the code against this README, plus automated checks of the logic, after the reorganisation and the security changes. Everything is wired; these were fixed:
+- Recordings and the log can be opened again without administrator rights (Explorer, Excel): the recordings folder and the log are readable for users, the rest of the data folder (settings, test state) stays administrator-only.
+- A y-cruncher downloaded by an older version (in `%LOCALAPPDATA%`) is re-pointed to the data folder when it is there, otherwise the setting is cleared and the log says to press **Download y-cruncher** once.
+- The first start after the move to `%ProgramData%` no longer runs a full winget update check against your choice; it only installs what is missing.
+- The temperature filter forgets the last value after a gap (sleep, NVIDIA GPU off in Eco), so the first reading after it is used at once.
+- Logging never fails if the data folder cannot be prepared; texts point to the right sections; one card that fails to build no longer hides other sections.
+
 ### Sections reorganised
 - The left menu has groups: **Overview** (Dashboard, Statistics), **Performance** (Power, Power limits, CPU and undervolt, Graphics), **Hardware** (Display, Battery, Fans, Keyboard lighting), **App** (General, Updates) and **Help** (Self-test and diagnostics, Log, Reset).
 - **CPU and undervolt** now holds everything for undervolting: core statistics, chip quality, the Curve Optimizer settings (were in Advanced), start-up safety and the crash guard (were in General), the Curve Optimizer test and the core tests.

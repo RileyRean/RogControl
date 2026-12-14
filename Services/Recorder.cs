@@ -52,7 +52,17 @@ namespace RogControl.Services
         public static event Action<Sample> Added;
         public static event Action StateChanged;
 
-        public static string Dir { get { return Path.Combine(Log.Dir, "recordings"); } }
+        // Readable for Users (Excel, Explorer without elevation), writable only by the elevated app.
+        public static string Dir
+        {
+            get
+            {
+                string d = Path.Combine(Log.Dir, "recordings");
+                if (!_shared) { try { SecureFolder.ReadableFolder(d); _shared = true; } catch (Exception ex) { Log.Debug("Recordings folder not shared: " + ex.Message); } }
+                return d;
+            }
+        }
+        static bool _shared;
 
         // ---------- sampling ----------
 

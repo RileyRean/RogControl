@@ -210,7 +210,7 @@ The GitHub Actions workflow **Build and release** builds the framework-dependent
 The tag becomes the app version, and the updater only installs a tag newer than the installed version.
 
 ## Where things live
-- All data (settings, profiles, recordings, logs, test results, y-cruncher) is in `%ProgramData%\RogControl`, which only administrators can change, so no other program can alter what the administrator-run RogControl does. Versions before 22 kept it in `%APPDATA%\RogControl`; it is copied over once at the first start (the old folder gets `moved-to-ProgramData.txt`).
+- All data (settings, profiles, recordings, logs, test results, y-cruncher) is in `%ProgramData%\RogControl`, which only administrators can change (recordings and the log can be read without administrator rights, for Excel and Explorer), so no other program can alter what the administrator-run RogControl does. Versions before 22 kept it in `%APPDATA%\RogControl`; it is copied over once at the first start (the old folder gets `moved-to-ProgramData.txt`).
 - Settings: `%ProgramData%\RogControl\settings.json`
 - Log: `%ProgramData%\RogControl\log.txt` (rotates at 5 MB)
 - Saved boost values: `boost-original.json` next to the settings

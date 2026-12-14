@@ -237,7 +237,7 @@ namespace RogControl.Services
             ChargerNow = await Task.Run(() => Charger.Read(s, busyApp, Acpi));
             await Task.Run(() => ReadFans());
             EnergySaverOn = DiagnosticsService.EnergySaverOn();
-            GpuOk = gpu.Ok; GpuUtil = gpu.Ok ? gpu.Util : 0; GpuTemp = gpu.Ok ? _gpuFilter.Accept(gpu.Temp) : double.NaN;
+            GpuOk = gpu.Ok; GpuUtil = gpu.Ok ? gpu.Util : 0; GpuTemp = _gpuFilter.Accept(gpu.Ok ? gpu.Temp : double.NaN);
             GpuPowerW = gpu.Ok ? gpu.PowerW : double.NaN; GpuLimitW = gpu.Ok ? gpu.LimitW : double.NaN;
 
             CpuStats.Add(Cpu);

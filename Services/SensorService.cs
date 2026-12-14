@@ -145,8 +145,12 @@ namespace RogControl.Services
 
         public TempFilter(string name) { _name = name; _log = TempSanity.For(name + " (filter)"); }
 
+        DateTime _lastAt = DateTime.MinValue;
+
         public double Accept(double raw)
         {
+            // After a gap (sleep, the NVIDIA GPU off in Eco, a missing reading) the old value says nothing about now.
+            if (DateTime.UtcNow - _lastAt > TimeSpan.FromSeconds(15)) { _last = double.NaN; _held = 0; }
             if (!TempSanity.Plausible(raw))
             {
                 if (!double.IsNaN(raw)) Warn("rejected " + _name + " reading " + raw.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " °C (outside " + TempSanity.Min + "-" + TempSanity.Max + " °C); used as no reading");
@@ -162,6 +166,7 @@ namespace RogControl.Services
             }
             _held = 0;
             _last = raw;
+            _lastAt = DateTime.UtcNow;
             return raw;
         }
 

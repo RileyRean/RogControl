@@ -112,8 +112,11 @@ namespace RogControl.Services
         public static void Init(Engine e)
         {
             _e = e;
+            string yc = YCruncherDownload.Repoint(e.Settings.YCruncherExe);
+            if (yc != e.Settings.YCruncherExe) { e.Settings.YCruncherExe = yc; ConfigService.Save(e.Settings); }
             try { if (File.Exists(FilePath)) Results = JsonSerializer.Deserialize<TestResults>(File.ReadAllText(FilePath), Json) ?? new TestResults(); }
             catch (Exception ex) { Log.Warn("CPU test results could not be read: " + ex.Message); Results = new TestResults(); }
+            if (Results != null && Results.Tune != null) Results.Tune.YCruncherExe = YCruncherDownload.Repoint(Results.Tune.YCruncherExe);
             // A damaged file must not stop the app from starting (Init runs in App.OnStartup).
             try
             {
