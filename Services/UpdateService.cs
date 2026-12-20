@@ -30,13 +30,16 @@ namespace RogControl.Services
         public string AssetName = "";
         public string AssetUrl = "";
         public string ShaUrl = "";
+        // <zip>.sig: ECDSA P-256 signature (DER) of the zip, made by the release workflow; required when ReleaseKey.PublicKeyPem is set.
+        public string SigUrl = "";
         // The tag has a pre-release label (v23.0.0-beta1) or GitHub marks the release as a pre-release: never offered.
         public bool PreRelease;
     }
 
     // Checks the latest GitHub Release of the configured repository and can install it.
     // Install: download the RogControl .zip asset and its .sha256 asset (required) into %ProgramData%\RogControl\update\<time>
-    // (only Administrators and SYSTEM have access, because the script runs elevated), verify it, extract it, check that the
+    // (only Administrators and SYSTEM have access, because the script runs elevated), verify it (SHA-256, and when
+    // ReleaseKey.PublicKeyPem is set also the required <zip>.sig ECDSA P-256 signature, before unpacking), extract it, check that the
     // program folder holds only RogControl files (InstallFolderProblem) and that no link is on its path or in <folder>.previous
     // (LinkProblem), then a small cmd script waits for this process to exit, backs the current folder up to a fresh admin-only
     // <folder>.previous, mirrors the new files into it (restoring .previous if that fails) and
@@ -88,6 +91,23 @@ namespace RogControl.Services
         {
             if (v == null) return new Version(0, 0, 0, 0);
             return new Version(v.Major, v.Minor, Math.Max(0, v.Build), Math.Max(0, v.Revision));
+        }
+
+        // Null when the staged RogControl.App.exe is the release the tag names and newer than the running version, else the reason.
+        internal static string StagedVersionProblem(string appExe, Version tag, Version running)
+        {
+            if (tag == null) return "the release tag has no version number";
+            Version got;
+            try
+            {
+                var fv = FileVersionInfo.GetVersionInfo(appExe);
+                got = Norm(new Version(fv.FileMajorPart, fv.FileMinorPart, fv.FileBuildPart, fv.FilePrivatePart));
+            }
+            catch (Exception ex) { return "the version of RogControl.App.exe in the zip could not be read (" + ex.Message + ")"; }
+            if (got == new Version(0, 0, 0, 0)) return "RogControl.App.exe in the zip has no version number";
+            if (got != Norm(tag)) return "the zip contains version " + got + ", but the release tag says " + Norm(tag);
+            if (got <= Norm(running)) return "the zip contains version " + got + ", which is not newer than the running version " + Norm(running);
+            return null;
         }
 
         public static TimeSpan Interval(AppSettings s)
@@ -246,10 +266,40 @@ namespace RogControl.Services
                     if (info.AssetName.Length > 0)
                     {
                         foreach (var a in assets.EnumerateArray())
-                            if (string.Equals(Str(a, "name"), info.AssetName + ".sha256", StringComparison.OrdinalIgnoreCase)) info.ShaUrl = Str(a, "url");
+                        {
+                            string n = Str(a, "name");
+                            if (string.Equals(n, info.AssetName + ".sha256", StringComparison.OrdinalIgnoreCase)) info.ShaUrl = Str(a, "url");
+                            else if (string.Equals(n, info.AssetName + ".sig", StringComparison.OrdinalIgnoreCase)) info.SigUrl = Str(a, "url");
+                        }
                     }
                 }
             }
+        }
+
+        static int _unsignedWarned;
+
+        // Checks the release signature against ReleaseKey.PublicKeyPem before anything from the zip is unpacked.
+        // Returns null when it is valid, else why not. The signature file must be small: a DER P-256 signature is at most 72 bytes.
+        static string SignatureProblem(string zip, string sigFile)
+        {
+            var len = new FileInfo(sigFile).Length;
+            if (len == 0 || len > 1024) return "the signature file has an unexpected size (" + len + " bytes)";
+            byte[] sig = File.ReadAllBytes(sigFile);
+            using (var key = ECDsa.Create())
+            {
+                try { key.ImportFromPem(ReleaseKey.PublicKeyPem); }
+                catch (Exception ex) { return "the release key built into this version cannot be read (" + ex.Message + ")"; }
+                if (key.KeySize != 256) return "the release key built into this version is not a P-256 key";
+                using (var fs = File.OpenRead(zip))
+                {
+                    try
+                    {
+                        if (key.VerifyData(fs, sig, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence)) return null;
+                    }
+                    catch (CryptographicException) { }
+                }
+            }
+            return "the signature does not match the release key";
         }
 
         // Downloads a release asset. Private repositories answer with a redirect to a signed address; the token must not be sent there.
@@ -416,7 +466,9 @@ namespace RogControl.Services
             foreach (var f in Directory.EnumerateFiles(full))
             {
                 string n = Path.GetFileName(f), ext = Path.GetExtension(n);
-                if (release.Contains(n) || n.Equals("RogControl.exe", StringComparison.OrdinalIgnoreCase) || n.Equals("RogControl.App.exe", StringComparison.OrdinalIgnoreCase)) continue;
+                // RogControl.Autostart.exe: the native autostart stub (Autostart/autostart.c), also allowed when an older release lacks it.
+                if (release.Contains(n) || n.Equals("RogControl.exe", StringComparison.OrdinalIgnoreCase) || n.Equals("RogControl.App.exe", StringComparison.OrdinalIgnoreCase)
+                    || n.Equals("RogControl.Autostart.exe", StringComparison.OrdinalIgnoreCase)) continue;
                 if (ExeTypes.Contains(ext, StringComparer.OrdinalIgnoreCase)) return "it contains the program file '" + n + "', which is not part of RogControl";
                 if (!LeftoverTypes.Contains(ext, StringComparer.OrdinalIgnoreCase)) foreign.Add(n);
             }
@@ -536,6 +588,14 @@ namespace RogControl.Services
                 // A version started by the old script has the update folder as its working directory, which blocks deleting it.
                 try { Directory.SetCurrentDirectory(AppContext.BaseDirectory); } catch { }
                 if (info.ShaUrl.Length == 0) return Set("The release has no " + info.AssetName + ".sha256 file, so the download cannot be verified. Update cancelled.");
+                bool signed = !string.IsNullOrWhiteSpace(ReleaseKey.PublicKeyPem);
+                if (signed && info.SigUrl.Length == 0)
+                {
+                    Log.Error("Update " + info.Tag + " refused: the release has no " + info.AssetName + ".sig signature file");
+                    return Set("The release has no " + info.AssetName + ".sig signature file, so it cannot be verified as the owner's build. Update cancelled.");
+                }
+                if (!signed && Interlocked.Exchange(ref _unsignedWarned, 1) == 0)
+                    Log.Warn("Release signatures are not checked: this version has no release key (ReleaseKey.PublicKeyPem is empty); updates are verified with SHA-256 only.");
                 // The script runs elevated, so its files must not be writable by a normal user (%TEMP% is): stage them in an admin-only folder.
                 string baseDir = System.IO.Path.Combine(Log.Dir, "update");
                 SecureFolder.Secure(baseDir);
@@ -558,6 +618,19 @@ namespace RogControl.Services
                     Log.Error("Update checksum mismatch: expected " + want + ", got " + got);
                     return Set("The download does not match its checksum. Update cancelled.");
                 }
+                if (signed)
+                {
+                    // Verified before unpacking: nothing from an unverified zip touches the disk outside the update folder.
+                    string sigFile = System.IO.Path.Combine(work, "update.sig");
+                    if (!await Download(info.SigUrl, s.UpdateToken, sigFile)) return Set("Signature download failed: " + _dlError + ". Update cancelled.");
+                    string bad = SignatureProblem(zip, sigFile);
+                    if (bad != null)
+                    {
+                        Log.Error("Update " + info.Tag + " refused: " + bad);
+                        return Set("The download's signature is not valid (" + bad + "). It was not installed. Update cancelled.");
+                    }
+                    Log.Info("Update " + info.Tag + ": signature verified");
+                }
 
                 string files = System.IO.Path.Combine(work, "files");
                 ZipFile.ExtractToDirectory(zip, files);
@@ -565,6 +638,14 @@ namespace RogControl.Services
                 if (Directory.GetFiles(files).Length == 0 && Directory.GetDirectories(files).Length == 1) src = Directory.GetDirectories(files)[0];
                 if (!File.Exists(System.IO.Path.Combine(src, "RogControl.exe"))) return Set("The zip does not contain RogControl.exe. Update cancelled.");
                 if (!File.Exists(System.IO.Path.Combine(src, "RogControl.App.exe"))) return Set("The zip does not contain RogControl.App.exe. Update cancelled.");
+                // The signature covers the zip, not the tag it is attached to: an older, validly signed zip on a new tag would
+                // otherwise install a downgrade. The staged program must carry exactly the tag's version and be newer than this one.
+                string ver = StagedVersionProblem(System.IO.Path.Combine(src, "RogControl.App.exe"), info.Latest, Current);
+                if (ver != null)
+                {
+                    Log.Error("Update " + info.Tag + " refused: " + ver);
+                    return Set("Update not installed: " + ver + ". Update cancelled.");
+                }
 
                 string dst = AppContext.BaseDirectory.TrimEnd(System.IO.Path.DirectorySeparatorChar);
                 string problem = InstallFolderProblem(dst, src);

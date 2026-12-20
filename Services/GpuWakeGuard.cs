@@ -141,7 +141,9 @@ namespace RogControl.Services
             }
             if (!probe.Wait(5000)) return "does not answer (the NVIDIA driver hangs)";
             if (probe.Result == false) return "does not answer (NVML reports an error)";
-            if (adapter.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) < 0) return "is not driving the screen (" + adapter + ")";
+            // A main screen on a port wired to the AMD graphics (for example a USB-C monitor) is fine while the NVIDIA GPU
+            // still drives another active screen (the laptop panel in Ultimate mode); only no NVIDIA screen at all is a problem.
+            if (adapter.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) < 0 && !NvidiaDrivesAScreen()) return "is not driving the screen (" + adapter + ")";
             return null;
         }
 
@@ -187,6 +189,20 @@ namespace RogControl.Services
                 if ((dd.StateFlags & PrimaryDevice) != 0) return dd.DeviceString ?? "";
             }
             return null;
+        }
+
+        const int AttachedToDesktop = 0x1;
+
+        // True when an adapter attached to the desktop (driving an active screen) is the NVIDIA GPU.
+        static bool NvidiaDrivesAScreen()
+        {
+            for (uint i = 0; i < 16; i++)
+            {
+                var dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf(typeof(DISPLAY_DEVICE)) };
+                if (!EnumDisplayDevices(null, i, ref dd, 0)) break;
+                if ((dd.StateFlags & AttachedToDesktop) != 0 && (dd.DeviceString ?? "").IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            }
+            return false;
         }
 
         // ---------- 2. at start ----------

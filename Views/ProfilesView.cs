@@ -34,7 +34,7 @@ namespace RogControl
             // Programs the elevated app starts and the firmware device the charge limit is written to: never from a profile.
             "YCruncherExe", "CpuTuneLoad", "AsusBatteryLimitDeviceId", "SteamPath", "ExtraGameFolders",
             // Start-up safety for undervolt and power limits: a profile can never switch off the crash guard or the delay.
-            "UvCrashGuard", "UvStartDelayMinutes"
+            "UvCrashGuard", "UvStartDelayMinutes", "Language"
         };
 
         static string Dir { get { return System.IO.Path.Combine(Log.Dir, "profiles"); } }
@@ -327,48 +327,31 @@ namespace RogControl
         }
     }
 
-    // Card at the top of the General section: choose, load, save and delete profiles.
+    // Card at the top of the General section: choose and load (the shared ProfilePicker, the same control as the Dashboard's
+    // profile bar), save as a new profile, delete.
     public class ProfileCard : Border
     {
         readonly MainWindow _w;
-        readonly ComboBox _list = new ComboBox { MinWidth = 220, Margin = new Thickness(0, 2, 8, 2), VerticalAlignment = VerticalAlignment.Center };
+        readonly ProfilePicker _picker;
         readonly TextBox _name = new TextBox { Width = 220, Margin = new Thickness(0, 2, 8, 2), VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        readonly Button _delete = new Button { Content = "Delete a profile \u25BE" };
         readonly TextBlock _status = Ui.Status();
-        readonly TextBlock _changed = new TextBlock { Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
-        readonly Button _saveChanges = new Button { Content = "Save changes into the profile" };
-        readonly FrameworkElement _changedRow;
-        List<string> _areas;
 
         public ProfileCard(MainWindow w)
         {
             _w = w;
             GeneralExtras.Style(this);
-            var load = new Button { Content = "Load" };
-            var del = new Button { Content = "Delete" };
+            _picker = new ProfilePicker(w) { Margin = new Thickness(0, 4, 0, 6) };
             var save = new Button { Content = "Save current settings as profile" };
+            System.Windows.Automation.AutomationProperties.SetName(_name, "New profile name");
             Child = Ui.Stack(
                 Ui.Title("Profiles"),
-                Ui.Note("Loading a profile replaces the current settings and applies them. Profiles can also be switched on the Dashboard and in the tray menu."),
-                Ui.Row(null, _list, load, del),
-                Ui.Row(null, _name, save),
-                _changedRow = Ui.Row(null, _changed, _saveChanges),
+                Ui.Note("Choosing a profile in the list loads it (after a confirmation): it replaces the current settings and applies them. Profiles can also be switched on the Dashboard and in the tray menu."),
+                _picker,
+                Ui.Row(null, _name, save, _delete),
                 Ui.Advanced(Ui.Note("A profile stores all RogControl settings: power and games, fans, battery, display, keyboard, undervolt, power limits and display colour. Dry run, the undervolt risk box, start with Windows and the update settings are never changed by a profile."), "What a profile includes"),
                 _status);
 
-            load.Click += (s, a) =>
-            {
-                string n = _list.SelectedItem as string;
-                if (n == null) { _status.Text = "Choose a profile first."; return; }
-                if (!ProfileStore.AskLoad(n)) return;
-                _status.Text = ProfileStore.Load(n, _w);
-            };
-            del.Click += (s, a) =>
-            {
-                string n = _list.SelectedItem as string;
-                if (n == null) { _status.Text = "Choose a profile first."; return; }
-                if (MessageBox.Show("Delete the profile '" + n + "'? The current settings are not changed.", "Delete profile", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-                _status.Text = ProfileStore.Delete(n, _w.Engine);
-            };
             save.Click += (s, a) =>
             {
                 string n = ProfileStore.Clean(_name.Text);
@@ -376,118 +359,48 @@ namespace RogControl
                     && MessageBox.Show("A profile named '" + n + "' exists. Replace it with the current settings?", "Save profile", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
                 _status.Text = ProfileStore.Save(n, _w.Engine);
             };
-            _saveChanges.Click += (s, a) => { var r = ProfileStore.SaveActive(_w.Engine, _areas); if (r != null) { _status.Text = r; Check(); } };
-            _list.SelectionChanged += (s, a) => { var n = _list.SelectedItem as string; if (n != null) _name.Text = n; };
-            ProfileStore.Changed += () => Dispatcher.BeginInvoke(new Action(() => { Fill(); Check(); }));
-            // Reset to defaults clears ActiveProfile without ProfileStore.Changed.
-            SettingsEvents.Replaced += () => { Fill(); Check(); };
+            // Delete works on any profile, not only the loaded one: a menu of the saved profiles (arrow keys and Enter work in it).
+            _delete.Click += (s, a) =>
+            {
+                var menu = new ContextMenu { PlacementTarget = _delete, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+                foreach (var n in ProfileStore.Names())
+                {
+                    string name = n;
+                    var item = new MenuItem { Header = name };
+                    item.Click += (o, b) =>
+                    {
+                        if (MessageBox.Show("Delete the profile '" + name + "'? The current settings are not changed.", "Delete profile", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                        _status.Text = ProfileStore.Delete(name, _w.Engine);
+                    };
+                    menu.Items.Add(item);
+                }
+                if (menu.Items.Count == 0) { _status.Text = "There are no saved profiles."; return; }
+                menu.IsOpen = true;
+            };
+            ProfileStore.Changed += () => Dispatcher.BeginInvoke(new Action(Fill));
+            SettingsEvents.Replaced += Fill;
             Fill();
-            Check();
-            ProfileWatch.Start(this, Check);
         }
 
-        void Check()
-        {
-            var s = _w.Engine.Settings;
-            _areas = ProfileStore.ChangedAreas(s);
-            _changed.Text = ProfileStore.ChangedText(s, _areas) + (_areas != null && _areas.Count > 0 ? " Save to keep them in the profile." : "");
-            _changedRow.Visibility = _changed.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        }
-
+        // The name box starts with the active profile's name, so 'Save' updates it unless another name is typed.
         void Fill()
         {
+            var names = ProfileStore.Names();
             string active = _w.Engine.Settings.ActiveProfile ?? "";
-            _list.Items.Clear();
-            foreach (var n in ProfileStore.Names()) _list.Items.Add(n);
-            var hit = _list.Items.Cast<string>().FirstOrDefault(n => string.Equals(n, active, StringComparison.CurrentCultureIgnoreCase));
-            if (hit != null) _list.SelectedItem = hit;
-            else if (_list.Items.Count > 0) _list.SelectedIndex = 0;
-            if (_list.Items.Count == 0) _status.Text = "No profiles yet. Set everything up, type a name (for example 'Gaming' or 'Travel') and save.";
+            if (active.Length > 0 && _name.Text.Trim().Length == 0) _name.Text = active;
+            _delete.IsEnabled = names.Count > 0;
+            if (names.Count == 0) _status.Text = "No profiles yet. Set everything up, type a name (for example 'Gaming' or 'Travel') and save.";
         }
     }
 
-    // Compact selector at the top of the Dashboard.
+    // Compact profile bar at the top of the Dashboard: the shared ProfilePicker in a slim card.
     public class ProfileBar : Border
     {
-        readonly MainWindow _w;
-        readonly ComboBox _list = new ComboBox { MinWidth = 200, Margin = new Thickness(8, 0, 8, 0) };
-        readonly TextBlock _status = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        readonly Button _saveChanges = new Button { Content = "Save changes", Margin = new Thickness(8, 0, 0, 0), Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
-        string _note = "";
-        List<string> _areas;
-        bool _filling;
-
         public ProfileBar(MainWindow w)
         {
-            _w = w;
             UiExtras.CardStyle(this, new Thickness(0, 0, 8, 10));
             Padding = new Thickness(12, 6, 12, 6);
-            var row = new DockPanel();
-            var label = new TextBlock { Text = "Profile", FontWeight = FontWeights.SemiBold, Foreground = Ui.Text, VerticalAlignment = VerticalAlignment.Center };
-            DockPanel.SetDock(label, Dock.Left);
-            DockPanel.SetDock(_list, Dock.Left);
-            DockPanel.SetDock(_saveChanges, Dock.Right);
-            row.Children.Add(label);
-            row.Children.Add(_list);
-            row.Children.Add(_saveChanges);
-            row.Children.Add(_status);
-            Child = row;
-
-            _list.SelectionChanged += (s, a) =>
-            {
-                if (_filling) return;
-                string n = _list.SelectedItem as string;
-                if (n == null || string.Equals(n, _w.Engine.Settings.ActiveProfile, StringComparison.CurrentCultureIgnoreCase)) return;
-                if (!ProfileStore.AskLoad(n)) { Fill(); return; }
-                _status.Text = ProfileStore.Load(n, _w);
-            };
-            _saveChanges.Click += (s, a) => { var r = ProfileStore.SaveActive(_w.Engine, _areas); if (r != null) { _status.Text = r; Check(); } };
-            ProfileStore.Changed += () => Dispatcher.BeginInvoke(new Action(() => { Fill(); Check(); }));
-            // Reset to defaults clears ActiveProfile without ProfileStore.Changed.
-            SettingsEvents.Replaced += () => { Fill(); Check(); };
-            Fill();
-            Check();
-            ProfileWatch.Start(this, Check);
-        }
-
-        // Shows "changed since saved" (and the Save changes button) while the settings differ from the active profile.
-        void Check()
-        {
-            var s = _w.Engine.Settings;
-            _areas = ProfileStore.ChangedAreas(s);
-            bool changed = _areas != null && _areas.Count > 0;
-            _saveChanges.Visibility = changed ? Visibility.Visible : Visibility.Collapsed;
-            if (changed)
-            {
-                _status.Text = "Changed since saved: " + string.Join(", ", _areas);
-                _status.Foreground = Ui.Warn;
-                _status.ToolTip = ProfileStore.ChangedText(s, _areas);
-            }
-            else if (_status.Foreground == Ui.Warn)
-            {
-                _status.Text = _note;
-                _status.Foreground = Ui.Muted;
-                _status.ToolTip = null;
-            }
-        }
-
-        void Fill()
-        {
-            _filling = true;
-            try
-            {
-                string active = _w.Engine.Settings.ActiveProfile ?? "";
-                _list.Items.Clear();
-                foreach (var n in ProfileStore.Names()) _list.Items.Add(n);
-                var hit = _list.Items.Cast<string>().FirstOrDefault(n => string.Equals(n, active, StringComparison.CurrentCultureIgnoreCase));
-                _list.SelectedItem = hit;
-                _list.IsEnabled = _list.Items.Count > 0;
-                _note = _list.Items.Count == 0 ? "No profiles saved yet (General section)." : hit == null ? "Current settings are not a saved profile." : "";
-                _status.Text = _note;
-                _status.Foreground = Ui.Muted;
-                _status.ToolTip = null;
-            }
-            finally { _filling = false; }
+            Child = new ProfilePicker(w);
         }
     }
 }

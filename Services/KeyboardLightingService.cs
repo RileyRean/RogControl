@@ -88,7 +88,10 @@ namespace RogControl.Services
         }
 
         // Backlight level 0 (off) .. 3 (full), same packet G-Helper sends to the laptop keyboard.
-        public string SetBrightness(int level)
+        public string SetBrightness(int level) { return SendBacklightLevel(level); }
+
+        // Static form for the software Fn keys (FnKeyHook F2/F3); the caller checks dry run.
+        public static string SendBacklightLevel(int level)
         {
             level = Math.Max(0, Math.Min(3, level));
             try

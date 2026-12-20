@@ -8,7 +8,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Adds the profile card to the General tab (SectionPlan places the Updates and Reset cards).
+    // Adds the profile and language cards to the General tab (SectionPlan places the Updates and Reset cards).
     public static class GeneralExtras
     {
         public static void Install(MainWindow w)
@@ -18,12 +18,15 @@ namespace RogControl
                 var panel = FindPanel(w.chkStartWin);
                 if (panel == null) { Log.Warn("General tab layout not recognised: profile card not added"); return; }
                 panel.Children.Insert(0, new ProfileCard(w));
+                panel.Children.Insert(1, new LanguageCard(w));
                 // Updates and prerequisites, and Hand control back to Windows, are placed by SectionPlan (Updates and Reset sections).
             }
             catch (Exception ex) { Log.Error("Installing the General tab cards failed: " + ex); }
         }
 
-        static StackPanel FindPanel(DependencyObject start)
+        // The section's outer StackPanel (the one directly inside the XAML ScrollViewer) that holds the section's own card
+        // and the cards installers add before or after it.
+        internal static StackPanel FindPanel(DependencyObject start)
         {
             DependencyObject cur = start;
             while (cur != null)

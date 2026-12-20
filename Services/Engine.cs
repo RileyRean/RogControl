@@ -192,6 +192,9 @@ namespace RogControl.Services
             if (_gameAt != DateTime.MinValue && (DateTime.UtcNow - _gameAt).TotalSeconds < 6) return _gameCached;
             _gameCached = Games.FindRunning();
             _heavyCached = Games.HeavyRunning;
+            // Installations and updates count like heavy work (Turbo, no energy saver, no cap); listed last with 'Installing:'
+            // so the statistics' auto record can tell them apart.
+            if (Games.InstallRunning != null) _heavyCached = (_heavyCached != null ? _heavyCached + ", " : "") + "Installing: " + Games.InstallRunning;
             _gameAt = DateTime.UtcNow;
             return _gameCached;
         }
@@ -259,7 +262,7 @@ namespace RogControl.Services
             catch (Exception ex) { StageFailed("battery read", ex); }
             try
             {
-                if (s.GameDetectionEnabled || s.HeavyAppDetection)
+                if (s.GameDetectionEnabled || s.HeavyAppDetection || s.InstallDetection)
                 {
                     Game = await Task.Run(() => ScanGames());
                     Heavy = _heavyCached;
@@ -267,6 +270,13 @@ namespace RogControl.Services
                 else { Game = null; Heavy = null; }
             }
             catch (Exception ex) { StageFailed("game scan", ex); }
+            // Windows graphics preference 'High performance' for detected games (or put back when the setting is off).
+            try
+            {
+                var paths = s.GameDetectionEnabled && Game != null ? Games.GamePaths : null;
+                await Task.Run(() => GpuPreference.Tick(s, paths, dry));
+            }
+            catch (Exception ex) { StageFailed("GPU preference", ex); }
             // RogControl's own CPU tests count as heavy work: Turbo, no energy saver, no CPU cap.
             if (CoreTuner.Active && (Heavy == null || !Heavy.StartsWith("RogControl ", StringComparison.Ordinal))) Heavy = "RogControl " + CoreTuner.JobName + (Heavy != null ? ", " + Heavy : "");
             bool gaming = Game != null;
@@ -402,6 +412,9 @@ namespace RogControl.Services
                 }
                 else if (Power.RecheckDue(s) || Power.OverlayPending && PowerNative.EnergySaverOn() != true)
                     await Task.Run(() => Power.Apply(Power.Current, s, dry, Acpi, true));
+                // Eco waits a few minutes after a game or heavy work ended (PowerManager.EcoHold), then comes on here.
+                else if (Power.EcoDue)
+                    await Task.Run(() => Power.EcoAgain(s, dry, Acpi));
                 PowerReason = Power.Reason;
             }
             else

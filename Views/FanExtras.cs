@@ -10,7 +10,9 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Adds the 'Fan response' card to the Fans tab (below the safety temperature row).
+    // Fans section: puts the curve graph editor (Views/FanCurveEditor.cs) into the Fan curves card, under the safety
+    // temperature row and above the curve text boxes it edits, and adds the 'Fan response' card after the Fan curves card
+    // (its buttons save at once, so it is not part of the card that 'Apply fan settings' saves).
     public static class FanExtras
     {
         public static void Install(MainWindow w)
@@ -21,11 +23,16 @@ namespace RogControl
             try
             {
                 var safetyRow = w.tbSafety.Parent as StackPanel;
-                var panel = safetyRow != null ? safetyRow.Parent as StackPanel : null;
+                var card = safetyRow != null ? safetyRow.Parent as StackPanel : null;
+                if (card == null) { Log.Warn("Fans tab layout not recognised: fan curve graph not added"); }
+                else
+                {
+                    try { card.Children.Insert(card.Children.IndexOf(safetyRow) + 1, new FanCurveEditor(w)); }
+                    catch (Exception ex) { Log.Error("Installing the fan curve graph failed: " + ex); }
+                }
+                var panel = GeneralExtras.FindPanel(w.tbSafety);
                 if (panel == null) { Log.Warn("Fans tab layout not recognised: fan response card not added"); return; }
-                var card = new FanResponseCard(w);
-                card.Margin = new Thickness(0, 12, 0, 12);
-                panel.Children.Insert(panel.Children.IndexOf(safetyRow) + 1, card);
+                panel.Children.Add(new FanResponseCard(w));
             }
             catch (Exception ex) { Log.Error("Installing the fan response card failed: " + ex); }
         }
@@ -70,7 +77,7 @@ namespace RogControl
             GeneralExtras.Style(this);
             var stack = new StackPanel();
             stack.Children.Add(Ui.Title("Fan response"));
-            stack.Children.Add(Ui.Note("How quickly the fans follow the temperature while linked fans are on. A click is saved and used at the next poll; the safety temperature above always forces 100% at once."));
+            stack.Children.Add(Ui.Note("How quickly the fans follow the temperature while linked fans are on. A click is saved at once and used at the next poll (no Apply needed); the safety temperature in the Fan curves card always forces 100% at once."));
 
             var presetWrap = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
             for (int p = 0; p < PresetNames.Length; p++)

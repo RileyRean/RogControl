@@ -47,8 +47,7 @@ namespace RogControl
         readonly TextBlock _status = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
         readonly TextBlock _live = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0) };
         readonly TextBlock _check = Ui.Status();
-        readonly Border[] _segs = new Border[4];
-        readonly UserMode[] _segModes = { UserMode.Auto, UserMode.ForceSaver, UserMode.ForceBalanced, UserMode.ForcePerformance };
+        ModeSelector _modes;
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
 
         // Power profiles
@@ -96,6 +95,8 @@ namespace RogControl
         readonly TextBox _tbIgnore = new TextBox { Height = 70, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         readonly CheckBox _chkHeavy = Ui.Check("Detect heavy work: benchmarks, rendering, encoding and stress tests (list under 'Heavy-work list')");
         readonly TextBox _tbHeavy = new TextBox { Height = 110, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        readonly CheckBox _chkInstall = Ui.Check("Detect installations and updates (installers, Windows Update, winget) while they work, so they do not lag");
+        readonly TextBox _tbInstall = new TextBox { Height = 110, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         readonly TextBox _tbInstalled = new TextBox { Height = 140, IsReadOnly = true, TextWrapping = TextWrapping.NoWrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
         public PowerView(MainWindow w)
@@ -243,19 +244,6 @@ namespace RogControl
         }
 
         // ---------- mode buttons and live status ----------
-        Border Seg(string text, UserMode m)
-        {
-            var b = new Border
-            {
-                CornerRadius = new CornerRadius(6), Padding = new Thickness(22, 10, 22, 10), Margin = new Thickness(0, 0, 8, 0),
-                Cursor = Cursors.Hand, BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent,
-                Child = new TextBlock { Text = text, FontSize = 14, FontWeight = FontWeights.SemiBold }
-            };
-            b.MouseLeftButtonUp += (s, a) => { _w.SetMode(m); UpdateLive(); };
-            Ui.Clickable(b, "Mode " + text, () => { _w.SetMode(m); UpdateLive(); });
-            return b;
-        }
-
         Border BuildMode()
         {
             var reapply = new Button { Content = "Re-apply power now" };
@@ -263,14 +251,13 @@ namespace RogControl
             var check = new Button { Content = "Check boost in Windows" };
             check.Click += CheckBoost;
 
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
-            string[] names = { "Auto", "Silent", "Balanced", "Turbo" };
-            for (int i = 0; i < 4; i++) { _segs[i] = Seg(names[i], _segModes[i]); row.Children.Add(_segs[i]); }
+            // The same control as the Dashboard mode bar (Views/ModeSelector.cs).
+            _modes = new ModeSelector(_w, UpdateLive) { Margin = new Thickness(0, 4, 0, 0) };
 
             return Ui.Card(Ui.Stack(
                 Ui.Title("Mode", reapply, check),
                 Ui.Note("Auto switches by itself (battery, charger, games, CPU and GPU load) while the power manager is on; Silent, Balanced and Turbo stay until you pick Auto again or switch the power manager off. The outlined button is the profile running now."),
-                row,
+                _modes,
                 _live,
                 _check));
         }
@@ -287,14 +274,7 @@ namespace RogControl
             try
             {
                 var e = _e;
-                for (int i = 0; i < 4; i++)
-                {
-                    bool sel = e.Mode == _segModes[i];
-                    _segs[i].Background = sel ? Ui.Accent : UiExtras.Br("#33363F");
-                    PState ps = i == 1 ? PState.Saver : i == 2 ? PState.Balanced : i == 3 ? PState.Performance : PState.Unknown;
-                    bool running = ps != PState.Unknown && e.Power.Current == ps;
-                    _segs[i].BorderBrush = running ? Ui.Text : Brushes.Transparent;
-                }
+                if (_modes != null) _modes.Refresh();
                 string cpu = double.IsNaN(e.Power.CpuAverage) ? "n/a" : e.Power.CpuAverage.ToString("0") + "%";
                 _live.Text = "Running now: " + PowerManager.Label(e.Power.Current) + (e.Settings.DryRun ? "   (DRY RUN - nothing is written)" : "") + Environment.NewLine
                     + "Why: " + e.PowerReason + Environment.NewLine
@@ -482,6 +462,8 @@ namespace RogControl
         {
             var resetHeavy = new Button { Content = "Default heavy-work list" };
             resetHeavy.Click += (s, a) => _tbHeavy.Text = string.Join(Environment.NewLine, AppSettings.DefaultHeavy());
+            var resetInstall = new Button { Content = "Default installation list" };
+            resetInstall.Click += (s, a) => _tbInstall.Text = string.Join(Environment.NewLine, AppSettings.DefaultInstall());
             var rescan = new Button { Content = "Rescan Steam games", ToolTip = "Looks in the Steam folder typed above (Apply saves it for game detection)" };
             var installedFold = Ui.Advanced(_tbInstalled, "Installed Steam games found (read-only)");
             var rescanStatus = Ui.Status();
@@ -513,6 +495,7 @@ namespace RogControl
                 Label("Manual game processes (one per line, without .exe, for example stellaris)"),
                 _tbManual,
                 _chkHeavy,
+                _chkInstall,
                 Ui.Buttons(rescan),
                 rescanStatus,
                 Ui.Advanced(Ui.Stack(
@@ -526,6 +509,11 @@ namespace RogControl
                     _tbHeavy,
                     Ui.Buttons(resetHeavy)),
                     "Heavy-work list"),
+                Ui.Advanced(Ui.Stack(
+                    Ui.Note("One process name per line, without .exe: x* starts with, *x ends with, *x* contains. A listed process counts only while it works (5 % of one CPU core or 2 MB/s of disk I/O) and for one minute after, because installer services stay loaded after they finish. While one works, Auto uses Turbo and energy saver stays off, like for heavy work; it does not start a statistics recording."),
+                    _tbInstall,
+                    Ui.Buttons(resetInstall)),
+                    "Installation list"),
                 installedFold);
             Action load = () =>
             {
@@ -536,6 +524,8 @@ namespace RogControl
                 _tbIgnore.Text = string.Join(Environment.NewLine, s.IgnoredProcesses);
                 _chkHeavy.IsChecked = s.HeavyAppDetection;
                 _tbHeavy.Text = string.Join(Environment.NewLine, s.HeavyProcesses);
+                _chkInstall.IsChecked = s.InstallDetection;
+                _tbInstall.Text = string.Join(Environment.NewLine, s.InstallProcesses);
                 ShowInstalled();
             };
             Action save = () =>
@@ -545,6 +535,8 @@ namespace RogControl
                 s.ExtraGameFolders = Lines(_tbFolders); s.ManualProcesses = Lines(_tbManual); s.IgnoredProcesses = Lines(_tbIgnore);
                 s.HeavyAppDetection = _chkHeavy.IsChecked == true;
                 s.HeavyProcesses = Lines(_tbHeavy);
+                s.InstallDetection = _chkInstall.IsChecked == true;
+                s.InstallProcesses = Lines(_tbInstall);
             };
             return Card("Games and heavy work", "Where to look for games. A game in the manual list always counts as a game while its process runs.", body, save, load);
         }

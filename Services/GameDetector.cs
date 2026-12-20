@@ -19,6 +19,21 @@ namespace RogControl.Services
         bool _games = true, _heavyOn = true;
         // Heavy work found by the last scan ("a, b"), or null.
         public string HeavyRunning;
+        // Full exe paths of the games found by the last scan (empty when none or not readable); replaced, never changed, so
+        // other threads can read it (GpuPreference).
+        public IList<string> GamePaths = new List<string>();
+        // Installations or updates that worked in the last minute ("a, b"), or null.
+        public string InstallRunning;
+        List<string> _install = new List<string>();
+        bool _installOn = true;
+        // Per pid: name, CPU time (100 ns), I/O bytes and when they were read; only FindRunning (pool thread) touches these.
+        readonly Dictionary<int, InstallSample> _installSeen = new Dictionary<int, InstallSample>();
+        readonly Dictionary<string, DateTime> _installActiveUntil = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
+        class InstallSample { public string Name; public long Cpu; public ulong Io; public DateTime At; }
+        // An installer counts as working at 5 % of one core or 2 MB/s of disk and network I/O, and for a minute after, so the
+        // pauses between steps (downloads, waiting for a service) do not switch Turbo off and on.
+        const double InstallCpuShare = 0.05, InstallIoBytesPerSec = 2 * 1024 * 1024;
+        static readonly TimeSpan InstallHold = TimeSpan.FromSeconds(60);
         // Process name and path by pid; only FindRunning (pool thread) touches it. Configure (UI thread) asks for a clear through
         // _clearCache. The name is kept so a pid that Windows reused for another program is looked up again.
         readonly Dictionary<int, KeyValuePair<string, string>> _cache = new Dictionary<int, KeyValuePair<string, string>>();
@@ -37,6 +52,12 @@ namespace RogControl.Services
         static extern bool QueryFullProcessImageNameW(IntPtr h, int flags, StringBuilder sb, ref int size);
         [DllImport("kernel32.dll")]
         static extern bool CloseHandle(IntPtr h);
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GetProcessTimes(IntPtr h, out long creation, out long exit, out long kernel, out long user);
+        [StructLayout(LayoutKind.Sequential)]
+        struct IoCounters { public ulong ReadOps, WriteOps, OtherOps, ReadBytes, WriteBytes, OtherBytes; }
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern bool GetProcessIoCounters(IntPtr h, out IoCounters c);
 
         public int RootCount { get { return _roots.Count; } }
 
@@ -61,6 +82,7 @@ namespace RogControl.Services
             var manual = new HashSet<string>(s.ManualProcesses.Select(Clean).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
             var ignore = new HashSet<string>(s.IgnoredProcesses.Select(Clean).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
             var heavy = (s.HeavyProcesses ?? new List<string>()).Select(Clean).Where(x => x.Length > 0).ToList();
+            var install = (s.InstallProcesses ?? new List<string>()).Select(Clean).Where(x => x.Length > 0).ToList();
             lock (_gate)
             {
                 _roots = roots.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -70,6 +92,8 @@ namespace RogControl.Services
                 _heavy = heavy;
                 _games = s.GameDetectionEnabled;
                 _heavyOn = s.HeavyAppDetection;
+                _install = install;
+                _installOn = s.InstallDetection;
                 _clearCache = true;
             }
             string line = "Game folders watched: " + (_roots.Count == 0 ? "none" : string.Join(" | ", _roots)) + "; Steam games installed: " + Installed.Count;
@@ -111,12 +135,7 @@ namespace RogControl.Services
             installed = installed.Distinct().OrderBy(x => x).ToList();
         }
 
-        static string Clean(string x)
-        {
-            x = (x ?? "").Trim();
-            if (x.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) x = x.Substring(0, x.Length - 4);
-            return x;
-        }
+        static string Clean(string x) { return ProcessPattern.Clean(x); }
 
         static void AddRoot(List<string> list, string p)
         {
@@ -124,28 +143,52 @@ namespace RogControl.Services
             list.Add(p);
         }
 
-        static bool Matches(string pattern, string name)
+        // x* starts with, *x ends with, *x* contains, else the whole name (Services/ProcessPattern.cs).
+        static bool Matches(string pattern, string name) { return ProcessPattern.Matches(pattern, name); }
+
+        // Pool thread (FindRunning). True when this installer process used enough CPU or I/O since the last scan.
+        bool InstallWorking(int pid, string name, DateTime now)
         {
-            return pattern.EndsWith("*")
-                ? name.StartsWith(pattern.Substring(0, pattern.Length - 1), StringComparison.OrdinalIgnoreCase)
-                : string.Equals(pattern, name, StringComparison.OrdinalIgnoreCase);
+            IntPtr h = OpenProcess(0x1000, false, pid);
+            if (h == IntPtr.Zero) return false;
+            try
+            {
+                long c, x, k, u;
+                IoCounters io;
+                long cpu = GetProcessTimes(h, out c, out x, out k, out u) ? k + u : -1;
+                ulong bytes = GetProcessIoCounters(h, out io) ? io.ReadBytes + io.WriteBytes + io.OtherBytes : 0;
+                InstallSample prev;
+                bool had = _installSeen.TryGetValue(pid, out prev) && string.Equals(prev.Name, name, StringComparison.OrdinalIgnoreCase);
+                _installSeen[pid] = new InstallSample { Name = name, Cpu = cpu, Io = bytes, At = now };
+                if (!had || cpu < 0) return false;
+                double secs = (now - prev.At).TotalSeconds;
+                if (secs < 0.5) return false;
+                double share = (cpu - prev.Cpu) / 1e7 / secs;
+                double ioRate = bytes >= prev.Io ? (bytes - prev.Io) / secs : 0;
+                return share >= InstallCpuShare || ioRate >= InstallIoBytesPerSec;
+            }
+            catch { return false; }
+            finally { CloseHandle(h); }
         }
 
         // Returns all running detected games as "a, b", or null if none. Heavy work is put in HeavyRunning by the same scan.
         public string FindRunning()
         {
             // The lists are replaced (never changed) by Configure, so the scan works on the ones taken here.
-            List<string> roots, heavyList;
+            List<string> roots, heavyList, installList;
             HashSet<string> manual, ignore;
-            bool games, heavyOn;
+            bool games, heavyOn, installOn;
             lock (_gate)
             {
                 roots = _roots; heavyList = _heavy; manual = _manual; ignore = _ignore; games = _games; heavyOn = _heavyOn;
+                installList = _install; installOn = _installOn;
                 if (_clearCache) { _cache.Clear(); _clearCache = false; }
             }
             var found = new List<string>();
             var heavy = new List<string>();
+            var paths = new List<string>();
             var seen = new HashSet<int>();
+            var now = DateTime.UtcNow;
             foreach (var p in Process.GetProcesses())
             {
                 using (p)
@@ -156,19 +199,40 @@ namespace RogControl.Services
                     try { name = p.ProcessName; } catch { continue; }
                     if (ignore.Contains(name)) continue;
                     if (heavyOn && heavyList.Any(h => Matches(h, name))) { if (!heavy.Contains(name)) heavy.Add(name); continue; }
+                    if (installOn && installList.Any(h => Matches(h, name)))
+                    {
+                        if (InstallWorking(pid, name, now)) _installActiveUntil[name] = now + InstallHold;
+                        continue;
+                    }
                     if (!games) continue;
-                    if (manual.Contains(name)) { if (!found.Contains(name)) found.Add(name); continue; }
                     string path;
                     KeyValuePair<string, string> hit;
                     if (_cache.TryGetValue(pid, out hit) && string.Equals(hit.Key, name, StringComparison.OrdinalIgnoreCase)) path = hit.Value;
-                    else { path = GetPath(pid); _cache[pid] = new KeyValuePair<string, string>(name, path); }
+                    else if (manual.Contains(name) || roots.Count > 0) { path = GetPath(pid); _cache[pid] = new KeyValuePair<string, string>(name, path); }
+                    else continue;
+                    if (manual.Contains(name))
+                    {
+                        if (!found.Contains(name)) found.Add(name);
+                        if (path.Length > 0 && !paths.Contains(path)) paths.Add(path);
+                        continue;
+                    }
                     if (path.Length == 0) continue;
                     foreach (var r in roots)
-                        if (path.StartsWith(r, StringComparison.OrdinalIgnoreCase)) { if (!found.Contains(name)) found.Add(name); break; }
+                        if (path.StartsWith(r, StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (!found.Contains(name)) found.Add(name);
+                            if (!paths.Contains(path)) paths.Add(path);
+                            break;
+                        }
                 }
             }
             foreach (var k in _cache.Keys.Where(k => !seen.Contains(k)).ToList()) _cache.Remove(k);
             HeavyRunning = heavy.Count == 0 ? null : string.Join(", ", heavy);
+            foreach (var k in _installSeen.Keys.Where(k => !seen.Contains(k)).ToList()) _installSeen.Remove(k);
+            // An installer that ended (or stopped working) still counts until its minute is over.
+            foreach (var k in _installActiveUntil.Where(kv => kv.Value <= now || !installOn).Select(kv => kv.Key).ToList()) _installActiveUntil.Remove(k);
+            InstallRunning = _installActiveUntil.Count == 0 ? null : string.Join(", ", _installActiveUntil.Keys.OrderBy(x => x));
+            GamePaths = paths;
             return found.Count == 0 ? null : string.Join(", ", found);
         }
 

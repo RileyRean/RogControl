@@ -20,14 +20,22 @@ namespace RogControl.Services
         public static string RestoreWindowsValues(Engine e)
         {
             var s = e.Settings;
+            // Switched off first so the engine does not set the preference again (the Reset card switches the other automation
+            // off). Undoing RogControl's own registry write is allowed in dry run (AI_README rule 3), so the restore runs first.
+            if (!s.DryRun && s.GameGpuPreference) { s.GameGpuPreference = false; ConfigService.Save(s); }
+            string gpuPref;
+            try { gpuPref = GpuPreference.Restore("hand control back to Windows"); }
+            catch (Exception ex) { gpuPref = "GPU preferences for games: FAILED (" + ex.Message + ")"; }
             if (s.DryRun)
             {
                 Log.Info("[DRYRUN] Would hand control back to Windows: boost restored, energy saver off if RogControl turned it on, energy saver threshold 0/20, max CPU state 100%, power mode Balanced, refresh rate maximum, charge limit 100%, NVIDIA GPU on, fans to firmware");
-                return "Dry run is ON: nothing was changed. Turn dry run off to do this for real.";
+                return "Dry run is ON: nothing else was changed. Turn dry run off to do this for real." + Environment.NewLine + gpuPref;
             }
             var lines = new List<string>();
             // Every step below must succeed before the crash-guard marker may go.
             bool allOk = true;
+            lines.Add(gpuPref);
+            allOk &= !gpuPref.Contains("FAILED");
             lines.Add(e.Power.EnergySaverOffIfOurs());
             lines.Add(e.Power.VisualEffectsRestore());
             lines.Add(BoostGuard.RestoreNow());

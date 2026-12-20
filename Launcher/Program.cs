@@ -395,7 +395,8 @@ namespace RogControl.Launcher
             {
                 string n = Path.GetFileName(f), ext = Path.GetExtension(n);
                 if (IsLink(f)) return "it contains the link '" + n + "'";
-                if (n.Equals("RogControl.exe", StringComparison.OrdinalIgnoreCase) || n.Equals(AppExe, StringComparison.OrdinalIgnoreCase)) continue;
+                if (n.Equals("RogControl.exe", StringComparison.OrdinalIgnoreCase) || n.Equals(AppExe, StringComparison.OrdinalIgnoreCase)
+                    || n.Equals("RogControl.Autostart.exe", StringComparison.OrdinalIgnoreCase)) continue;
                 if (ExeTypes.Contains(ext, StringComparer.OrdinalIgnoreCase)) return "it contains the program file '" + n + "', which is not part of RogControl";
                 if (!BuildTypes.Contains(ext, StringComparer.OrdinalIgnoreCase)) foreign.Add(n);
             }

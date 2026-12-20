@@ -15,7 +15,7 @@ namespace RogControl
     // installer and before Shell.Install (which turns the sections into the one-page layout with the grouped left menu).
     //   Overview:    Dashboard, Statistics
     //   Performance: Power, Power limits, CPU and undervolt, Graphics
-    //   Hardware:    Display, Battery, Fans, Keyboard lighting
+    //   Hardware:    Display, Battery, Fans, Keyboard
     //   App:         General, Updates
     //   Help:        Self-test and diagnostics, Log, Reset
     public static class SectionPlan
@@ -24,7 +24,7 @@ namespace RogControl
         {
             "Dashboard", "Statistics",
             "Power", "Power limits", "CPU and undervolt", "Graphics",
-            "Display", "Battery", "Fans", "Keyboard lighting",
+            "Display", "Battery", "Fans", "Keyboard",
             "General", "Updates",
             "Self-test and diagnostics", "Log", "Reset"
         };
@@ -252,12 +252,11 @@ namespace RogControl
         }
     }
 
-    // Dashboard: Auto / Silent / Balanced / Turbo, the same choice as the Power section's Mode card.
+    // Dashboard: Auto / Silent / Balanced / Turbo, the same control as the Power section's Mode card (Views/ModeSelector.cs).
     public class ModeBar : Border
     {
-        static readonly Brush Idle = UiExtras.Br("#2A2B31"), Hover = UiExtras.Br("#34363E"), Chosen = UiExtras.Br("#3A3C46"), Mark = UiExtras.Br("#E22E3A");
         readonly MainWindow _w;
-        readonly List<Tuple<UserMode, Border>> _items = new List<Tuple<UserMode, Border>>();
+        readonly ModeSelector _modes;
         readonly TextBlock _now = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
 
@@ -270,21 +269,9 @@ namespace RogControl
             var label = new TextBlock { Text = "Mode", FontWeight = FontWeights.SemiBold, Foreground = Ui.Text, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
             DockPanel.SetDock(label, Dock.Left);
             row.Children.Add(label);
-            var seg = new StackPanel { Orientation = Orientation.Horizontal };
-            DockPanel.SetDock(seg, Dock.Left);
-            foreach (var m in new[] { Tuple.Create(UserMode.Auto, "Auto"), Tuple.Create(UserMode.ForceSaver, "Silent"), Tuple.Create(UserMode.ForceBalanced, "Balanced"), Tuple.Create(UserMode.ForcePerformance, "Turbo") })
-            {
-                var mode = m.Item1;
-                var item = new Border { CornerRadius = new CornerRadius(5), Padding = new Thickness(14, 5, 14, 5), Margin = new Thickness(0, 0, 4, 0), Cursor = Cursors.Hand, Background = Idle };
-                item.Child = new TextBlock { Text = m.Item2, Foreground = Ui.Text };
-                item.MouseEnter += (s, a) => { if (_w.Engine.Mode != mode) item.Background = Hover; };
-                item.MouseLeave += (s, a) => Show();
-                item.MouseLeftButtonUp += (s, a) => { _w.SetMode(mode); Show(); };
-                Ui.Clickable(item, "Mode " + m.Item2, () => { _w.SetMode(mode); Show(); });
-                _items.Add(Tuple.Create(mode, item));
-                seg.Children.Add(item);
-            }
-            row.Children.Add(seg);
+            _modes = new ModeSelector(w, Show);
+            DockPanel.SetDock(_modes, Dock.Left);
+            row.Children.Add(_modes);
             row.Children.Add(_now);
             Child = row;
             _timer.Tick += (s, a) => { if (Shell.OnScreen(this)) Show(); };
@@ -295,14 +282,6 @@ namespace RogControl
         void Show()
         {
             var e = _w.Engine;
-            foreach (var t in _items)
-            {
-                bool on = e.Mode == t.Item1;
-                t.Item2.Background = on ? Chosen : Idle;
-                t.Item2.BorderBrush = Mark;
-                t.Item2.BorderThickness = new Thickness(0, 0, 0, on ? 2 : 0);
-                ((TextBlock)t.Item2.Child).FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
-            }
             string cur = e.Power.Current == PState.Saver ? "Silent" : e.Power.Current == PState.Performance ? "Turbo" : e.Power.Current == PState.Balanced ? "Balanced" : "";
             _now.Text = e.Mode == UserMode.Auto && cur.Length > 0 ? "now " + cur : "";
         }

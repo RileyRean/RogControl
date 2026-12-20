@@ -109,6 +109,11 @@ namespace RogControl.Models
         // profile and energy saver (not for the gaming refresh rate). A name ending in * matches every process starting with it.
         public bool HeavyAppDetection { get; set; } = true;
         public List<string> HeavyProcesses { get; set; } = DefaultHeavy();
+        // Installations and updates (installers, Windows Update, winget): count like heavy work, but only while the process
+        // actually works (CPU or disk), because installer services stay loaded long after they finish. Patterns: x* starts
+        // with, *x ends with, *x* contains.
+        public bool InstallDetection { get; set; } = true;
+        public List<string> InstallProcesses { get; set; } = DefaultInstall();
         // Energy saver also goes off during sustained load (smoothed over about half a minute), for work no list knows.
         public bool EnergySaverOffOnLoad { get; set; } = true;
         public int EnergySaverCpuLoad { get; set; } = 50;
@@ -148,6 +153,10 @@ namespace RogControl.Models
         public int KeyboardBrightness { get; set; } = 3;
         // F1-F12: "unchanged" (never sent), "fkeys" (plain F keys, laptop functions with Fn) or "system" (functions without Fn).
         public string FnKeysMode { get; set; } = "unchanged";
+        // Interface language: "en" (default) or "sk" (Services/Loc.cs).
+        public string Language { get; set; } = "en";
+        // Games RogControl detects get the Windows 'High performance' GPU preference (NVIDIA), Services/GpuPreference.cs.
+        public bool GameGpuPreference { get; set; } = false;
         // Favourite colours saved in the colour picker (hex RRGGBB, at most 10).
         public List<string> SavedColors { get; set; } = new List<string>();
 
@@ -188,6 +197,7 @@ namespace RogControl.Models
             if (ManualProcesses == null) ManualProcesses = new List<string>();
             if (IgnoredProcesses == null) IgnoredProcesses = new List<string>();
             if (HeavyProcesses == null) HeavyProcesses = new List<string>();
+            if (InstallProcesses == null) InstallProcesses = new List<string>();
             if (SavedColors == null) SavedColors = new List<string>();
             if (CpuFanCurve == null || CpuFanCurve.Count < 2) CpuFanCurve = DefaultCurve();
             if (GpuFanCurve == null || GpuFanCurve.Count < 2) GpuFanCurve = DefaultCurve();
@@ -241,6 +251,16 @@ namespace RogControl.Models
                 "Cinebench*", "3DMark*", "PCMark*", "Geekbench*", "Superposition", "Heaven", "Valley", "FurMark*", "OCCT", "prime95",
                 "aida64", "y-cruncher", "CoronaBenchmark", "blender", "HandBrake", "HandBrakeCLI", "ffmpeg", "Resolve",
                 "Adobe Premiere Pro", "AfterFX", "Adobe Media Encoder", "Topaz Video AI", "obs64"
+            };
+        }
+
+        public static List<string> DefaultInstall()
+        {
+            return new List<string>
+            {
+                "msiexec", "TiWorker", "TrustedInstaller", "MoUsoCoreWorker", "DismHost", "winget", "WindowsPackageManagerServer",
+                "setup", "setup*", "*setup", "*-setup*", "*_setup*", "*installer*", "install", "unins*", "vc_redist*", "dotnet-*",
+                "*updater*", "SteamService", "EpicInstaller*"
             };
         }
 

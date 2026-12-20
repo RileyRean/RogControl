@@ -17,12 +17,10 @@ namespace RogControl
         {
             try
             {
-                var panel = w.txDisplayLive.Parent as StackPanel;
+                // After the section's own card (refresh rate, with its Apply bar), not inside it.
+                var panel = GeneralExtras.FindPanel(w.txDisplayLive);
                 if (panel == null) { Log.Warn("Display tab layout not recognised: local dimming and VRR cards not added"); return; }
-                // The first card after the tab's own controls keeps some space above it; the others use the Ui.Card margins.
-                var backlight = new BacklightCard(w);
-                backlight.Margin = new Thickness(0, 18, 0, 12);
-                panel.Children.Add(backlight);
+                panel.Children.Add(new BacklightCard(w));
                 panel.Children.Add(new VrrCard(w));
                 // The GPU mode card is placed by SectionPlan (Graphics section).
             }
@@ -206,6 +204,8 @@ namespace RogControl
         readonly CheckBox _guard = Ui.Check("If the NVIDIA GPU does not wake up from sleep in Ultimate mode, switch to Standard so the AMD graphics drive the screen");
         readonly CheckBox _guardRestart = Ui.Check("Then restart Windows at once (otherwise the AMD graphics take over at the next restart)", 22);
         readonly TextBlock _guardState = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap };
+        readonly CheckBox _gamePref = Ui.Check("Games use the NVIDIA GPU (Windows graphics preference)");
+        readonly TextBlock _gamePrefState = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap };
 
         public GpuModeCard(MainWindow w)
         {
@@ -217,6 +217,14 @@ namespace RogControl
                 _state,
                 _buttons,
                 GeneralExtras.Warning("A GPU mode change needs a Windows restart."),
+                Ui.Section("Games and the NVIDIA GPU"),
+                _gamePref,
+                Ui.Note("In Standard mode the laptop screen is always connected to the AMD GPU (the NVIDIA GPU renders the game and its frames are copied over); for a laptop screen driven only by the NVIDIA GPU use Ultimate mode (restart needed)."),
+                _gamePrefState,
+                Ui.Advanced(Ui.Stack(
+                    Ui.Note("Each game RogControl detects (Power section, Games and heavy work) gets 'High performance' in Settings > System > Display > Graphics, the same per-app setting Windows writes. A game picks its GPU when it starts, so the setting counts from the game's next start. Other options in that Windows value are kept."),
+                    Ui.Note("RogControl writes each game once and only when the value differs; if you change a game's setting in Windows afterwards, your choice stays. Unticking this, or 'Hand control back to Windows', puts back the values from before. Nothing is written while dry run is on."),
+                    Ui.Note("RogControl does not switch Eco or the MUX while a game runs, changes the refresh rate at most once when a game starts or ends, and waits 3 minutes after a game before Eco switches the NVIDIA GPU off.")), "How games get the NVIDIA GPU"),
                 Ui.Section("NVIDIA wake fallback"),
                 _guard,
                 _guardRestart,
@@ -233,6 +241,8 @@ namespace RogControl
             Shell.WhenShown(this, Probe);
             _guard.Click += (s, a) => SaveGuard();
             _guardRestart.Click += (s, a) => SaveGuard();
+            _gamePref.Click += (s, a) => SaveGamePref();
+            GpuPreference.Changed += () => Dispatcher.BeginInvoke(new Action(ShowGamePref));
             GpuWakeGuard.Changed += () => Dispatcher.BeginInvoke(new Action(() => { ShowGuard(); Probe(); }));
             SettingsEvents.Replaced += LoadGuard;
             LoadGuard();
@@ -245,6 +255,26 @@ namespace RogControl
             _guardRestart.IsChecked = s.GpuWakeGuardRestart;
             _guardRestart.IsEnabled = s.GpuWakeGuard;
             ShowGuard();
+            ShowGamePref();
+        }
+
+        void SaveGamePref()
+        {
+            var s = _w.Engine.Settings;
+            s.GameGpuPreference = _gamePref.IsChecked == true;
+            ConfigService.Save(s);
+            Log.Info("Games use the NVIDIA GPU (Windows graphics preference): " + (s.GameGpuPreference ? "on" : "off, earlier values are put back"));
+            ShowGamePref();
+        }
+
+        void ShowGamePref()
+        {
+            var s = _w.Engine.Settings;
+            _gamePref.IsChecked = s.GameGpuPreference;
+            string st = GpuPreference.Status;
+            _gamePrefState.Text = st.Length > 0 ? st
+                : s.GameGpuPreference ? (s.GameDetectionEnabled ? "Set when a detected game runs." : "Game detection is off (Power section), so no game is set.")
+                : "Off: Windows (or the NVIDIA app) decides which GPU a game uses.";
         }
 
         void SaveGuard()

@@ -28,6 +28,26 @@ namespace RogControl.Services
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         static extern int ChangeDisplaySettingsExW(string dev, ref DEVMODE dm, IntPtr hwnd, uint flags, IntPtr lp);
 
+        // Shell's view of the user (shell32 SHQueryUserNotificationState): busy full screen, Direct3D full screen or presenting.
+        [DllImport("shell32.dll")]
+        static extern int SHQueryUserNotificationState(out int state);
+        const int QUNS_BUSY = 2, QUNS_RUNNING_D3D_FULL_SCREEN = 3, QUNS_PRESENTATION_MODE = 4;
+
+        // Why a mode change would disturb the user now (a full-screen program or a presentation), or null.
+        static string FullScreenBusy()
+        {
+            int st;
+            try { if (SHQueryUserNotificationState(out st) != 0) return null; }
+            catch (Exception) { return null; }
+            switch (st)
+            {
+                case QUNS_RUNNING_D3D_FULL_SCREEN: return "a Direct3D full-screen program is running";
+                case QUNS_BUSY: return "a full-screen program is running";
+                case QUNS_PRESENTATION_MODE: return "presentation mode is on";
+                default: return null;
+            }
+        }
+
         const int ENUM_CURRENT = -1;
         const uint CDS_UPDATEREGISTRY = 1;
         const uint DM_FIELDS = 0x400000 | 0x80000 | 0x100000 | 0x40000;
@@ -80,16 +100,39 @@ namespace RogControl.Services
             return below.Count > 0 ? below.Max() : Rates.Min();
         }
 
-        bool Set(int hz)
+        const int ENUM_REGISTRY = -2;
+
+        // Changes only the refresh rate of the desktop mode. Refused (false, why set) while the current resolution differs from
+        // the saved desktop mode: then a game runs in exclusive full screen with its own mode, and CDS_UPDATEREGISTRY would save
+        // the game's resolution as the desktop mode and pull the game out of full screen.
+        bool Set(int hz, out string why)
         {
+            why = null;
             var cur = New();
-            if (!EnumDisplaySettingsW(null, ENUM_CURRENT, ref cur)) return false;
+            if (!EnumDisplaySettingsW(null, ENUM_CURRENT, ref cur)) { why = "current mode not readable"; return false; }
+            var reg = New();
+            if (EnumDisplaySettingsW(null, ENUM_REGISTRY, ref reg) && reg.dmPelsWidth > 0
+                && (reg.dmPelsWidth != cur.dmPelsWidth || reg.dmPelsHeight != cur.dmPelsHeight))
+            {
+                why = "a full-screen program uses " + cur.dmPelsWidth + "x" + cur.dmPelsHeight + " instead of the desktop's " + reg.dmPelsWidth + "x" + reg.dmPelsHeight;
+                return false;
+            }
             cur.dmDisplayFrequency = (uint)hz;
             cur.dmFields = DM_FIELDS;
-            return ChangeDisplaySettingsExW(null, ref cur, IntPtr.Zero, CDS_UPDATEREGISTRY, IntPtr.Zero) == 0;
+            bool ok = ChangeDisplaySettingsExW(null, ref cur, IntPtr.Zero, CDS_UPDATEREGISTRY, IntPtr.Zero) == 0;
+            if (!ok) why = "rejected by Windows";
+            return ok;
         }
 
-        public void Reset() { _lastTry = DateTime.MinValue; _dryLogged = -1; _modesAt = DateTime.MinValue; }
+        // The situation (reason and target) whose rate was set or tried, and how often. A situation is acted on once: a rate
+        // changed later by a game, the NVIDIA or AMD software or the user is left alone until the situation changes (game
+        // start or end, battery, charger) or Reset (wake, settings, dry run). So RogControl never changes the display mode again
+        // and again while a game runs, which would flicker the screen and could make the game re-create its swap chain.
+        string _doneKey, _tryKey;
+        int _tries;
+        const int MaxTries = 3;
+
+        public void Reset() { _lastTry = DateTime.MinValue; _dryLogged = -1; _modesAt = DateTime.MinValue; _doneKey = null; _tryKey = null; _tries = 0; }
 
         public void Tick(AppSettings s, bool onBattery, bool lowCharger, bool gaming, bool dry)
         {
@@ -101,24 +144,44 @@ namespace RogControl.Services
             else if (onBattery) { want = s.HzOnBattery; why = "on battery"; }
             else { want = s.HzNormal; why = "normal use"; }
             int target = Resolve(want);
+            string key = why + "|" + target;
             Status = CurrentHz + " Hz (target " + target + " Hz: " + why + "; available " + string.Join("/", Rates) + ")";
-            if (CurrentHz == target) { _dryLogged = -1; return; }
+            if (key != _tryKey) { _tryKey = key; _tries = 0; }
+            if (CurrentHz == target) { _dryLogged = -1; _doneKey = key; _tries = 0; return; }
+            if (key == _doneKey)
+            {
+                Status += " - set or tried once for this situation, then left as it is (a game, the graphics software or you changed it)";
+                return;
+            }
             if (dry)
             {
                 if (_dryLogged != target) { Log.Info("[DRYRUN] Would set refresh rate " + CurrentHz + " -> " + target + " Hz (" + why + ")"); _dryLogged = target; }
                 return;
             }
             if ((DateTime.Now - _lastTry).TotalSeconds < 20) return;
+            // A mode change now would flicker a full-screen game or a presentation: wait, without counting it as a try.
+            string busy = FullScreenBusy();
+            if (busy != null) { Status += " - waiting: " + busy; return; }
             _lastTry = DateTime.Now;
-            bool ok = Set(target);
-            Log.Info("Refresh rate " + CurrentHz + " -> " + target + " Hz (" + why + "): " + (ok ? "OK" : "rejected by Windows"));
+            string fail;
+            bool ok = Set(target, out fail);
+            _tries++;
+            Log.Info("Refresh rate " + CurrentHz + " -> " + target + " Hz (" + why + "): " + (ok ? "OK" : fail));
+            // While a game runs only one try: a refused change is not repeated during the game.
+            if (ok || gaming || _tries >= MaxTries)
+            {
+                _doneKey = key;
+                _tries = 0;
+                if (!ok) Log.Info("Refresh rate left at " + CurrentHz + " Hz until the situation changes (" + why + ")");
+            }
         }
 
         public void RestoreMax(bool dry)
         {
             if (dry || !ReadModes() || Rates.Count == 0) return;
             int max = Rates.Max();
-            if (CurrentHz < max) Set(max);
+            string why;
+            if (CurrentHz < max && !Set(max, out why)) Log.Info("Refresh rate not set to the maximum: " + why);
         }
     }
 }
