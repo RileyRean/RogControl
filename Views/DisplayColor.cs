@@ -220,13 +220,16 @@ namespace RogControl
 
             reset.Click += (s, a) =>
             {
+                if (System.Windows.MessageBox.Show("Set brightness, contrast and gamma of all colours back to normal?", "Reset all colour values",
+                    MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
                 V.Defaults();
                 foreach (var r in _refreshers) r();
                 DisplayColorService.Save();
                 ApplyNow();
             };
 
-            _debounce.Tick += (s, a) => { _debounce.Stop(); ApplyNow(); };
+            // Slider steps are saved and applied together once the slider rests for 150 ms, not one file write per step.
+            _debounce.Tick += (s, a) => { _debounce.Stop(); DisplayColorService.Save(); ApplyNow(); };
             SettingsEvents.Replaced += () =>
             {
                 _on.IsChecked = V.Enabled;
@@ -267,7 +270,6 @@ namespace RogControl
                 v = Math.Max(min, Math.Min(max, v));
                 arr[idx] = v;
                 show();
-                DisplayColorService.Save();
                 _debounce.Stop();
                 _debounce.Start();
             };
@@ -279,7 +281,8 @@ namespace RogControl
             Action commit = () =>
             {
                 double v;
-                if (!double.TryParse(value.Text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v)) { show(); return; }
+                // 'NaN' and 'Infinity' parse as numbers but are not values: the box goes back to the current value.
+                if (!double.TryParse(value.Text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v) || double.IsNaN(v) || double.IsInfinity(v)) { show(); return; }
                 v = Math.Max(min, Math.Min(max, v));
                 _loading = true;
                 slider.Value = v;

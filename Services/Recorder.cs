@@ -41,6 +41,9 @@ namespace RogControl.Services
         static StreamWriter _writer;
         static int _cores = -1;
         static DateTime _busySince = DateTime.MinValue, _idleSince = DateTime.MinValue;
+        // Whether the last sample had a game or heavy work, and whether the user stopped a recording during that busy period:
+        // automatic recording then waits until the busy period has ended, instead of starting again 20 s later.
+        static bool _lastBusy, _autoSuppressed;
 
         public static bool Recording { get { lock (Gate) return _writer != null; } }
         public static bool AutoStarted { get; private set; }
@@ -140,8 +143,10 @@ namespace RogControl.Services
                 try
                 {
                     Directory.CreateDirectory(Dir);
-                    RecordingPath = Path.Combine(Dir, DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss", CultureInfo.InvariantCulture) + (auto ? " auto" : "") + ".csv");
-                    _writer = new StreamWriter(RecordingPath, false, new UTF8Encoding(false)) { AutoFlush = true };
+                    string path;
+                    var fs = CreateNew(Dir, DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss", CultureInfo.InvariantCulture) + (auto ? " auto" : ""), out path);
+                    RecordingPath = path;
+                    _writer = new StreamWriter(fs, new UTF8Encoding(false)) { AutoFlush = true };
                     _cores = -1;
                     RecordingStarted = DateTime.Now;
                     RecordingSamples = 0;
@@ -159,13 +164,17 @@ namespace RogControl.Services
             return "Recording to " + Path.GetFileName(RecordingPath) + ".";
         }
 
-        public static string Stop()
+        // Stop from the user (Statistics section). During a game or heavy work automatic recording then waits for the next one.
+        public static string Stop() { return Stop(true); }
+
+        static string Stop(bool byUser)
         {
             string path;
             int n;
             lock (Gate)
             {
                 if (_writer == null) return "Not recording.";
+                if (byUser && _lastBusy) _autoSuppressed = true;
                 try { _writer.Dispose(); } catch { }
                 _writer = null;
                 path = RecordingPath;
@@ -180,25 +189,45 @@ namespace RogControl.Services
         // Starts a recording when a game or heavy work begins (if the user wants that) and stops it a minute after the end.
         static void AutoRecord(Engine e, Sample s)
         {
-            if (!e.Settings.StatsAutoRecord) return;
             bool busy = s.Busy.Length > 0;
+            _lastBusy = busy;
+            if (!busy) _autoSuppressed = false;
+            if (!e.Settings.StatsAutoRecord)
+            {
+                // Switched off while an automatic recording runs: that recording ends now. A recording started by hand stays.
+                _busySince = _idleSince = DateTime.MinValue;
+                if (Recording && AutoStarted) Stop(false);
+                return;
+            }
             if (busy)
             {
                 _idleSince = DateTime.MinValue;
                 if (_busySince == DateTime.MinValue) _busySince = s.Time;
-                if (!Recording && s.Time - _busySince >= TimeSpan.FromSeconds(20)) Start(true);
+                if (!Recording && !_autoSuppressed && s.Time - _busySince >= TimeSpan.FromSeconds(20)) Start(true);
             }
             else
             {
                 _busySince = DateTime.MinValue;
                 if (_idleSince == DateTime.MinValue) _idleSince = s.Time;
-                if (Recording && AutoStarted && s.Time - _idleSince >= TimeSpan.FromMinutes(1)) Stop();
+                if (Recording && AutoStarted && s.Time - _idleSince >= TimeSpan.FromMinutes(1)) Stop(false);
             }
         }
 
         public static void Shutdown()
         {
-            if (Recording) Stop();
+            if (Recording) Stop(false);
+        }
+
+        // A new file named name.csv in dir; if that exists (two recordings in the same second), name-2.csv, name-3.csv and so
+        // on. FileMode.CreateNew never overwrites a file.
+        static FileStream CreateNew(string dir, string name, out string path)
+        {
+            for (int i = 1; ; i++)
+            {
+                path = Path.Combine(dir, name + (i == 1 ? "" : "-" + i) + ".csv");
+                try { return new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.Read); }
+                catch (IOException) when (i < 100 && File.Exists(path)) { }
+            }
         }
 
         // Writes the samples kept in memory (up to the last hour) to a new file.
@@ -210,13 +239,15 @@ namespace RogControl.Services
             try
             {
                 Directory.CreateDirectory(Dir);
-                string path = Path.Combine(Dir, DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss", CultureInfo.InvariantCulture) + " last " + (minutes > 0 ? minutes + " min" : "hour") + ".csv");
                 int cores = list.Max(x => x.CoreMhz.Length);
                 var sb = new StringBuilder();
                 sb.AppendLine(SepLine);
                 sb.AppendLine(Header(cores));
                 foreach (var x in list) sb.AppendLine(Line(x, cores));
-                File.WriteAllText(path, sb.ToString(), new UTF8Encoding(false));
+                string path;
+                using (var fs = CreateNew(Dir, DateTime.Now.ToString("yyyy-MM-dd HH-mm-ss", CultureInfo.InvariantCulture) + " last " + (minutes > 0 ? minutes + " min" : "hour"), out path))
+                using (var w = new StreamWriter(fs, new UTF8Encoding(false)))
+                    w.Write(sb.ToString());
                 Log.Info("Saved " + list.Count + " samples to " + path);
                 return "Saved " + list.Count + " samples to " + Path.GetFileName(path) + ".";
             }
@@ -228,7 +259,14 @@ namespace RogControl.Services
         {
             try
             {
-                if (_cores < 0) { _cores = s.CoreMhz.Length; _writer.WriteLine(SepLine); _writer.WriteLine(Header(_cores)); }
+                if (_cores < 0)
+                {
+                    // The header is written once, so it takes the core count from Windows: the first sample may come before the
+                    // core sensors answer (no cores), and the sensors may list more entries than cores.
+                    _cores = Math.Max(s.CoreMhz.Length, CpuTopology.Cores.Count);
+                    _writer.WriteLine(SepLine);
+                    _writer.WriteLine(Header(_cores));
+                }
                 _writer.WriteLine(Line(s, _cores));
                 RecordingSamples++;
                 return true;

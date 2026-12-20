@@ -31,6 +31,8 @@ namespace RogControl.Services
 
         static Engine _e;
         static int _watching;
+        static readonly object ProbeGate = new object();
+        static Task<bool?> _probe;
         public static event Action Changed;
         public static string Status { get; private set; } = "";
 
@@ -129,7 +131,14 @@ namespace RogControl.Services
             if (adapter != null && adapter.IndexOf("Basic Display", StringComparison.OrdinalIgnoreCase) >= 0)
                 return "is not driving the screen (Windows fell back to the Microsoft basic display driver)";
             if (adapter == null) return "is not driving the screen (no active display)";
-            var probe = Task.Run(() => NvmlAnswers());
+            // One NVML probe at a time: a probe stuck in a hung driver is waited on again instead of starting another
+            // thread that would hang as well.
+            Task<bool?> probe;
+            lock (ProbeGate)
+            {
+                if (_probe == null || _probe.IsCompleted) _probe = Task.Run(() => NvmlAnswers());
+                probe = _probe;
+            }
             if (!probe.Wait(5000)) return "does not answer (the NVIDIA driver hangs)";
             if (probe.Result == false) return "does not answer (NVML reports an error)";
             if (adapter.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) < 0) return "is not driving the screen (" + adapter + ")";

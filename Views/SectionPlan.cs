@@ -280,6 +280,7 @@ namespace RogControl
                 item.MouseEnter += (s, a) => { if (_w.Engine.Mode != mode) item.Background = Hover; };
                 item.MouseLeave += (s, a) => Show();
                 item.MouseLeftButtonUp += (s, a) => { _w.SetMode(mode); Show(); };
+                Ui.Clickable(item, "Mode " + m.Item2, () => { _w.SetMode(mode); Show(); });
                 _items.Add(Tuple.Create(mode, item));
                 seg.Children.Add(item);
             }

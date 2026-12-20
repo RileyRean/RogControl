@@ -124,6 +124,7 @@ namespace RogControl
             b.MouseEnter += (s, a) => Paint(b, (bool)b.Tag, true);
             b.MouseLeave += (s, a) => Paint(b, (bool)b.Tag, false);
             b.MouseLeftButtonUp += (s, a) => click();
+            Ui.Clickable(b, text, click);
             return b;
         }
 

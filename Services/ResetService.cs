@@ -26,6 +26,8 @@ namespace RogControl.Services
                 return "Dry run is ON: nothing was changed. Turn dry run off to do this for real.";
             }
             var lines = new List<string>();
+            // Every step below must succeed before the crash-guard marker may go.
+            bool allOk = true;
             lines.Add(e.Power.EnergySaverOffIfOurs());
             lines.Add(e.Power.VisualEffectsRestore());
             lines.Add(BoostGuard.RestoreNow());
@@ -33,32 +35,42 @@ namespace RogControl.Services
             bool es = Pc("/setacvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD 0");
             es &= Pc("/setdcvalueindex SCHEME_CURRENT SUB_ENERGYSAVER ESBATTTHRESHOLD 20");
             lines.Add("Energy saver (battery 20%, plugged in never): " + Mark(es));
+            allOk &= es;
 
             bool cap = Pc("/setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100");
             cap &= Pc("/setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100");
             cap &= Pc("/setactive SCHEME_CURRENT");
             lines.Add("Maximum processor state 100%: " + Mark(cap));
+            allOk &= cap;
 
-            lines.Add("Windows power mode Balanced: " + Mark(Pc("/overlaysetactive OVERLAY_SCHEME_NONE")));
+            bool overlay = Pc("/overlaysetactive OVERLAY_SCHEME_NONE");
+            lines.Add("Windows power mode Balanced: " + Mark(overlay));
+            allOk &= overlay;
 
             try { e.Display.RestoreMax(false); lines.Add("Refresh rate set to the maximum: done"); }
-            catch (Exception ex) { lines.Add("Refresh rate: FAILED (" + ex.Message + ")"); }
+            catch (Exception ex) { allOk = false; lines.Add("Refresh rate: FAILED (" + ex.Message + ")"); }
 
-            try { lines.Add("Charge limit 100%: " + Mark(e.Charge.ForceLimit(100, s, e.Acpi, false))); }
-            catch (Exception ex) { lines.Add("Charge limit: FAILED (" + ex.Message + ")"); }
+            try { bool charge = e.Charge.ForceLimit(100, s, e.Acpi, false); allOk &= charge; lines.Add("Charge limit 100%: " + Mark(charge)); }
+            catch (Exception ex) { allOk = false; lines.Add("Charge limit: FAILED (" + ex.Message + ")"); }
 
             try { e.Power.RestoreGpu(false, e.Acpi); lines.Add("NVIDIA GPU left on: done"); }
-            catch (Exception ex) { lines.Add("NVIDIA GPU: FAILED (" + ex.Message + ")"); }
+            catch (Exception ex) { allOk = false; lines.Add("NVIDIA GPU: FAILED (" + ex.Message + ")"); }
 
             try { e.Fans.Restore(e.Acpi, false); lines.Add("Fans returned to firmware control: done"); }
-            catch (Exception ex) { lines.Add("Fans: FAILED (" + ex.Message + ")"); }
+            catch (Exception ex) { allOk = false; lines.Add("Fans: FAILED (" + ex.Message + ")"); }
 
-            if (s.UvAck)
+            // Also when the risk box was unticked after values were sent: setting RogControl's own values back to 0 is always allowed.
+            if (s.UvAck || TuningGuard.CurveActive)
             {
                 try { lines.Add("Curve Optimizer back to 0: " + e.Undervolt.Reset(s, false)); }
-                catch (Exception ex) { lines.Add("Curve Optimizer: FAILED (" + ex.Message + ")"); }
+                catch (Exception ex) { allOk = false; lines.Add("Curve Optimizer: FAILED (" + ex.Message + ")"); }
+                // Reset reports refusals and SMU errors as text: the crash guard's record of active values tells whether 0 arrived.
+                if (TuningGuard.CurveActive) allOk = false;
             }
-            TuningGuard.Disarm();
+            // The crash-guard marker goes only when every step above worked and nothing RogControl sent is still active
+            // (power limits stay until the next restart, so after limits were sent it stays until then).
+            if (allOk && TuningGuard.DisarmIfIdle()) lines.Add("Crash guard marker: removed (nothing RogControl sent is active any more).");
+            else lines.Add("Crash guard marker: kept, because " + (!allOk ? "not every step above worked" : "power limits sent since this Windows start stay active until the next restart") + ".");
 
             lines.Add("Not touched: ASUS firmware performance mode, keyboard lighting, VRR flag, power limits already sent (they reset at the next restart).");
             string text = string.Join(Environment.NewLine, lines);

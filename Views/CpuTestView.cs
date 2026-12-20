@@ -116,7 +116,7 @@ namespace RogControl
         readonly CheckBox _refine = Ui.Check("After the first failure, go on in single steps from the last value that passed");
         readonly RadioButton _loadBuiltin = new RadioButton { Content = "Built-in load (light, AVX and cache phases with short idle pauses; checks every result)", GroupName = "TuneLoad", Margin = new Thickness(0, 4, 0, 0) };
         readonly RadioButton _loadYc = new RadioButton { Content = "y-cruncher stress test (download it with the button below, or pick a binary you have)", GroupName = "TuneLoad", Margin = new Thickness(0, 2, 0, 0) };
-        readonly TextBox _ycPath = new TextBox { MinWidth = 420, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
+        readonly TextBox _ycPath = new TextBox { MinWidth = 300, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
         readonly Button _ycDownload = new Button { Content = "Download y-cruncher" };
         readonly TextBlock _ycStatus = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap };
         System.Threading.CancellationTokenSource _ycCts;
@@ -192,7 +192,7 @@ namespace RogControl
             Children.Add(Ui.Card(Ui.Stack(
                 Ui.Title("Curve Optimizer test per core (PBO undervolt, experimental)"),
                 Ui.Note("Finds how far each core can be undervolted, one core at a time, the way CoreCycler's automatic mode and Hydra work."),
-                new TextBlock { Text = "Expect the PC to freeze or restart during this test: save and close your work first. After such a restart, RogControl marks the value as failed and waits for you to press Continue. The values are only used after you press 'Use these results' and then apply them in the CPU and undervolt section.", Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) },
+                new TextBlock { Text = "Expect the PC to freeze or restart during this test: save and close your work first. After such a restart, RogControl marks the value as failed and waits for you to press Continue. The values are only used after you press 'Use these results' and then apply them in the Curve Optimizer card above.", Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) },
                 _modeFind,
                 _modeVerify,
                 _fromZero,

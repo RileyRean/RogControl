@@ -79,8 +79,8 @@ namespace RogControl
                 _alert,
                 _clear,
                 Ui.Advanced(Ui.Stack(
-                    Ui.Note("Start delay: when 'apply automatically' is ticked for the Curve Optimizer (CPU and undervolt section) or the power limits are switched on (Power limits tab), RogControl waits this many minutes after Windows - or RogControl, whichever started later - before it applies them. 0 applies them at once. After sleep they are applied again straight away."),
-                    Ui.Note("Crash guard: RogControl leaves a marker while values are active and removes it when it closes normally, also when Windows shuts down. A marker left over after a restart means the PC crashed, froze or was switched off with the power button while the values were active.")),
+                    Ui.Note("Start delay: when 'apply automatically' is ticked for the Curve Optimizer (CPU and undervolt section) or the power limits are switched on (Power limits section), RogControl waits this many minutes after Windows - or RogControl, whichever started later - before it applies them. 0 applies them at once. After sleep they are applied again straight away."),
+                    Ui.Note("Crash guard: RogControl leaves a marker while values it sent are active. The CPU keeps undervolt values and power limits until Windows restarts, also after RogControl closed, so the marker stays until they are set back or Windows shuts down or restarts normally. A marker left over after a restart without a normal shut down means the PC crashed, froze or was switched off with the power button while the values were active.")),
                     "How the start delay and crash guard work"),
                 _status);
 
@@ -259,12 +259,18 @@ namespace RogControl
         RyzenSmu.PmLimits _pm;
         DateTime _last = DateTime.MinValue;
         bool _applied, _busy;
+        // Slider moves save the file once they stop for a moment, not on every ValueChanged.
+        readonly DispatcherTimer _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
 
         public PowerLimitsView(MainWindow w)
         {
             _w = w;
             Margin = new Thickness(18);
             PowerLimitStore.Load();
+
+            _saveTimer.Tick += (s, a) => FlushSave();
+            // A value moved just before RogControl closes is still saved.
+            Dispatcher.ShutdownStarted += (s, a) => FlushSave();
 
             _on.IsChecked = PowerLimitStore.Data.Enabled;
             _on.Click += (s, a) =>
@@ -305,11 +311,19 @@ namespace RogControl
             var read = new Button { Content = "Show what the firmware reports" };
             now.Click += async (s, a) =>
             {
-                _last = DateTime.Now;
-                _applied = true;
-                bool dry = _w.Engine.Settings.DryRun;
-                _status.Text = "Sending...";
-                _status.Text = await Task.Run(() => Apply(dry));
+                // One apply at a time: the 30 s timer may be sending right now.
+                if (_busy) { _status.Text = "Already sending, try again in a moment."; return; }
+                _busy = true;
+                try
+                {
+                    _last = DateTime.Now;
+                    _applied = true;
+                    bool dry = _w.Engine.Settings.DryRun;
+                    var snap = Snapshot();
+                    _status.Text = "Sending...";
+                    _status.Text = await Task.Run(() => Apply(dry, snap));
+                }
+                finally { _busy = false; }
             };
             read.Click += (s, a) => _status.Text = Report();
 
@@ -473,7 +487,7 @@ namespace RogControl
                 v = Snap(r, v);
                 e.Value = v;
                 box.Text = v.ToString(CultureInfo.InvariantCulture);
-                PowerLimitStore.Save();
+                SaveSoon();
                 _applied = false;
             };
             use.Click += (s, a) =>
@@ -527,14 +541,44 @@ namespace RogControl
             return holder;
         }
 
-        // Runs off the UI thread. Reads only the stored entries and the list of rows shown.
-        string Apply(bool dry)
+        void SaveSoon()
+        {
+            _saveTimer.Stop();
+            _saveTimer.Start();
+        }
+
+        void FlushSave()
+        {
+            if (!_saveTimer.IsEnabled) return;
+            _saveTimer.Stop();
+            PowerLimitStore.Save();
+        }
+
+        // What Apply sends, copied on the UI thread: the rows shown (SMU rows only while they are active) and a copy of
+        // their stored entries, so the sliders and BuildSmuRows cannot change the dictionary while Apply reads it.
+        sealed class PlSnapshot
+        {
+            public List<PlRow> Rows;
+            public Dictionary<string, PlEntry> Entries;
+        }
+
+        PlSnapshot Snapshot()
         {
             List<PlRow> rows;
             lock (_shown) rows = _shown.ToList();
             // SMU limits are only sent when they are shown (no firmware CPU limits, or 'show anyway' is ticked).
             if (!SmuActive) rows = rows.Where(r => !r.Smu.HasValue).ToList();
-            string order = CheckOrder(rows);
+            var entries = new Dictionary<string, PlEntry>();
+            foreach (var kv in PowerLimitStore.Data.Entries)
+                if (kv.Value != null) entries[kv.Key] = new PlEntry { Use = kv.Value.Use, Value = kv.Value.Value };
+            return new PlSnapshot { Rows = rows, Entries = entries };
+        }
+
+        // Runs off the UI thread. Reads only the snapshot taken on the UI thread.
+        string Apply(bool dry, PlSnapshot snap)
+        {
+            var rows = snap.Rows;
+            string order = CheckOrder(rows, snap.Entries);
             if (order != null)
             {
                 Log.Warn("Power limits not sent: " + order);
@@ -542,13 +586,13 @@ namespace RogControl
             }
             var acpi = _w.Engine.Acpi;
             var sb = new StringBuilder();
-            int ticked = 0;
-            bool sent = false;
-            foreach (var r in rows)
+            var ticked = rows.Where(r => { PlEntry x; return snap.Entries.TryGetValue(r.Key, out x) && x.Use; }).ToList();
+            if (ticked.Count == 0) return "Nothing is ticked.";
+            // Armed before the first write: a crash during or right after it must be put down to these limits.
+            if (!dry) TuningGuard.LimitsSending();
+            foreach (var r in ticked)
             {
-                PlEntry e;
-                if (!PowerLimitStore.Data.Entries.TryGetValue(r.Key, out e) || !e.Use) continue;
-                ticked++;
+                var e = snap.Entries[r.Key];
                 int v = Snap(r, e.Value);
                 if (dry)
                 {
@@ -561,7 +605,6 @@ namespace RogControl
                 {
                     var res = RyzenSmu.Shared.SetLimit(r.Smu.Value, v);
                     answer = RyzenSmu.Text(res);
-                    sent |= res == SmuResult.Ok;
                 }
                 else
                 {
@@ -570,26 +613,23 @@ namespace RogControl
                     {
                         int res = acpi.DeviceSet(r.Id, v);
                         answer = res == 1 ? "accepted" : "answer " + res;
-                        sent |= res == 1;
                     }
                 }
                 Log.Info(r.Title + " set to " + v + " " + r.Unit + ": " + answer);
                 sb.Append(r.Title + " " + v + " " + r.Unit + ": " + answer + ". ");
             }
-            if (ticked == 0) return "Nothing is ticked.";
-            if (sent) TuningGuard.Arm();
             return sb.ToString();
         }
 
         // Sustained <= slow <= fast, among the ticked limits. A fast limit below the sustained one makes the CPU's power
         // management contradict itself, so such a set is refused as a whole.
-        static string CheckOrder(List<PlRow> rows)
+        static string CheckOrder(List<PlRow> rows, Dictionary<string, PlEntry> entries)
         {
             Func<string, int?> val = key =>
             {
                 var r = rows.FirstOrDefault(x => x.Key == key);
                 PlEntry e;
-                if (r == null || !PowerLimitStore.Data.Entries.TryGetValue(key, out e) || !e.Use) return null;
+                if (r == null || !entries.TryGetValue(key, out e) || !e.Use) return null;
                 return Snap(r, e.Value);
             };
             foreach (var chain in new[] { new[] { "A3", "A0", "C1" }, new[] { "SMU_Stapm", "SMU_Slow", "SMU_Fast" } })
@@ -630,7 +670,8 @@ namespace RogControl
             {
                 _applied = true;
                 _last = DateTime.Now;
-                string r = await Task.Run(() => Apply(false));
+                var snap = Snapshot();
+                string r = await Task.Run(() => Apply(false, snap));
                 _status.Text = "Applied at " + DateTime.Now.ToString("HH:mm:ss") + ". " + r;
             }
             finally { _busy = false; }

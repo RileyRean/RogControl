@@ -82,10 +82,11 @@
             <TextBlock Text='RogControl' FontSize='15' FontWeight='SemiBold' VerticalAlignment='Center' Margin='16,0,0,0'/>
             <StackPanel Grid.Column='1' Orientation='Horizontal'>
                 <CheckBox x:Name='chkDry' Content='DRY RUN (log only)' Margin='0,0,12,0' VerticalAlignment='Center' Click='ChkDry_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
-                <Button x:Name='btnSave' Content='Save all' Margin='0,0,10,0' VerticalAlignment='Center' Click='BtnSave_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
-                <Button x:Name='btnMin' Style='{StaticResource CaptionBtn}' Content='&#xE921;' ToolTip='Minimize to tray' Click='BtnMin_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
-                <Button x:Name='btnMax' Style='{StaticResource CaptionBtn}' Content='&#xE922;' ToolTip='Maximize' Click='BtnMax_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
-                <Button x:Name='btnClose' Style='{StaticResource CaptionClose}' Content='&#xE8BB;' ToolTip='Close' Click='BtnClose_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
+                <Button x:Name='btnSave' Content='Save all' Margin='0,0,10,0' VerticalAlignment='Center' Click='BtnSave_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'
+                        ToolTip='Saves and applies the Display, Battery, Fans, Keyboard lighting and General sections. Other sections have their own Apply buttons.'/>
+                <Button x:Name='btnMin' Style='{StaticResource CaptionBtn}' Content='&#xE921;' ToolTip='Minimize' AutomationProperties.Name='Minimize' Click='BtnMin_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
+                <Button x:Name='btnMax' Style='{StaticResource CaptionBtn}' Content='&#xE922;' ToolTip='Maximize' AutomationProperties.Name='Maximize or restore' Click='BtnMax_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
+                <Button x:Name='btnClose' Style='{StaticResource CaptionClose}' Content='&#xE8BB;' ToolTip='Close' AutomationProperties.Name='Close' Click='BtnClose_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
             </StackPanel>
         </Grid>
         <TabControl Grid.Row='1' Margin='12,6,12,12' Background='#1C1C1C' BorderBrush='#373737'>
@@ -141,7 +142,7 @@
                             <TextBlock Grid.Row='2' Text='On battery (Hz)' Margin='0,5'/><TextBox x:Name='tbHzBattery' Grid.Row='2' Grid.Column='1' Margin='0,3'/>
                             <TextBlock Grid.Row='3' Text='On a low-wattage charger (Hz)' Margin='0,5'/><TextBox x:Name='tbHzLow' Grid.Row='3' Grid.Column='1' Margin='0,3'/>
                         </Grid>
-                        <TextBlock Text='Order of priority: low-wattage charger, then gaming, then battery, then normal use. Variable refresh rate (G-Sync) is a driver setting and is not changed here.' Foreground='#A8A8A8' Margin='0,10,0,0' TextWrapping='Wrap'/>
+                        <TextBlock Text='Order of priority: low-wattage charger, then gaming, then battery, then normal use. Variable refresh rate: see the card below.' Foreground='#A8A8A8' Margin='0,10,0,0' TextWrapping='Wrap'/>
                         <TextBlock x:Name='txDisplayLive' Foreground='#A8A8A8' Margin='0,12,0,0' TextWrapping='Wrap'/>
                     </StackPanel></ScrollViewer>
                 </DockPanel>
@@ -194,7 +195,7 @@
                         <CheckBox x:Name='chkFan' Content='Linked fans: CPU and GPU fans use max(CPU temp, GPU temp)'/>
                         <CheckBox x:Name='chkFanWrite' Content='Allow writing fan curves to firmware (EXPERIMENTAL - unverified on G614PW)'/>
                         <StackPanel Orientation='Horizontal' Margin='0,8'>
-                            <TextBlock Text='Safety: force 100% at (C)' Margin='0,5,10,0'/><TextBox x:Name='tbSafety' Width='70'/>
+                            <TextBlock Text='Safety: force 100% at (&#176;C)' Margin='0,5,10,0'/><TextBox x:Name='tbSafety' Width='70'/>
                         </StackPanel>
                         <TextBlock Text='CPU fan curve - one temp,percent per line' Margin='0,10,0,3'/>
                         <TextBox x:Name='tbCpuCurve' Height='120' AcceptsReturn='True'/>
@@ -227,7 +228,7 @@
                     </Border>
                     <ScrollViewer VerticalScrollBarVisibility='Auto'><StackPanel Margin='18'>
                         <CheckBox x:Name='chkKb' Content='Enable keyboard lighting controls'/>
-                        <TextBlock Text='Color (hex, e.g. FF2244)' Margin='0,14,0,3'/>
+                        <TextBlock Text='Colour (hex, e.g. FF2244)' Margin='0,14,0,3'/>
                         <StackPanel Orientation='Horizontal'>
                             <TextBox x:Name='tbKbColor' Width='120' TextChanged='TbKbColor_Changed'/>
                             <Border x:Name='bdKbSwatch' Width='36' Height='26' Margin='10,0,0,0' CornerRadius='4' BorderBrush='#373737' BorderThickness='1' Background='#FF0000' VerticalAlignment='Center'/>
@@ -236,7 +237,7 @@
                         <WrapPanel>
                             <RadioButton x:Name='rbKbStatic' GroupName='kbmode' Content='Static' IsChecked='True'/>
                             <RadioButton x:Name='rbKbBreathing' GroupName='kbmode' Content='Breathing'/>
-                            <RadioButton x:Name='rbKbCycle' GroupName='kbmode' Content='Color cycle'/>
+                            <RadioButton x:Name='rbKbCycle' GroupName='kbmode' Content='Colour cycle'/>
                             <RadioButton x:Name='rbKbRainbow' GroupName='kbmode' Content='Rainbow'/>
                             <RadioButton x:Name='rbKbStrobe' GroupName='kbmode' Content='Strobe'/>
                         </WrapPanel>

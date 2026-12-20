@@ -127,7 +127,8 @@ namespace RogControl
         readonly ComboBox _unit = new ComboBox { Width = 110 };
         readonly CheckBox _auto = Ui.Check("Install a found update automatically (RogControl restarts itself). Off = it only tells you.");
         readonly TextBox _repo = new TextBox();
-        readonly TextBox _token = new TextBox();
+        // A password box, so the token is not shown on screen (it is still stored in settings.json as plain text).
+        readonly PasswordBox _token = new PasswordBox();
         readonly Button _check = new Button { Content = "Check now" };
         readonly Button _install = new Button { Content = "Install update", IsEnabled = false };
         readonly Button _page = new Button { Content = "Open release page" };
@@ -179,7 +180,7 @@ namespace RogControl
             _unit.SelectedIndex = Math.Max(0, Array.IndexOf(Units, (s.UpdateUnit ?? "days").ToLowerInvariant()));
             _auto.IsChecked = s.UpdateAutoInstall;
             _repo.Text = s.UpdateRepo;
-            _token.Text = s.UpdateToken;
+            _token.Password = s.UpdateToken ?? "";
         }
 
         void Save()
@@ -192,7 +193,7 @@ namespace RogControl
             s.UpdateUnit = Units[Math.Max(0, Math.Min(Units.Length - 1, _unit.SelectedIndex))];
             s.UpdateAutoInstall = _auto.IsChecked == true;
             s.UpdateRepo = _repo.Text.Trim();
-            s.UpdateToken = _token.Text.Trim();
+            s.UpdateToken = _token.Password.Trim();
             ConfigService.Save(s);
         }
 

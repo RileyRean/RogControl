@@ -54,6 +54,8 @@ namespace RogControl.Services
 
         [DllImport("nvml.dll", EntryPoint = "nvmlInit_v2")]
         public static extern int Init();
+        [DllImport("nvml.dll", EntryPoint = "nvmlShutdown")]
+        public static extern int Shutdown();
         [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetHandleByIndex_v2")]
         public static extern int GetHandle(uint index, out IntPtr device);
         [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetUtilizationRates")]
@@ -145,12 +147,23 @@ namespace RogControl.Services
 
         public TempFilter(string name) { _name = name; _log = TempSanity.For(name + " (filter)"); }
 
-        DateTime _lastAt = DateTime.MinValue;
+        DateTime _lastAt = DateTime.MinValue, _callAt = DateTime.MinValue;
+        // Seconds between the last two calls (about the poll interval), 0 before the second call.
+        double _pollSeconds;
 
         public double Accept(double raw)
         {
-            // After a gap (sleep, the NVIDIA GPU off in Eco, a missing reading) the old value says nothing about now.
-            if (DateTime.UtcNow - _lastAt > TimeSpan.FromSeconds(15)) { _last = double.NaN; _held = 0; }
+            var now = DateTime.UtcNow;
+            // After a gap (sleep, the NVIDIA GPU off in Eco, a missing reading) the old value says nothing about now. A gap is
+            // over 15 s or over three polls, so a long polling interval (up to 60 s) does not count every poll as a gap.
+            double gap = Math.Max(15, 3 * _pollSeconds);
+            if (_callAt != DateTime.MinValue)
+            {
+                double d = (now - _callAt).TotalSeconds;
+                if (d > 0 && d <= 180) _pollSeconds = d;
+            }
+            _callAt = now;
+            if ((now - _lastAt).TotalSeconds > gap) { _last = double.NaN; _held = 0; }
             if (!TempSanity.Plausible(raw))
             {
                 if (!double.IsNaN(raw)) Warn("rejected " + _name + " reading " + raw.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " °C (outside " + TempSanity.Min + "-" + TempSanity.Max + " °C); used as no reading");
@@ -161,12 +174,14 @@ namespace RogControl.Services
             if (!double.IsNaN(_last) && Math.Abs(raw - _last) > MaxJump && _held < 2)
             {
                 _held++;
+                // A held reading is still a reading: the series has no gap.
+                _lastAt = now;
                 Warn("rejected " + _name + " reading " + raw.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " °C (jump from " + _last.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " °C, held back " + _held + " of 2); kept " + _last.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " °C");
                 return _last;
             }
             _held = 0;
             _last = raw;
-            _lastAt = DateTime.UtcNow;
+            _lastAt = now;
             return raw;
         }
 
@@ -180,6 +195,11 @@ namespace RogControl.Services
         DateTime _gpuAt = DateTime.MinValue;
         bool _gpuWarned;
         bool _nvmlInit, _nvmlBad;
+        // After an NVML read failure (GPU asleep or driver busy) NVML is tried again only after NvmlRetrySeconds; meanwhile
+        // the GPU reads as 'no reading' instead of starting nvidia-smi (up to 4 s) on every poll.
+        const int NvmlRetrySeconds = 30;
+        DateTime _nvmlRetryAt = DateTime.MinValue;
+        bool _nvmlFailLogged;
         IntPtr _nvmlDev = IntPtr.Zero;
 
         public SensorService()
@@ -356,9 +376,12 @@ namespace RogControl.Services
             return _gpuLast;
         }
 
-        bool TryNvml(GpuReading r)
+        // waiting = NVML failed a moment ago and is in its back-off: the caller returns no reading.
+        bool TryNvml(GpuReading r, out bool waiting)
         {
+            waiting = false;
             if (_nvmlBad) return false;
+            if (DateTime.UtcNow < _nvmlRetryAt) { waiting = true; return false; }
             try
             {
                 if (!_nvmlInit)
@@ -370,7 +393,16 @@ namespace RogControl.Services
                 }
                 Nvml.Util u;
                 uint t;
-                if (Nvml.GetUtil(_nvmlDev, out u) != 0 || Nvml.GetTemp(_nvmlDev, 0, out t) != 0) { _nvmlInit = false; return false; }
+                if (Nvml.GetUtil(_nvmlDev, out u) != 0 || Nvml.GetTemp(_nvmlDev, 0, out t) != 0)
+                {
+                    // Start again from Init after the back-off (Shutdown keeps NVML's init count balanced). This poll still
+                    // tries nvidia-smi once.
+                    _nvmlInit = false;
+                    try { Nvml.Shutdown(); } catch { }
+                    _nvmlRetryAt = DateTime.UtcNow.AddSeconds(NvmlRetrySeconds);
+                    if (!_nvmlFailLogged) { _nvmlFailLogged = true; Log.Info("GPU sensor: NVML read failed; trying it again every " + NvmlRetrySeconds + " s (no nvidia-smi in between)"); }
+                    return false;
+                }
                 r.Util = (int)u.Gpu;
                 r.Temp = TempSanity.Check("GPU (NVML)", t);
                 uint mw;
@@ -383,6 +415,7 @@ namespace RogControl.Services
                 catch (EntryPointNotFoundException) { }
                 r.Ok = true;
                 _gpuWarned = false;
+                if (_nvmlFailLogged) { _nvmlFailLogged = false; Log.Info("GPU sensor: NVML answers again"); }
                 return true;
             }
             catch (Exception ex)
@@ -396,7 +429,8 @@ namespace RogControl.Services
         public GpuReading ReadGpu()
         {
             var r = new GpuReading();
-            if (TryNvml(r)) return r;
+            bool waiting;
+            if (TryNvml(r, out waiting) || waiting) return r;
             string o;
             int code = Proc.Run("nvidia-smi", "--query-gpu=utilization.gpu,temperature.gpu,power.draw,enforced.power.limit --format=csv,noheader,nounits", out o, 4000);
             if (code != 0 || string.IsNullOrWhiteSpace(o))

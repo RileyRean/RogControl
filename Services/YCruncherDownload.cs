@@ -61,7 +61,8 @@ namespace RogControl.Services
         {
             progress("Looking for the latest y-cruncher release...");
             var rel = await Latest(token);
-            string root = Path.Combine(Dir, Safe(rel.Tag));
+            string name = Safe(rel.Tag);
+            string root = InDir(name);
             string existing = Pick(root);
             if (existing != null)
             {
@@ -70,7 +71,7 @@ namespace RogControl.Services
             }
 
             SecureFolder.Secure(Dir);
-            string zip = Path.Combine(Dir, Safe(rel.Tag) + ".zip.part");
+            string zip = InDir(name + ".zip.part");
             try
             {
                 using (var resp = await Http.GetAsync(rel.Url, HttpCompletionOption.ResponseHeadersRead, token))
@@ -100,7 +101,7 @@ namespace RogControl.Services
                     throw new InvalidOperationException("The download does not match the checksum GitHub publishes for it (SHA-256 " + sha + "), so it was deleted.");
 
                 progress("Unpacking...");
-                string tmp = root + ".tmp";
+                string tmp = InDir(name + ".tmp");
                 if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
                 ZipFile.ExtractToDirectory(zip, tmp);
                 if (Directory.Exists(root)) Directory.Delete(root, true);
@@ -131,6 +132,8 @@ namespace RogControl.Services
                         using (var doc = JsonDocument.Parse(await resp.Content.ReadAsStringAsync(token)))
                         {
                             string tag = doc.RootElement.GetProperty("tag_name").GetString() ?? "";
+                            // The tag names a folder that is deleted and replaced: only a plain name is accepted.
+                            if (Safe(tag) == null) { Log.Warn("y-cruncher release tag '" + tag + "' is not a usable folder name; using " + KnownTag + "."); return new Release { Tag = KnownTag, Url = KnownUrl, Sha256 = KnownSha256 }; }
                             foreach (var a in doc.RootElement.GetProperty("assets").EnumerateArray())
                             {
                                 string name = a.GetProperty("name").GetString() ?? "";
@@ -153,10 +156,26 @@ namespace RogControl.Services
             return new Release { Tag = KnownTag, Url = KnownUrl, Sha256 = KnownSha256 };
         }
 
+        // The tag as a folder name: only letters, digits, '.', '_' and '-' (up to 64), and not made of dots only ('.', '..').
+        // Null when it cannot be used; Run then throws.
         static string Safe(string tag)
         {
-            var bad = Path.GetInvalidFileNameChars();
-            return new string((tag ?? "latest").Select(c => bad.Contains(c) ? '_' : c).ToArray());
+            if (string.IsNullOrEmpty(tag) || tag.Length > 64) return null;
+            foreach (char c in tag)
+                if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-')) return null;
+            if (tag.All(c => c == '.')) return null;
+            return tag;
+        }
+
+        // A path directly inside the y-cruncher folder (Dir); throws for anything else, before anything there is deleted or replaced.
+        static string InDir(string name)
+        {
+            if (name == null) throw new InvalidOperationException("The y-cruncher release has no usable version name, so nothing was downloaded.");
+            string dir = Path.GetFullPath(Dir).TrimEnd(Path.DirectorySeparatorChar);
+            string full = Path.GetFullPath(Path.Combine(dir, name));
+            if (!string.Equals(Path.GetDirectoryName(full), dir, StringComparison.OrdinalIgnoreCase) || full.Length <= dir.Length + 1)
+                throw new InvalidOperationException("The y-cruncher folder name '" + name + "' is not inside " + dir + ", so nothing was downloaded or deleted.");
+            return full;
         }
 
         // The binary of the Binaries folder built for this processor (y-cruncher's own names: '24-ZN5 ~ Komari.exe' for

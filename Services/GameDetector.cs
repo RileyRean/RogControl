@@ -19,11 +19,17 @@ namespace RogControl.Services
         bool _games = true, _heavyOn = true;
         // Heavy work found by the last scan ("a, b"), or null.
         public string HeavyRunning;
-        // Process paths by pid; only FindRunning (pool thread) touches it. Configure (UI thread) asks for a clear through _clearCache.
-        readonly Dictionary<int, string> _cache = new Dictionary<int, string>();
+        // Process name and path by pid; only FindRunning (pool thread) touches it. Configure (UI thread) asks for a clear through
+        // _clearCache. The name is kept so a pid that Windows reused for another program is looked up again.
+        readonly Dictionary<int, KeyValuePair<string, string>> _cache = new Dictionary<int, KeyValuePair<string, string>>();
         readonly object _gate = new object();
         bool _clearCache;
         public List<string> Installed = new List<string>();
+        // The Steam folder the last scan used and what it found, so Configure (called on every settings change) only reads
+        // the Steam library files again when the folder changed or a rescan is asked for.
+        string _steamScanned;
+        List<string> _steamRoots = new List<string>(), _steamGames = new List<string>();
+        string _lastLog;
 
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
@@ -34,13 +40,51 @@ namespace RogControl.Services
 
         public int RootCount { get { return _roots.Count; } }
 
-        public void Configure(AppSettings s)
+        // rescanSteam reads the Steam library files even when the Steam folder is unchanged ('Rescan Steam games').
+        public void Configure(AppSettings s, bool rescanSteam = false)
         {
-            var roots = new List<string>();
-            var installed = new List<string>();
+            string steam = (s.SteamPath ?? "").Trim();
+            List<string> steamRoots, steamGames;
+            lock (_gate)
+            {
+                steamRoots = _steamRoots; steamGames = _steamGames;
+                if (!rescanSteam && string.Equals(_steamScanned, steam, StringComparison.OrdinalIgnoreCase)) steam = null;
+            }
+            if (steam != null)
+            {
+                ScanSteam(steam, out steamRoots, out steamGames);
+                lock (_gate) { _steamScanned = steam; _steamRoots = steamRoots; _steamGames = steamGames; }
+            }
+            var roots = new List<string>(steamRoots);
+            var installed = new List<string>(steamGames);
+            foreach (var f in s.ExtraGameFolders) if (!string.IsNullOrWhiteSpace(f)) AddRoot(roots, f.Trim());
+            var manual = new HashSet<string>(s.ManualProcesses.Select(Clean).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
+            var ignore = new HashSet<string>(s.IgnoredProcesses.Select(Clean).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
+            var heavy = (s.HeavyProcesses ?? new List<string>()).Select(Clean).Where(x => x.Length > 0).ToList();
+            lock (_gate)
+            {
+                _roots = roots.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                Installed = installed.Distinct().OrderBy(x => x).ToList();
+                _manual = manual;
+                _ignore = ignore;
+                _heavy = heavy;
+                _games = s.GameDetectionEnabled;
+                _heavyOn = s.HeavyAppDetection;
+                _clearCache = true;
+            }
+            string line = "Game folders watched: " + (_roots.Count == 0 ? "none" : string.Join(" | ", _roots)) + "; Steam games installed: " + Installed.Count;
+            if (line != _lastLog) { _lastLog = line; Log.Info(line); }
+        }
+
+        // Reads the Steam libraries under steam (libraryfolders.vdf) and the installed games (appmanifest_*.acf). No settings
+        // are read or changed, so the Power section can also scan a folder that is typed but not applied yet.
+        public static void ScanSteam(string steam, out List<string> roots, out List<string> installed)
+        {
+            roots = new List<string>();
+            installed = new List<string>();
             try
             {
-                string steam = s.SteamPath ?? "";
+                steam = (steam ?? "").Trim();
                 if (steam.Length > 0)
                 {
                     var libs = new List<string> { steam };
@@ -64,22 +108,7 @@ namespace RogControl.Services
                 }
             }
             catch (Exception ex) { Log.Error("Steam library scan failed: " + ex.Message); }
-            foreach (var f in s.ExtraGameFolders) if (!string.IsNullOrWhiteSpace(f)) AddRoot(roots, f.Trim());
-            var manual = new HashSet<string>(s.ManualProcesses.Select(Clean).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
-            var ignore = new HashSet<string>(s.IgnoredProcesses.Select(Clean).Where(x => x.Length > 0), StringComparer.OrdinalIgnoreCase);
-            var heavy = (s.HeavyProcesses ?? new List<string>()).Select(Clean).Where(x => x.Length > 0).ToList();
-            lock (_gate)
-            {
-                _roots = roots.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-                Installed = installed.Distinct().OrderBy(x => x).ToList();
-                _manual = manual;
-                _ignore = ignore;
-                _heavy = heavy;
-                _games = s.GameDetectionEnabled;
-                _heavyOn = s.HeavyAppDetection;
-                _clearCache = true;
-            }
-            Log.Info("Game folders watched: " + (_roots.Count == 0 ? "none" : string.Join(" | ", _roots)) + "; Steam games installed: " + Installed.Count);
+            installed = installed.Distinct().OrderBy(x => x).ToList();
         }
 
         static string Clean(string x)
@@ -130,7 +159,9 @@ namespace RogControl.Services
                     if (!games) continue;
                     if (manual.Contains(name)) { if (!found.Contains(name)) found.Add(name); continue; }
                     string path;
-                    if (!_cache.TryGetValue(pid, out path)) { path = GetPath(pid); _cache[pid] = path; }
+                    KeyValuePair<string, string> hit;
+                    if (_cache.TryGetValue(pid, out hit) && string.Equals(hit.Key, name, StringComparison.OrdinalIgnoreCase)) path = hit.Value;
+                    else { path = GetPath(pid); _cache[pid] = new KeyValuePair<string, string>(name, path); }
                     if (path.Length == 0) continue;
                     foreach (var r in roots)
                         if (path.StartsWith(r, StringComparison.OrdinalIgnoreCase)) { if (!found.Contains(name)) found.Add(name); break; }

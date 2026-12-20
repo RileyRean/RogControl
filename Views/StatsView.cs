@@ -74,6 +74,9 @@ namespace RogControl
         bool _live = true;
         string _file = "";
         DateTime? _hover;
+        // Pointer moves come far faster than the screen refreshes: the graphs follow the pointer at most about 30 times a second.
+        readonly DispatcherTimer _hoverTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(33) };
+        bool _hoverPending;
         DateTime _pos;
         bool _filling;
 
@@ -153,6 +156,7 @@ namespace RogControl
             };
             _play.Click += (s, a) => { if (_playTimer.IsEnabled) Pause(); else Play(); };
             _playTimer.Tick += (s, a) => PlayTick();
+            _hoverTimer.Tick += (s, a) => { if (_hoverPending) DrawHover(); else _hoverTimer.Stop(); };
             _seek.ValueChanged += (s, a) =>
             {
                 if (_setting || Data.Count == 0) return;
@@ -300,6 +304,15 @@ namespace RogControl
         internal void Hover(DateTime? t)
         {
             _hover = t;
+            // Within 33 ms of the last redraw only the newest position is kept; the timer draws it. Leaving a graph (null) draws at once.
+            if (_hoverTimer.IsEnabled && t.HasValue) { _hoverPending = true; return; }
+            DrawHover();
+            _hoverTimer.Start();
+        }
+
+        void DrawHover()
+        {
+            _hoverPending = false;
             foreach (var c in _charts) c.InvalidateVisual();
             ShowValues();
         }

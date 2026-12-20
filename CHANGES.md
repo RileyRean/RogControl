@@ -126,6 +126,58 @@ A review of every part of the app found these problems; all are fixed. No path c
 - RogControl is now licensed under the GNU GPL v3.0 or later (LICENSE), like G-Helper and Universal x86 Tuning Utility.
 - CREDITS.md thanks the projects RogControl builds on and lists their licenses.
 
+### Function keys for games
+- New **Function keys (F1-F12)** card at the top of Keyboard lighting. Choose **plain F keys** (for games; hold Fn for volume, brightness and the other laptop functions), **laptop functions** without Fn, or **leave as it is** (the default, nothing is sent; Fn+Esc on the keyboard switches it).
+- RogControl sets the choice again at start, after sleep, after a profile is loaded and when dry run is turned off, because Fn+Esc or the firmware can switch it back.
+- It uses the same firmware setting and keyboard packet as G-Helper and is sent only when the firmware reports that setting. Nothing is sent while dry run is on.
+- Profiles save this choice too.
+
+### Review fixes (UI, safety and security)
+A review of the window, the code and the security found these problems; all are fixed.
+
+**Safety**
+- **Crash guard:** RogControl now tracks what it really sent since Windows started: negative Curve Optimizer values (all cores or per core) and power limits. Power limits count as active until Windows restarts. When nothing is active, the crash guard has nothing to watch and removes its marker.
+- Closing RogControl while values are active no longer clears the crash guard, because the CPU keeps them. Starting RogControl again in the same Windows session is never taken for a crash. At the next Windows start after such an exit, RogControl looks in the Windows System log for an unexpected shut down after the exit time. If there is none, it was a normal shut down; if there is one, or the log cannot be read, a crash is suspected.
+- A Windows shut down or restart is still never taken for a crash. A log off is treated like closing RogControl: the values stay active, and a Curve Optimizer test step that was running is set back to 0 at the next start.
+- **I checked my settings** clears only the crash warning. The guard keeps watching values that are still active.
+- **Hand control back to Windows** also sets the Curve Optimizer back to 0 when a curve RogControl sent is still active (not only when the risk box is ticked). The report says why the crash guard is kept when something is still active or a step failed.
+- **Reset all settings** first sets Curve Optimizer values RogControl sent back to 0 (also in dry run, because it undoes RogControl's own write). The dialog says what will happen; power limits already sent stay until Windows restarts.
+- **Profiles** no longer change the crash guard, the start-up delay, the Steam folder or the extra game folders.
+- **Power limits:** the crash guard is switched on before the first value is sent. **Apply now** waits for an apply that is still running. Slider changes are saved after a short pause, and a change that is still waiting is saved when RogControl closes.
+- **Curve Optimizer test:** after an interrupted step the cores are set back to 0 also in dry run (it undoes the test's own values). The test does not start while a crash is suspected, except **Continue** after its own crash.
+- **Per-core Curve Optimizer** values are refused unless Windows reported the cores and their cache groups consistently, so a value can never reach the wrong core. The first refusal is written to the log as a warning.
+- **Chip quality** shows "MSR not readable" for a core whose read could not run on that core, instead of a wrong value.
+- **Settings:** values from a damaged or edited settings file are kept inside the ranges the window allows (keyboard colour, start-up delay, charge limit 60 to 80 %, switching and energy saver minutes, fan seconds, CPU test times and more). Values that are not a number go back to their default.
+- **Keyboard lighting:** two writes can no longer mix; colour values are kept within 0 to 255. Applying lighting, the re-apply after wake and the keyboard self-test run in the background, so the window does not freeze. The self-test no longer changes your settings.
+- **NVIDIA wake fallback:** only one GPU check runs at a time.
+- **Poll:** a fault in one part of the poll no longer skips the rest. Display, VRR, charge limit, fans and statistics always run; a repeated fault is logged once every 10 minutes. When the sensors cannot be read, the fans go back to the firmware.
+- RogControl can no longer reopen the CPU driver while it is closing.
+
+**Security**
+- **Copy from `%APPDATA%`** (first start of version 22): only `settings.json` and the profiles are copied. Safety, update and path settings are set back to their defaults in the copies: dry run on, the risk boxes, the extended range, undervolt at start and the battery test bypass off, the crash guard on, start with Windows off, update checks off, the update repository, token and prerequisite updates, the y-cruncher path, the test load and the charge-limit device. Set them again after the first start. Each reset is logged; a file that is not valid settings is dropped. The copy is checked before it gets its real name.
+- **Updates:** refused when a user without administrator rights could change or rename the program folder or a folder above it, when the path holds a link, or when it contains `%`, `"` or `!`. The install script checks the folder for a link again before every copy and before starting RogControl, and stops without starting anything if it finds one (the reason is in `<folder>.update-failed.txt`). The access token is only sent to GitHub over https. Pre-release versions are never offered.
+- **Starter:** finds Program Files through Windows itself, not through a variable another program could set. It never uses a winget from your user folders while it runs as administrator. Arguments are quoted the way Windows reads them. Prerequisites still install when the data folder cannot be trusted. **Install updates now** starts the starter in the same protected way.
+- **y-cruncher download:** a release name with unusual characters falls back to the known good version, and files are only unpacked inside the y-cruncher folder.
+- **Release workflow:** the GitHub actions it uses are pinned to fixed versions.
+
+**Interface**
+- **Keyboard:** a visible focus ring (only when you use the keyboard) on buttons, tick boxes, drop-down lists, the left menu and fold-out headers. Fold-outs can be reached with Tab. The mode bar, the Power mode buttons, fan presets and colour swatches work with Tab and Enter or Space. A favourite colour can be removed with Delete. Screen readers get names for the window buttons, the search box and the fold-outs.
+- Box and list borders are brighter so their edges are easy to see; disabled drop-down lists are dimmed.
+- **Save all** says in its tooltip what it saves (Display, Battery, Fans, Keyboard lighting, General) and shows "Saved ✓".
+- **Power section:** each card has its own status line, and its **Reset** button is now **Revert**. The power profile lists fit at the smallest window size. **Rescan Steam games** scans the folder you typed without saving it, says how many games it found and opens the list. Minute boxes accept 0 to 240. An old "Custom" Windows power mode no longer shows up.
+- **Curve Optimizer card:** the buttons are now **Send 0 to all cores now** and **Fill every box with 0**, so it is clear which one writes to the CPU.
+- The power state shows Silent, Balanced or Turbo. Battery health shows n/a when the battery does not report its design capacity. The charge limit label follows the slider. Temperatures use °C everywhere, "Colour" is spelled one way, and texts say "section" instead of "tab". The VRR text points to the card below it. The minimize button's tooltip says whether it hides to the tray. The update token is typed into a password box.
+- **Reset all colour values** and **Reset test results** ask before they reset.
+
+**Fixes**
+- A change applied while a poll is running (mode change, Apply) now runs right after it instead of being skipped.
+- **Statistics:** stopping a recording by hand keeps auto record from starting it again until the game or heavy work ends. Unticking auto record stops a recording it started. A recording never overwrites an older file (`-2`, `-3` is added). The per-core columns follow the real core layout.
+- **Temperatures:** the filter forgets the last value after a gap of 15 seconds or three polls, whichever is longer. After an NVIDIA read failure RogControl waits 30 seconds before it tries again; meanwhile the GPU counts as not measured and the fans go back to the firmware.
+- **Games:** the Steam library is only scanned again when the Steam folder changes or you press Rescan, and the watched folders are only logged when they change.
+- **Tray:** notifications no longer block the poll, and the tray icon is removed when RogControl closes.
+- **Display colour:** slider changes are saved after a short pause; values that are not a number are refused.
+- Moving the pointer over a graph redraws it at most about 30 times a second.
+
 ### Smaller fixes
 - The CPU tab's tables no longer risk a crash from the table font.
 - Typing 30 or -30 as the lowest value to try both mean -30.

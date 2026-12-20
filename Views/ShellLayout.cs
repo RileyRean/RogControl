@@ -367,6 +367,7 @@ namespace RogControl
             if (bar == null) return;
 
             _query = new TextBox { Height = 28, VerticalContentAlignment = VerticalAlignment.Center, Padding = new Thickness(26, 2, 6, 2) };
+            System.Windows.Automation.AutomationProperties.SetName(_query, "Search settings");
             var icon = new TextBlock
             {
                 Text = "",
