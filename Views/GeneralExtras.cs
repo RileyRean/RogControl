@@ -23,7 +23,9 @@ namespace RogControl
             catch (Exception ex) { Log.Error("Installing the General tab cards failed: " + ex); }
         }
 
-        static StackPanel FindPanel(DependencyObject start)
+        // The section's outer StackPanel (the one directly inside the XAML ScrollViewer) that holds the section's own card
+        // and the cards installers add before or after it.
+        internal static StackPanel FindPanel(DependencyObject start)
         {
             DependencyObject cur = start;
             while (cur != null)

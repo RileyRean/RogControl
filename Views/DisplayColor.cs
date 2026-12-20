@@ -149,7 +149,7 @@ namespace RogControl
         {
             try
             {
-                var panel = w.txDisplayLive.Parent as StackPanel;
+                var panel = GeneralExtras.FindPanel(w.txDisplayLive);
                 if (panel == null) { Log.Warn("Display tab layout not recognised: display colour card not added"); return; }
                 DisplayColorService.Load();
                 panel.Children.Add(new DisplayColorCard(w));

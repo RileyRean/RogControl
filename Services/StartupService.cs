@@ -21,17 +21,37 @@ namespace RogControl.Services
             }
         }
 
-        // An autostart task made by an older version may start the app directly, or lack the normal priority or --unattended; create it again.
+        // Native stub from Autostart/autostart.c, shipped in release builds next to the starter. The task runs elevated without
+        // a prompt, and the starter is a .NET Framework program: started directly, the CLR would honour COR_PROFILER /
+        // COR_ENABLE_PROFILING (or COMPlus_*) that an unelevated user put into HKCU\Environment and load their DLL elevated.
+        // The stub removes COR_, COMPlus_, DOTNET_ and CORECLR_ variables and then starts RogControl.exe from its own folder.
+        public static string AutostartStub { get { return Path.Combine(AppContext.BaseDirectory, "RogControl.Autostart.exe"); } }
+
+        // What the task starts: the stub when it is there, else the starter (local builds have no stub).
+        public static string TaskTarget
+        {
+            get
+            {
+                string stub = AutostartStub;
+                return File.Exists(stub) ? stub : Starter;
+            }
+        }
+
+        // An autostart task made by an older version may start the app or the starter directly (also when the stub is now
+        // there), or lack the normal priority or --unattended; create it again.
         public static void EnsureTarget()
         {
             try
             {
                 string o;
                 if (Proc.Run("schtasks", "/Query /TN " + TaskName + " /XML", out o) != 0) return;
-                bool path = o.IndexOf(SecurityElement.Escape(Starter), StringComparison.OrdinalIgnoreCase) >= 0;
+                string target = TaskTarget;
+                // Task Scheduler may export the path escaped or not ("'" and "&" are legal in folder names).
+                bool path = o.IndexOf("<Command>" + SecurityElement.Escape(target) + "</Command>", StringComparison.OrdinalIgnoreCase) >= 0
+                    || o.IndexOf("<Command>" + target + "</Command>", StringComparison.OrdinalIgnoreCase) >= 0;
                 bool args = o.IndexOf("<Arguments>" + Args + "</Arguments>", StringComparison.OrdinalIgnoreCase) >= 0;
                 if (path && args && o.IndexOf("<Priority>4</Priority>", StringComparison.OrdinalIgnoreCase) >= 0) return;
-                Log.Info(path ? "Autostart task is from an older version; creating it again" : "Autostart task points to an old path; creating it again for " + Starter);
+                Log.Info(path ? "Autostart task is from an older version; creating it again" : "Autostart task points to another program; creating it again for " + target);
                 Set(true);
             }
             catch (Exception ex) { Log.Debug("Autostart task check failed: " + ex.Message); }
@@ -42,7 +62,7 @@ namespace RogControl.Services
             string o;
             if (enable)
             {
-                string exe = SecurityElement.Escape(Starter);
+                string exe = SecurityElement.Escape(TaskTarget);
                 string xml = "<?xml version='1.0' encoding='UTF-16'?>"
                     + "<Task version='1.2' xmlns='http://schemas.microsoft.com/windows/2004/02/mit/task'>"
                     + "<Triggers><LogonTrigger><Enabled>true</Enabled></LogonTrigger></Triggers>"
@@ -59,7 +79,8 @@ namespace RogControl.Services
                     Directory.CreateDirectory(Log.Dir);
                     File.WriteAllText(tmp, xml, Encoding.Unicode);
                     int c = Proc.Run("schtasks", "/Create /TN " + TaskName + " /XML \"" + tmp + "\" /F", out o);
-                    Log.Info(c == 0 ? "Autostart task created (also starts on battery)" : "Autostart task failed: " + o);
+                    Log.Info(c == 0 ? "Autostart task created for " + Path.GetFileName(TaskTarget) + " (also starts on battery)" : "Autostart task failed: " + o);
+                    if (c == 0 && !File.Exists(AutostartStub)) Log.Warn("Autostart starts RogControl.exe directly: RogControl.Autostart.exe is missing (local build), so .NET variables from the user's environment are not removed first");
                 }
                 catch (Exception ex) { Log.Error("Autostart task failed: " + ex.Message); }
                 finally { try { File.Delete(tmp); } catch { } }

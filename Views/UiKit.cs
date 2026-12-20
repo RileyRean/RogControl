@@ -10,6 +10,16 @@ namespace RogControl
     // One look for every card RogControl adds: the same colours, spacing, titles, notes, rows and a fold-out
     // 'Advanced' section, so the tabs read the same and the main settings stay short. Views should build their
     // cards from these helpers instead of their own copies.
+    //
+    // One Apply model for the whole app:
+    //   - Typed values (text boxes, sliders, lists of numbers) are saved by the Apply button in the same card, directly
+    //     under the controls it saves (PowerView cards: Apply and Revert in the title). The XAML sections Display,
+    //     Battery, Fans, Keyboard lighting and General follow this too: their own controls are one card (MainWindow.xaml,
+    //     styles SectionCard and ApplyBar) with the section's Apply button at the bottom of that card; 'Save all' in the
+    //     title bar saves all five at once. Cards that installers add go before or after that card, never inside it,
+    //     unless they only edit its controls (the fan curve graph, the keyboard colour picker).
+    //   - Switches (check boxes, mode and preset buttons, radio choices that act at once) save at once; their card says
+    //     so in its note and has no Apply button.
     public static class Ui
     {
         public static readonly Brush Text = UiExtras.Br("#E6E6E6");

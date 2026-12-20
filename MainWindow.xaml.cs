@@ -248,11 +248,11 @@ namespace RogControl
             var s = Engine.Settings;
             chkFan.IsChecked = s.FanLinkEnabled; chkFanWrite.IsChecked = s.FanWritesEnabled;
             tbSafety.Text = s.FanSafetyTemp.ToString();
-            tbCpuCurve.Text = string.Join(Environment.NewLine, s.CpuFanCurve.Select(p => p.Temp + "," + p.Percent));
-            tbGpuCurve.Text = string.Join(Environment.NewLine, s.GpuFanCurve.Select(p => p.Temp + "," + p.Percent));
+            tbCpuCurve.Text = CurveText(s.CpuFanCurve);
+            tbGpuCurve.Text = CurveText(s.GpuFanCurve);
             chkMid.IsChecked = s.MidFanEnabled;
             cbMidSource.SelectedIndex = s.MidFanSource == "gpu" ? 1 : s.MidFanSource == "max" ? 2 : 0;
-            tbMidCurve.Text = string.Join(Environment.NewLine, s.MidFanCurve.Select(p => p.Temp + "," + p.Percent));
+            tbMidCurve.Text = CurveText(s.MidFanCurve);
         }
 
         void LoadKb()
@@ -288,22 +288,30 @@ namespace RogControl
             return Math.Max(min, Math.Min(max, v));
         }
 
-        static List<string> Lines(TextBox t)
-        {
-            return t.Text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 0).ToList();
-        }
-
         static List<FanPoint> Curve(TextBox t, List<FanPoint> fallback)
         {
+            return ParseCurve(t.Text) ?? fallback;
+        }
+
+        // The fan curve text format: one 'temp,percent' per line (',', ';' or a space between), temperature 0..110 °C and
+        // percent 0..100 (clamped), sorted by temperature; lines that do not parse are skipped. Fewer than two points: null
+        // (Apply then keeps the saved curve). The graph editor (Views/FanCurveEditor.cs) uses the same rules.
+        internal static List<FanPoint> ParseCurve(string text)
+        {
             var list = new List<FanPoint>();
-            foreach (var l in Lines(t))
+            foreach (var l in (text ?? "").Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).Select(x => x.Trim()).Where(x => x.Length > 0))
             {
                 var p = l.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries);
                 int a, b;
                 if (p.Length == 2 && int.TryParse(p[0], out a) && int.TryParse(p[1], out b))
                     list.Add(new FanPoint { Temp = Math.Max(0, Math.Min(110, a)), Percent = Math.Max(0, Math.Min(100, b)) });
             }
-            return list.Count >= 2 ? list.OrderBy(x => x.Temp).ToList() : fallback;
+            return list.Count >= 2 ? list.OrderBy(x => x.Temp).ToList() : null;
+        }
+
+        internal static string CurveText(IEnumerable<FanPoint> curve)
+        {
+            return string.Join(Environment.NewLine, curve.Select(p => p.Temp + "," + p.Percent));
         }
 
         static bool TryHex(string text, out int r, out int g, out int b)

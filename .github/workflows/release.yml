@@ -44,6 +44,36 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
+      # Native start stub for the autostart task (Autostart/autostart.c): removes COR_/COMPlus_/DOTNET_/CORECLR_ variables before
+      # the .NET Framework starter runs elevated. Built with MSVC, static CRT (/MT), into the publish folder.
+      - name: Find MSVC
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (-not (Test-Path $vswhere)) { Write-Error "vswhere.exe not found"; exit 1 }
+          $vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vs) { Write-Error "No Visual Studio with the x64 C++ tools found"; exit 1 }
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          if (-not (Test-Path $vcvars)) { Write-Error "$vcvars not found"; exit 1 }
+          "VCVARS=$vcvars" >> $env:GITHUB_ENV
+
+      - name: Build the autostart stub
+        shell: cmd
+        run: |
+          call "%VCVARS%" >nul
+          where cl >nul 2>&1 || (echo cl.exe not found after vcvars64.bat & exit /b 1)
+          if not exist publish mkdir publish
+          cl /nologo /O1 /MT /W4 /DUNICODE /D_UNICODE Autostart\autostart.c /Fo:"%RUNNER_TEMP%\autostart.obj" /Fe:publish\RogControl.Autostart.exe
+          if errorlevel 1 exit /b 1
+          if not exist publish\RogControl.Autostart.exe exit /b 1
+
+      # Fails the build when a test fails (dotnet test returns non-zero).
+      - name: Test
+        shell: pwsh
+        run: |
+          dotnet test Tests/RogControl.Tests.csproj -c Release
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
       - name: Publish
         shell: pwsh
         run: |
@@ -60,17 +90,46 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           dotnet publish Launcher/RogControl.Launcher.csproj -c Release @ver -o publish
           if ($LASTEXITCODE -ne 0) { exit 1 }
-          foreach ($f in 'RogControl.exe', 'RogControl.App.exe', 'RogControl.App.dll') {
+          foreach ($f in 'RogControl.exe', 'RogControl.App.exe', 'RogControl.App.dll', 'RogControl.Autostart.exe') {
             if (-not (Test-Path "publish\$f")) { Write-Error "$f is missing from the build"; exit 1 }
           }
 
+      # Signs the zip (ECDSA P-256 over SHA-256, DER signature in RogControl.zip.sig) when the RELEASE_SIGNING_KEY secret is set;
+      # the app checks it against Services/ReleaseKey.cs before it installs an update. The key only exists in a file in
+      # RUNNER_TEMP for the moment openssl needs it and is never printed.
       - name: Zip
         if: env.TAG != ''
         shell: pwsh
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           Compress-Archive -Path publish\* -DestinationPath RogControl.zip -Force
           $h = (Get-FileHash RogControl.zip -Algorithm SHA256).Hash.ToLower()
           "$h  RogControl.zip" | Out-File -Encoding ascii RogControl.zip.sha256
+          if ([string]::IsNullOrWhiteSpace($env:RELEASE_SIGNING_KEY)) {
+            Write-Host "::warning::RELEASE_SIGNING_KEY is not set: RogControl.zip is not signed. Versions with a key in Services/ReleaseKey.cs will refuse this release."
+            exit 0
+          }
+          $openssl = (Get-Command openssl -ErrorAction SilentlyContinue).Source
+          if (-not $openssl) { $openssl = "$env:ProgramFiles\Git\usr\bin\openssl.exe" }
+          if (-not (Test-Path $openssl)) { Write-Error "openssl not found"; exit 1 }
+          $key = Join-Path $env:RUNNER_TEMP ("sign-" + [guid]::NewGuid().ToString('N') + ".pem")
+          $pub = Join-Path $env:RUNNER_TEMP "release-public.pem"
+          try {
+            [IO.File]::WriteAllText($key, ($env:RELEASE_SIGNING_KEY -replace "`r`n", "`n").Trim() + "`n")
+            & $openssl dgst -sha256 -sign $key -out RogControl.zip.sig RogControl.zip
+            if ($LASTEXITCODE -ne 0) { Write-Error "Signing failed"; exit 1 }
+            & $openssl pkey -in $key -pubout -out $pub
+            if ($LASTEXITCODE -ne 0) { Write-Error "Could not derive the public key"; exit 1 }
+          }
+          finally { Remove-Item -LiteralPath $key -Force -ErrorAction SilentlyContinue }
+          # Public data only from here on.
+          $info = & $openssl pkey -pubin -in $pub -noout -text
+          if (-not ($info -match 'prime256v1|P-256')) { Write-Error "RELEASE_SIGNING_KEY is not an ECDSA P-256 key"; exit 1 }
+          & $openssl dgst -sha256 -verify $pub -signature RogControl.zip.sig RogControl.zip
+          if ($LASTEXITCODE -ne 0) { Write-Error "The new signature does not verify"; exit 1 }
+          Write-Host "Signed with this public key (must match Services/ReleaseKey.cs):"
+          Get-Content $pub | Write-Host
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: env.TAG != ''
@@ -79,6 +138,7 @@ jobs:
           path: |
             RogControl.zip
             RogControl.zip.sha256
+            RogControl.zip.sig
           if-no-files-found: error
 
   # The only job with write access: creates the release if needed and attaches the files the build job made.
@@ -111,5 +171,9 @@ jobs:
       - name: Attach to the release
         shell: pwsh
         run: |
-          gh release upload "$env:TAG" RogControl.zip RogControl.zip.sha256 --clobber
+          if (-not (Test-Path RogControl.zip) -or -not (Test-Path RogControl.zip.sha256)) { Write-Error "Release files are missing"; exit 1 }
+          $files = @('RogControl.zip', 'RogControl.zip.sha256')
+          if (Test-Path RogControl.zip.sig) { $files += 'RogControl.zip.sig' }
+          else { Write-Host "::warning::No RogControl.zip.sig: this release is not signed." }
+          gh release upload "$env:TAG" @files --clobber
           if ($LASTEXITCODE -ne 0) { exit 1 }

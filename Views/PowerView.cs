@@ -47,8 +47,7 @@ namespace RogControl
         readonly TextBlock _status = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
         readonly TextBlock _live = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0) };
         readonly TextBlock _check = Ui.Status();
-        readonly Border[] _segs = new Border[4];
-        readonly UserMode[] _segModes = { UserMode.Auto, UserMode.ForceSaver, UserMode.ForceBalanced, UserMode.ForcePerformance };
+        ModeSelector _modes;
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
 
         // Power profiles
@@ -245,19 +244,6 @@ namespace RogControl
         }
 
         // ---------- mode buttons and live status ----------
-        Border Seg(string text, UserMode m)
-        {
-            var b = new Border
-            {
-                CornerRadius = new CornerRadius(6), Padding = new Thickness(22, 10, 22, 10), Margin = new Thickness(0, 0, 8, 0),
-                Cursor = Cursors.Hand, BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent,
-                Child = new TextBlock { Text = text, FontSize = 14, FontWeight = FontWeights.SemiBold }
-            };
-            b.MouseLeftButtonUp += (s, a) => { _w.SetMode(m); UpdateLive(); };
-            Ui.Clickable(b, "Mode " + text, () => { _w.SetMode(m); UpdateLive(); });
-            return b;
-        }
-
         Border BuildMode()
         {
             var reapply = new Button { Content = "Re-apply power now" };
@@ -265,14 +251,13 @@ namespace RogControl
             var check = new Button { Content = "Check boost in Windows" };
             check.Click += CheckBoost;
 
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
-            string[] names = { "Auto", "Silent", "Balanced", "Turbo" };
-            for (int i = 0; i < 4; i++) { _segs[i] = Seg(names[i], _segModes[i]); row.Children.Add(_segs[i]); }
+            // The same control as the Dashboard mode bar (Views/ModeSelector.cs).
+            _modes = new ModeSelector(_w, UpdateLive) { Margin = new Thickness(0, 4, 0, 0) };
 
             return Ui.Card(Ui.Stack(
                 Ui.Title("Mode", reapply, check),
                 Ui.Note("Auto switches by itself (battery, charger, games, CPU and GPU load) while the power manager is on; Silent, Balanced and Turbo stay until you pick Auto again or switch the power manager off. The outlined button is the profile running now."),
-                row,
+                _modes,
                 _live,
                 _check));
         }
@@ -289,14 +274,7 @@ namespace RogControl
             try
             {
                 var e = _e;
-                for (int i = 0; i < 4; i++)
-                {
-                    bool sel = e.Mode == _segModes[i];
-                    _segs[i].Background = sel ? Ui.Accent : UiExtras.Br("#33363F");
-                    PState ps = i == 1 ? PState.Saver : i == 2 ? PState.Balanced : i == 3 ? PState.Performance : PState.Unknown;
-                    bool running = ps != PState.Unknown && e.Power.Current == ps;
-                    _segs[i].BorderBrush = running ? Ui.Text : Brushes.Transparent;
-                }
+                if (_modes != null) _modes.Refresh();
                 string cpu = double.IsNaN(e.Power.CpuAverage) ? "n/a" : e.Power.CpuAverage.ToString("0") + "%";
                 _live.Text = "Running now: " + PowerManager.Label(e.Power.Current) + (e.Settings.DryRun ? "   (DRY RUN - nothing is written)" : "") + Environment.NewLine
                     + "Why: " + e.PowerReason + Environment.NewLine

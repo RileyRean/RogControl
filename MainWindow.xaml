@@ -24,11 +24,27 @@
             <Setter Property='FontSize' Value='22'/>
             <Setter Property='FontWeight' Value='SemiBold'/>
         </Style>
-        <Style x:Key='Bar' TargetType='Border'>
+        <!-- The card around a XAML section's own controls: the Ui.Card look (Views/UiKit.cs). -->
+        <Style x:Key='SectionCard' TargetType='Border'>
             <Setter Property='Background' Value='#242424'/>
             <Setter Property='BorderBrush' Value='#373737'/>
+            <Setter Property='BorderThickness' Value='1'/>
+            <Setter Property='CornerRadius' Value='6'/>
+            <Setter Property='Padding' Value='14,10,14,12'/>
+            <Setter Property='Margin' Value='0,0,0,12'/>
+        </Style>
+        <Style x:Key='SectionCardTitle' TargetType='TextBlock'>
+            <Setter Property='Foreground' Value='#E6E6E6'/>
+            <Setter Property='FontSize' Value='15'/>
+            <Setter Property='FontWeight' Value='SemiBold'/>
+            <Setter Property='Margin' Value='0,0,0,6'/>
+        </Style>
+        <!-- The Apply row at the bottom of a section card, under a thin line. -->
+        <Style x:Key='ApplyBar' TargetType='Border'>
+            <Setter Property='BorderBrush' Value='#373737'/>
             <Setter Property='BorderThickness' Value='0,1,0,0'/>
-            <Setter Property='Padding' Value='18,6'/>
+            <Setter Property='Margin' Value='0,14,0,0'/>
+            <Setter Property='Padding' Value='0,10,0,0'/>
         </Style>
         <Style x:Key='CaptionBtn' TargetType='Button'>
             <Setter Property='Width' Value='46'/>
@@ -123,157 +139,180 @@
             </TabItem>
             <!-- Filled at startup with Views/PowerView.cs (UiPatches). -->
             <TabItem Header='Power'/>
+            <!-- Display, Battery, Fans, Keyboard lighting and General: the section's own controls are one card with its Apply bar
+                 at the bottom of that card, right under the controls it saves (Views/UiKit.cs: typed values Apply in the card,
+                 switches save at once). Cards that installers add (Views/*Extras.cs, FnKeysCard, ProfileCard) go before or after
+                 this card in the outer StackPanel, which stays DockPanel > ScrollViewer > StackPanel for them. -->
             <TabItem Header='Display'>
                 <DockPanel>
-                    <Border DockPanel.Dock='Bottom' Style='{StaticResource Bar}'>
-                        <StackPanel Orientation='Horizontal'>
-                            <Button Content='Apply display settings' Click='BtnApplyDisplay_Click'/>
-                            <TextBlock x:Name='txDisplaySaved' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0'/>
-                        </StackPanel>
-                    </Border>
                     <ScrollViewer VerticalScrollBarVisibility='Auto'><StackPanel Margin='18'>
-                        <CheckBox x:Name='chkDisplay' Content='Switch the screen refresh rate automatically'/>
-                        <TextBlock Text='Enter the Hz you want in each situation. 0 means the highest rate the screen supports. A value your screen does not offer uses the nearest lower rate.' Foreground='#A8A8A8' Margin='0,4,0,10' TextWrapping='Wrap'/>
-                        <Grid>
-                            <Grid.ColumnDefinitions><ColumnDefinition Width='300'/><ColumnDefinition Width='90'/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-                            <TextBlock Text='Normal use, plugged in (Hz)' Margin='0,5'/><TextBox x:Name='tbHzNormal' Grid.Column='1' Margin='0,3'/>
-                            <TextBlock Grid.Row='1' Text='While gaming (Hz)' Margin='0,5'/><TextBox x:Name='tbHzGaming' Grid.Row='1' Grid.Column='1' Margin='0,3'/>
-                            <TextBlock Grid.Row='2' Text='On battery (Hz)' Margin='0,5'/><TextBox x:Name='tbHzBattery' Grid.Row='2' Grid.Column='1' Margin='0,3'/>
-                            <TextBlock Grid.Row='3' Text='On a low-wattage charger (Hz)' Margin='0,5'/><TextBox x:Name='tbHzLow' Grid.Row='3' Grid.Column='1' Margin='0,3'/>
-                        </Grid>
-                        <TextBlock Text='Order of priority: low-wattage charger, then gaming, then battery, then normal use. Variable refresh rate: see the card below.' Foreground='#A8A8A8' Margin='0,10,0,0' TextWrapping='Wrap'/>
-                        <TextBlock x:Name='txDisplayLive' Foreground='#A8A8A8' Margin='0,12,0,0' TextWrapping='Wrap'/>
+                        <Border Style='{StaticResource SectionCard}'><StackPanel>
+                            <TextBlock Text='Refresh rate' Style='{StaticResource SectionCardTitle}'/>
+                            <CheckBox x:Name='chkDisplay' Content='Switch the screen refresh rate automatically'/>
+                            <TextBlock Text='Enter the Hz you want in each situation. 0 means the highest rate the screen supports. A value your screen does not offer uses the nearest lower rate.' Foreground='#A8A8A8' Margin='0,4,0,10' TextWrapping='Wrap'/>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width='300'/><ColumnDefinition Width='90'/></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                                <TextBlock Text='Normal use, plugged in (Hz)' Margin='0,5'/><TextBox x:Name='tbHzNormal' Grid.Column='1' Margin='0,3'/>
+                                <TextBlock Grid.Row='1' Text='While gaming (Hz)' Margin='0,5'/><TextBox x:Name='tbHzGaming' Grid.Row='1' Grid.Column='1' Margin='0,3'/>
+                                <TextBlock Grid.Row='2' Text='On battery (Hz)' Margin='0,5'/><TextBox x:Name='tbHzBattery' Grid.Row='2' Grid.Column='1' Margin='0,3'/>
+                                <TextBlock Grid.Row='3' Text='On a low-wattage charger (Hz)' Margin='0,5'/><TextBox x:Name='tbHzLow' Grid.Row='3' Grid.Column='1' Margin='0,3'/>
+                            </Grid>
+                            <TextBlock Text='Order of priority: low-wattage charger, then gaming, then battery, then normal use. Variable refresh rate: see the card below.' Foreground='#A8A8A8' Margin='0,10,0,0' TextWrapping='Wrap'/>
+                            <TextBlock x:Name='txDisplayLive' Foreground='#A8A8A8' Margin='0,12,0,0' TextWrapping='Wrap'/>
+                            <Border Style='{StaticResource ApplyBar}'>
+                                <WrapPanel>
+                                    <Button Content='Apply display settings' Click='BtnApplyDisplay_Click'/>
+                                    <TextBlock x:Name='txDisplaySaved' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0' TextWrapping='Wrap'/>
+                                </WrapPanel>
+                            </Border>
+                        </StackPanel></Border>
                     </StackPanel></ScrollViewer>
                 </DockPanel>
             </TabItem>
             <TabItem Header='Battery'>
                 <DockPanel>
-                    <Border DockPanel.Dock='Bottom' Style='{StaticResource Bar}'>
-                        <StackPanel Orientation='Horizontal'>
-                            <Button Content='Apply battery settings' Click='BtnApplyBatt_Click'/>
-                            <TextBlock x:Name='txBattSaved' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0'/>
-                        </StackPanel>
-                    </Border>
                     <ScrollViewer VerticalScrollBarVisibility='Auto'><StackPanel Margin='18'>
-                        <TextBlock x:Name='txHealth' FontSize='20' Margin='0,0,0,6'/>
-                        <TextBlock x:Name='txCap' Margin='0,0,0,3'/>
-                        <TextBlock x:Name='txCap2' Margin='0,0,0,3'/>
-                        <TextBlock x:Name='txCycles' Margin='0,0,0,3'/>
-                        <TextBlock x:Name='txCalib' Foreground='Orange' Margin='0,6,0,0' TextWrapping='Wrap'/>
-                        <CheckBox x:Name='chkLimit' Content='Enable charge limit' Margin='0,18,0,4'/>
-                        <StackPanel Orientation='Horizontal'>
-                            <Slider x:Name='slLimit' Minimum='60' Maximum='80' Width='300' TickFrequency='5' IsSnapToTickEnabled='True' TickPlacement='BottomRight' ValueChanged='SlLimit_Changed'/>
-                            <TextBlock x:Name='txLimitVal' Margin='12,0,0,0' VerticalAlignment='Center'/>
-                        </StackPanel>
-                        <StackPanel Orientation='Horizontal' Margin='0,10,0,0'>
-                            <TextBlock Text='Apply limit after plugged in for (minutes)' Margin='0,5,10,0'/><TextBox x:Name='tbPlug' Width='80'/>
-                        </StackPanel>
-                        <StackPanel Orientation='Horizontal' Margin='0,6,0,0'>
-                            <TextBlock Text='Calibration reminder every (days)' Margin='0,5,10,0'/><TextBox x:Name='tbCalDays' Width='80'/>
-                        </StackPanel>
-                        <TextBlock Text='The limit is written the same way G-Helper does it: ASUS battery limit device 0x00120057 plus the ASUS ChargingRate registry value. Turn off Armoury Crate / MyASUS charge control so it does not overwrite it.' Foreground='#A8A8A8' Margin='0,10,0,0' TextWrapping='Wrap'/>
-                        <CheckBox x:Name='chkChargeBypass' Content='Bypass the battery write test (apply the limit without passing the self-test)' Margin='0,16,0,4'/>
-                        <StackPanel Orientation='Horizontal' Margin='0,6,0,0'>
-                            <Button Content='Apply limit now' Click='BtnApplyLimit_Click'/>
-                            <Button Content='Full charge 100% (until unplugged)' Click='BtnFull_Click'/>
-                            <Button Content='Start calibration charge' Click='BtnCal_Click'/>
-                        </StackPanel>
-                        <TextBlock x:Name='txApplyStatus' Foreground='#A8A8A8' Margin='0,6,0,0' TextWrapping='Wrap'/>
+                        <Border Style='{StaticResource SectionCard}'><StackPanel>
+                            <TextBlock x:Name='txHealth' FontSize='20' Margin='0,0,0,6'/>
+                            <TextBlock x:Name='txCap' Margin='0,0,0,3'/>
+                            <TextBlock x:Name='txCap2' Margin='0,0,0,3'/>
+                            <TextBlock x:Name='txCycles' Margin='0,0,0,3'/>
+                            <TextBlock x:Name='txCalib' Foreground='Orange' Margin='0,6,0,0' TextWrapping='Wrap'/>
+                        </StackPanel></Border>
+                        <Border Style='{StaticResource SectionCard}'><StackPanel>
+                            <TextBlock Text='Charge limit' Style='{StaticResource SectionCardTitle}'/>
+                            <CheckBox x:Name='chkLimit' Content='Enable charge limit' Margin='0,4,0,4'/>
+                            <StackPanel Orientation='Horizontal'>
+                                <Slider x:Name='slLimit' Minimum='60' Maximum='80' Width='300' TickFrequency='5' IsSnapToTickEnabled='True' TickPlacement='BottomRight' ValueChanged='SlLimit_Changed'/>
+                                <TextBlock x:Name='txLimitVal' Margin='12,0,0,0' VerticalAlignment='Center'/>
+                            </StackPanel>
+                            <StackPanel Orientation='Horizontal' Margin='0,10,0,0'>
+                                <TextBlock Text='Apply limit after plugged in for (minutes)' Margin='0,5,10,0'/><TextBox x:Name='tbPlug' Width='80'/>
+                            </StackPanel>
+                            <StackPanel Orientation='Horizontal' Margin='0,6,0,0'>
+                                <TextBlock Text='Calibration reminder every (days)' Margin='0,5,10,0'/><TextBox x:Name='tbCalDays' Width='80'/>
+                            </StackPanel>
+                            <TextBlock Text='The limit is written the same way G-Helper does it: ASUS battery limit device 0x00120057 plus the ASUS ChargingRate registry value. Turn off Armoury Crate / MyASUS charge control so it does not overwrite it.' Foreground='#A8A8A8' Margin='0,10,0,0' TextWrapping='Wrap'/>
+                            <CheckBox x:Name='chkChargeBypass' Content='Bypass the battery write test (apply the limit without passing the self-test)' Margin='0,16,0,4'/>
+                            <WrapPanel Margin='0,6,0,0'>
+                                <Button Content='Apply limit now' Click='BtnApplyLimit_Click'/>
+                                <Button Content='Full charge 100% (until unplugged)' Click='BtnFull_Click'/>
+                                <Button Content='Start calibration charge' Click='BtnCal_Click'/>
+                            </WrapPanel>
+                            <TextBlock x:Name='txApplyStatus' Foreground='#A8A8A8' Margin='0,6,0,0' TextWrapping='Wrap'/>
+                            <Border Style='{StaticResource ApplyBar}'>
+                                <WrapPanel>
+                                    <Button Content='Apply battery settings' Click='BtnApplyBatt_Click'/>
+                                    <TextBlock x:Name='txBattSaved' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0' TextWrapping='Wrap'/>
+                                </WrapPanel>
+                            </Border>
+                        </StackPanel></Border>
                     </StackPanel></ScrollViewer>
                 </DockPanel>
             </TabItem>
             <TabItem Header='Fans'>
                 <DockPanel>
-                    <Border DockPanel.Dock='Bottom' Style='{StaticResource Bar}'>
-                        <StackPanel Orientation='Horizontal'>
-                            <Button Content='Apply fan settings' Click='BtnApplyFans_Click'/>
-                            <TextBlock x:Name='txFansSaved' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0'/>
-                        </StackPanel>
-                    </Border>
                     <ScrollViewer VerticalScrollBarVisibility='Auto'><StackPanel Margin='18'>
-                        <CheckBox x:Name='chkFan' Content='Linked fans: CPU and GPU fans use max(CPU temp, GPU temp)'/>
-                        <CheckBox x:Name='chkFanWrite' Content='Allow writing fan curves to firmware (EXPERIMENTAL - unverified on G614PW)'/>
-                        <StackPanel Orientation='Horizontal' Margin='0,8'>
-                            <TextBlock Text='Safety: force 100% at (&#176;C)' Margin='0,5,10,0'/><TextBox x:Name='tbSafety' Width='70'/>
-                        </StackPanel>
-                        <TextBlock Text='CPU fan curve - one temp,percent per line' Margin='0,10,0,3'/>
-                        <TextBox x:Name='tbCpuCurve' Height='120' AcceptsReturn='True'/>
-                        <TextBlock Text='GPU fan curve - one temp,percent per line' Margin='0,10,0,3'/>
-                        <TextBox x:Name='tbGpuCurve' Height='120' AcceptsReturn='True'/>
-                        <CheckBox x:Name='chkMid' Content='Third (mid) fan: own curve, only if this laptop has one' Margin='0,16,0,4'/>
-                        <StackPanel Orientation='Horizontal' Margin='24,0,0,4'>
-                            <TextBlock Text='Mid fan follows' Margin='0,5,10,0'/>
-                            <ComboBox x:Name='cbMidSource' Width='220'>
-                                <ComboBoxItem Content='CPU temperature'/>
-                                <ComboBoxItem Content='GPU temperature'/>
-                                <ComboBoxItem Content='Higher of CPU and GPU'/>
-                            </ComboBox>
-                        </StackPanel>
-                        <TextBlock Text='Mid fan curve - one temp,percent per line' Margin='24,6,0,3'/>
-                        <TextBox x:Name='tbMidCurve' Height='120' AcceptsReturn='True' Margin='24,0,0,0'/>
-                        <TextBlock x:Name='txMidInfo' Foreground='#A8A8A8' Margin='24,4,0,0' TextWrapping='Wrap'/>
-                        <TextBlock x:Name='txFanLive' Foreground='#A8A8A8' Margin='0,12,0,0' TextWrapping='Wrap'/>
+                        <Border Style='{StaticResource SectionCard}'><StackPanel x:Name='spFanCard'>
+                            <TextBlock Text='Fan curves' Style='{StaticResource SectionCardTitle}'/>
+                            <CheckBox x:Name='chkFan' Content='Linked fans: CPU and GPU fans use max(CPU temp, GPU temp)'/>
+                            <CheckBox x:Name='chkFanWrite' Content='Allow writing fan curves to firmware (EXPERIMENTAL - unverified on G614PW)'/>
+                            <StackPanel Orientation='Horizontal' Margin='0,8'>
+                                <TextBlock Text='Safety: force 100% at (&#176;C)' Margin='0,5,10,0'/><TextBox x:Name='tbSafety' Width='70'/>
+                            </StackPanel>
+                            <!-- The graph editor (Views/FanCurveEditor.cs, installed by FanExtras) goes here, above the text boxes. -->
+                            <TextBlock Text='CPU fan curve - one temp,percent per line' Margin='0,10,0,3'/>
+                            <TextBox x:Name='tbCpuCurve' Height='120' AcceptsReturn='True'/>
+                            <TextBlock Text='GPU fan curve - one temp,percent per line' Margin='0,10,0,3'/>
+                            <TextBox x:Name='tbGpuCurve' Height='120' AcceptsReturn='True'/>
+                            <CheckBox x:Name='chkMid' Content='Third (mid) fan: own curve, only if this laptop has one' Margin='0,16,0,4'/>
+                            <StackPanel Orientation='Horizontal' Margin='24,0,0,4'>
+                                <TextBlock Text='Mid fan follows' Margin='0,5,10,0'/>
+                                <ComboBox x:Name='cbMidSource' Width='220'>
+                                    <ComboBoxItem Content='CPU temperature'/>
+                                    <ComboBoxItem Content='GPU temperature'/>
+                                    <ComboBoxItem Content='Higher of CPU and GPU'/>
+                                </ComboBox>
+                            </StackPanel>
+                            <TextBlock Text='Mid fan curve - one temp,percent per line' Margin='24,6,0,3'/>
+                            <TextBox x:Name='tbMidCurve' Height='120' AcceptsReturn='True' Margin='24,0,0,0'/>
+                            <TextBlock x:Name='txMidInfo' Foreground='#A8A8A8' Margin='24,4,0,0' TextWrapping='Wrap'/>
+                            <TextBlock x:Name='txFanLive' Foreground='#A8A8A8' Margin='0,12,0,0' TextWrapping='Wrap'/>
+                            <Border Style='{StaticResource ApplyBar}'>
+                                <WrapPanel>
+                                    <Button Content='Apply fan settings' Click='BtnApplyFans_Click'/>
+                                    <TextBlock x:Name='txFansSaved' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0' TextWrapping='Wrap'/>
+                                </WrapPanel>
+                            </Border>
+                        </StackPanel></Border>
                     </StackPanel></ScrollViewer>
                 </DockPanel>
             </TabItem>
             <TabItem Header='Keyboard lighting'>
                 <DockPanel>
-                    <Border DockPanel.Dock='Bottom' Style='{StaticResource Bar}'>
-                        <StackPanel Orientation='Horizontal'>
-                            <Button Content='Apply lighting' Click='BtnKbApply_Click'/>
-                            <Button Content='Test lighting (read-only)' Click='BtnKbTest_Click'/>
-                            <TextBlock x:Name='txKbStatus' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0'/>
-                        </StackPanel>
-                    </Border>
                     <ScrollViewer VerticalScrollBarVisibility='Auto'><StackPanel Margin='18'>
-                        <CheckBox x:Name='chkKb' Content='Enable keyboard lighting controls'/>
-                        <TextBlock Text='Colour (hex, e.g. FF2244)' Margin='0,14,0,3'/>
-                        <StackPanel Orientation='Horizontal'>
-                            <TextBox x:Name='tbKbColor' Width='120' TextChanged='TbKbColor_Changed'/>
-                            <Border x:Name='bdKbSwatch' Width='36' Height='26' Margin='10,0,0,0' CornerRadius='4' BorderBrush='#373737' BorderThickness='1' Background='#FF0000' VerticalAlignment='Center'/>
-                        </StackPanel>
-                        <TextBlock Text='Effect' FontWeight='SemiBold' Margin='0,16,0,4'/>
-                        <WrapPanel>
-                            <RadioButton x:Name='rbKbStatic' GroupName='kbmode' Content='Static' IsChecked='True'/>
-                            <RadioButton x:Name='rbKbBreathing' GroupName='kbmode' Content='Breathing'/>
-                            <RadioButton x:Name='rbKbCycle' GroupName='kbmode' Content='Colour cycle'/>
-                            <RadioButton x:Name='rbKbRainbow' GroupName='kbmode' Content='Rainbow'/>
-                            <RadioButton x:Name='rbKbStrobe' GroupName='kbmode' Content='Strobe'/>
-                        </WrapPanel>
-                        <CheckBox x:Name='chkKbBright' Content='Also set the backlight level when applying (0 = off, 3 = full)' Margin='0,16,0,4'/>
-                        <StackPanel Orientation='Horizontal'>
-                            <Slider x:Name='slKbBright' Minimum='0' Maximum='3' Width='240' TickFrequency='1' IsSnapToTickEnabled='True' TickPlacement='BottomRight' ValueChanged='SlKbBright_Changed'/>
-                            <TextBlock x:Name='txKbBrightVal' Margin='12,0,0,0' VerticalAlignment='Center'/>
-                        </StackPanel>
-                        <TextBlock Text='If the box is off, brightness stays with the keyboard keys. The level is sent the same way G-Helper sends it; test it with Apply lighting.' Foreground='#A8A8A8' Margin='0,10,0,0' TextWrapping='Wrap'/>
-                        <CheckBox x:Name='chkKbStart' Content='Re-apply the keyboard colour at startup and after sleep' Margin='0,14,0,0'/>
+                        <Border Style='{StaticResource SectionCard}'><StackPanel>
+                            <TextBlock Text='Lighting' Style='{StaticResource SectionCardTitle}'/>
+                            <CheckBox x:Name='chkKb' Content='Enable keyboard lighting controls'/>
+                            <TextBlock Text='Colour (hex, e.g. FF2244)' Margin='0,14,0,3'/>
+                            <StackPanel Orientation='Horizontal'>
+                                <TextBox x:Name='tbKbColor' Width='120' TextChanged='TbKbColor_Changed'/>
+                                <Border x:Name='bdKbSwatch' Width='36' Height='26' Margin='10,0,0,0' CornerRadius='4' BorderBrush='#373737' BorderThickness='1' Background='#FF0000' VerticalAlignment='Center'/>
+                            </StackPanel>
+                            <!-- The colour picker (Views/KeyboardColorHelper.cs) goes here, under the hex box it writes into. -->
+                            <TextBlock Text='Effect' FontWeight='SemiBold' Margin='0,16,0,4'/>
+                            <WrapPanel>
+                                <RadioButton x:Name='rbKbStatic' GroupName='kbmode' Content='Static' IsChecked='True'/>
+                                <RadioButton x:Name='rbKbBreathing' GroupName='kbmode' Content='Breathing'/>
+                                <RadioButton x:Name='rbKbCycle' GroupName='kbmode' Content='Colour cycle'/>
+                                <RadioButton x:Name='rbKbRainbow' GroupName='kbmode' Content='Rainbow'/>
+                                <RadioButton x:Name='rbKbStrobe' GroupName='kbmode' Content='Strobe'/>
+                            </WrapPanel>
+                            <CheckBox x:Name='chkKbBright' Content='Also set the backlight level when applying (0 = off, 3 = full)' Margin='0,16,0,4'/>
+                            <StackPanel Orientation='Horizontal'>
+                                <Slider x:Name='slKbBright' Minimum='0' Maximum='3' Width='240' TickFrequency='1' IsSnapToTickEnabled='True' TickPlacement='BottomRight' ValueChanged='SlKbBright_Changed'/>
+                                <TextBlock x:Name='txKbBrightVal' Margin='12,0,0,0' VerticalAlignment='Center'/>
+                            </StackPanel>
+                            <TextBlock Text='If the box is off, brightness stays with the keyboard keys. The level is sent the same way G-Helper sends it; test it with Apply lighting.' Foreground='#A8A8A8' Margin='0,10,0,0' TextWrapping='Wrap'/>
+                            <CheckBox x:Name='chkKbStart' Content='Re-apply the keyboard colour at startup and after sleep' Margin='0,14,0,0'/>
+                            <Border Style='{StaticResource ApplyBar}'>
+                                <WrapPanel>
+                                    <Button Content='Apply lighting' Click='BtnKbApply_Click'/>
+                                    <Button Content='Test lighting (read-only)' Click='BtnKbTest_Click'/>
+                                    <TextBlock x:Name='txKbStatus' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0' TextWrapping='Wrap'/>
+                                </WrapPanel>
+                            </Border>
+                        </StackPanel></Border>
                     </StackPanel></ScrollViewer>
                 </DockPanel>
             </TabItem>
             <TabItem Header='General'>
                 <DockPanel>
-                    <Border DockPanel.Dock='Bottom' Style='{StaticResource Bar}'>
-                        <StackPanel Orientation='Horizontal'>
-                            <Button Content='Apply general settings' Click='BtnApplyGeneral_Click'/>
-                            <TextBlock x:Name='txGeneralSaved' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0'/>
-                        </StackPanel>
-                    </Border>
                     <ScrollViewer VerticalScrollBarVisibility='Auto'><StackPanel Margin='18'>
-                        <CheckBox x:Name='chkStartWin' Content='Start with Windows (scheduled task, runs elevated)'/>
-                        <CheckBox x:Name='chkStartMin' Content='Start hidden in tray'/>
-                        <CheckBox x:Name='chkCloseTray' Content='Close (X) and minimize hide RogControl to the tray instead of exiting or using the taskbar'/>
-                        <StackPanel Orientation='Horizontal' Margin='0,10'>
-                            <TextBlock Text='Polling interval (seconds)' Margin='0,5,10,0'/><TextBox x:Name='tbPoll' Width='70'/>
-                        </StackPanel>
-                        <StackPanel Orientation='Horizontal' Margin='0,0,0,6'>
-                            <TextBlock Text='Re-check and re-apply settings every (minutes, 0 = off)' Margin='0,5,10,0'/><TextBox x:Name='tbEnforce' Width='70'/>
-                        </StackPanel>
-                        <TextBlock x:Name='txEnforce' Foreground='#A8A8A8' Margin='0,6,0,6' TextWrapping='Wrap'/>
-                        <StackPanel Orientation='Horizontal'>
-                            <Button Content='Re-apply all settings now' Click='BtnReapply_Click'/>
-                            <Button Content='Exit RogControl' Click='BtnExit_Click'/>
-                        </StackPanel>
+                        <Border Style='{StaticResource SectionCard}'><StackPanel>
+                            <TextBlock Text='Start-up and checks' Style='{StaticResource SectionCardTitle}'/>
+                            <CheckBox x:Name='chkStartWin' Content='Start with Windows (scheduled task, runs elevated)'/>
+                            <CheckBox x:Name='chkStartMin' Content='Start hidden in tray'/>
+                            <CheckBox x:Name='chkCloseTray' Content='Close (X) and minimize hide RogControl to the tray instead of exiting or using the taskbar'/>
+                            <StackPanel Orientation='Horizontal' Margin='0,10'>
+                                <TextBlock Text='Polling interval (seconds)' Margin='0,5,10,0'/><TextBox x:Name='tbPoll' Width='70'/>
+                            </StackPanel>
+                            <StackPanel Orientation='Horizontal' Margin='0,0,0,6'>
+                                <TextBlock Text='Re-check and re-apply settings every (minutes, 0 = off)' Margin='0,5,10,0'/><TextBox x:Name='tbEnforce' Width='70'/>
+                            </StackPanel>
+                            <TextBlock x:Name='txEnforce' Foreground='#A8A8A8' Margin='0,6,0,6' TextWrapping='Wrap'/>
+                            <WrapPanel>
+                                <Button Content='Re-apply all settings now' Click='BtnReapply_Click'/>
+                                <Button Content='Exit RogControl' Click='BtnExit_Click'/>
+                            </WrapPanel>
+                            <Border Style='{StaticResource ApplyBar}'>
+                                <WrapPanel>
+                                    <Button Content='Apply general settings' Click='BtnApplyGeneral_Click'/>
+                                    <TextBlock x:Name='txGeneralSaved' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0' TextWrapping='Wrap'/>
+                                </WrapPanel>
+                            </Border>
+                        </StackPanel></Border>
                     </StackPanel></ScrollViewer>
                 </DockPanel>
             </TabItem>

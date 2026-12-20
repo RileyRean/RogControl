@@ -17,12 +17,10 @@ namespace RogControl
         {
             try
             {
-                var panel = w.txDisplayLive.Parent as StackPanel;
+                // After the section's own card (refresh rate, with its Apply bar), not inside it.
+                var panel = GeneralExtras.FindPanel(w.txDisplayLive);
                 if (panel == null) { Log.Warn("Display tab layout not recognised: local dimming and VRR cards not added"); return; }
-                // The first card after the tab's own controls keeps some space above it; the others use the Ui.Card margins.
-                var backlight = new BacklightCard(w);
-                backlight.Margin = new Thickness(0, 18, 0, 12);
-                panel.Children.Add(backlight);
+                panel.Children.Add(new BacklightCard(w));
                 panel.Children.Add(new VrrCard(w));
                 // The GPU mode card is placed by SectionPlan (Graphics section).
             }

@@ -132,12 +132,7 @@ namespace RogControl.Services
             installed = installed.Distinct().OrderBy(x => x).ToList();
         }
 
-        static string Clean(string x)
-        {
-            x = (x ?? "").Trim();
-            if (x.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) x = x.Substring(0, x.Length - 4);
-            return x;
-        }
+        static string Clean(string x) { return ProcessPattern.Clean(x); }
 
         static void AddRoot(List<string> list, string p)
         {
@@ -145,17 +140,8 @@ namespace RogControl.Services
             list.Add(p);
         }
 
-        // x* starts with, *x ends with, *x* contains, else the whole name.
-        static bool Matches(string pattern, string name)
-        {
-            bool head = pattern.StartsWith("*"), tail = pattern.EndsWith("*");
-            string core = pattern.Trim('*');
-            if (core.Length == 0) return false;
-            if (head && tail) return name.IndexOf(core, StringComparison.OrdinalIgnoreCase) >= 0;
-            if (tail) return name.StartsWith(core, StringComparison.OrdinalIgnoreCase);
-            if (head) return name.EndsWith(core, StringComparison.OrdinalIgnoreCase);
-            return string.Equals(pattern, name, StringComparison.OrdinalIgnoreCase);
-        }
+        // x* starts with, *x ends with, *x* contains, else the whole name (Services/ProcessPattern.cs).
+        static bool Matches(string pattern, string name) { return ProcessPattern.Matches(pattern, name); }
 
         // Pool thread (FindRunning). True when this installer process used enough CPU or I/O since the last scan.
         bool InstallWorking(int pid, string name, DateTime now)

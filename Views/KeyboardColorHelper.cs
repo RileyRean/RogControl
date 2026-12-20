@@ -45,20 +45,12 @@ namespace RogControl
         {
             try
             {
-                var tabs = App.FindTabs(w);
-                if (tabs == null) return;
-                foreach (object o in tabs.Items)
-                {
-                    var ti = o as TabItem;
-                    if (ti == null || !(ti.Header is string) || (string)ti.Header != "Keyboard lighting") continue;
-                    var dock = ti.Content as DockPanel;
-                    if (dock == null) return;
-                    var sv = dock.Children.OfType<ScrollViewer>().FirstOrDefault();
-                    var panel = sv != null ? sv.Content as StackPanel : null;
-                    if (panel == null) return;
-                    panel.Children.Insert(Math.Min(3, panel.Children.Count), new KeyboardColorHelper(w));
-                    return;
-                }
+                // Inside the Lighting card, right under the hex box it writes into (above Effect), so 'Apply lighting' below
+                // it saves what it picks.
+                var row = w.tbKbColor.Parent as StackPanel;
+                var card = row != null ? row.Parent as StackPanel : null;
+                if (card == null) { Log.Warn("Keyboard lighting layout not recognised: colour picker not added"); return; }
+                card.Children.Insert(card.Children.IndexOf(row) + 1, new KeyboardColorHelper(w));
             }
             catch (Exception ex) { Log.Error("Installing the keyboard colour picker failed: " + ex); }
         }
@@ -67,8 +59,10 @@ namespace RogControl
         {
             _w = w;
             GeneralExtras.Style(this);
-            // Placed between the tab's own controls, so it keeps some space above it too.
-            Margin = new Thickness(0, 12, 0, 12);
+            // Placed inside the Lighting card between its controls: an inset panel (a shade darker than the card) with space
+            // above and below.
+            Background = UiExtras.Br("#1E1E1E");
+            Margin = new Thickness(0, 12, 0, 4);
             HorizontalAlignment = HorizontalAlignment.Left;
             _note.MaxWidth = 460;
 

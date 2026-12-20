@@ -30,8 +30,7 @@ namespace RogControl.Services
     // Groups of AMD processors that share SMU mailbox addresses and command numbers.
     public enum SmuFamily { Unknown, Renoir, Mobile, StrixPoint, StrixHalo, Raphael }
 
-    // Limits the SMU can set (values: watts, degrees C or amperes).
-    public enum SmuLimit { Stapm, Fast, Slow, Tctl, Tdc, Edc }
+    // SmuLimit and its allowed ranges: Services/SmuLimitRules.cs.
 
     // Talks to the AMD System Management Unit (SMU) through the PawnIO driver, the same driver LibreHardwareMonitor uses for sensors.
     // The signed PawnIO module 'RyzenSMU' is taken from the LibreHardwareMonitorLib assembly RogControl already ships, so no extra binary is needed.
@@ -367,21 +366,15 @@ namespace RogControl.Services
             }
         }
 
-        // Negative Curve Optimizer counts as the SMU expects them in the 'all cores' command (RyzenAdj: 0x100000 minus the amount).
-        static uint EncodeAll(int counts) { return counts >= 0 ? (uint)counts : (uint)(0x100000 + counts); }
-
+        // Encodings and range checks live in CurveCodec (pure, covered by the automated tests).
         // ZenStates-Core / UXTU core mask: CCD in bits 28-31, core inside the CCD in bits 20-23.
-        uint CoreMask(int ccd, int core)
-        {
-            if (Family == SmuFamily.Raphael) return ((uint)ccd << 28) | ((uint)(core & 0xF) << 20);
-            return (uint)(ccd * 8 + core) << 20;
-        }
+        uint CoreMask(int ccd, int core) { return CurveCodec.CoreMask(Family == SmuFamily.Raphael, ccd, core); }
 
         // Last line of defence before the hardware: a Curve Optimizer value above 0 means more voltage than stock, and is never
         // sent, whatever the settings, profiles, tester or a damaged settings file ask for. Values below the hard floor are
         // refused too, so the 20-bit form can never wrap round into a positive number.
-        public const int CurveMax = 0;
-        public static bool CurveAllowed(int counts) { return counts <= CurveMax && counts >= AppSettings.UvHardFloor; }
+        public const int CurveMax = CurveCodec.Max;
+        public static bool CurveAllowed(int counts) { return CurveCodec.Allowed(counts); }
 
         SmuResult RefuseCurve(string what, int counts)
         {
@@ -392,8 +385,8 @@ namespace RogControl.Services
         public SmuResult SetCurveAll(int counts)
         {
             if (!CurveAllowed(counts)) return RefuseCurve("all cores", counts);
-            uint v = EncodeAll(counts);
-            if (v != 0 && v < 0x80000) return RefuseCurve("all cores", counts);
+            uint v = CurveCodec.EncodeAll(counts);
+            if (!CurveCodec.FieldSafe(v)) return RefuseCurve("all cores", counts);
             if (!CanCurve) return Ready ? SmuResult.NotSupported : SmuResult.NotReady;
             // The crash guard records a negative value before it is sent, and a 0 the SMU accepted after.
             TuningGuard.CurveSending(TuningGuard.AllCores, counts);
@@ -442,9 +435,9 @@ namespace RogControl.Services
             // 20-bit two's complement, as UXTU (BuildCoperArg) and RyzenAdj encode it. The low 16 bits are the same as G-Helper's
             // 16-bit form, so the value is right whether the SMU reads 16 or 20 bits; the core mask starts at bit 20.
             if (!CurveAllowed(counts)) return RefuseCurve("core", counts);
-            uint field = (uint)counts & 0xFFFFF;
+            uint field = CurveCodec.EncodeCoreField(counts);
             // Check the encoded field once more: 0, or a 20-bit negative number (bit 19 set). Anything else is never sent.
-            if (field != 0 && (field & 0x80000) == 0) return RefuseCurve("core", counts);
+            if (!CurveCodec.FieldSafe(field)) return RefuseCurve("core", counts);
             if (!CanCurve) return Ready ? SmuResult.NotSupported : SmuResult.NotReady;
             string layout = LayoutProblem(ccd, core);
             if (layout != null)
@@ -484,9 +477,7 @@ namespace RogControl.Services
             uint r;
             var s = Mailbox(false, 0xD5, CoreMask(ccd, core), out r);
             if (s != SmuResult.Ok) return s;
-            if (r <= 0xFFFF) counts = (short)(ushort)r;
-            else if (r <= 0xFFFFF) counts = r >= 0x80000 ? (int)r - 0x100000 : (int)r;
-            else counts = unchecked((int)r);
+            counts = CurveCodec.Decode(r);
             return SmuResult.Ok;
         }
 
@@ -555,21 +546,9 @@ namespace RogControl.Services
 
         // Last guard before the hardware, whatever the Power limits tab or a power-limits file asks for: power 1..145 W,
         // Tctl 60..95 C, currents 1..240 A (the tab's own ranges, UXTU's Dragon/Fire Range 'Extreme' preset).
-        public const int MaxPowerW = 145, MinTctlC = 60, MaxTctlC = 95, MaxCurrentA = 240;
+        public const int MaxPowerW = SmuLimitRules.MaxPowerW, MinTctlC = SmuLimitRules.MinTctlC, MaxTctlC = SmuLimitRules.MaxTctlC, MaxCurrentA = SmuLimitRules.MaxCurrentA;
 
-        public static bool LimitAllowed(SmuLimit l, int value)
-        {
-            switch (l)
-            {
-                case SmuLimit.Stapm:
-                case SmuLimit.Fast:
-                case SmuLimit.Slow: return value >= 1 && value <= MaxPowerW;
-                case SmuLimit.Tctl: return value >= MinTctlC && value <= MaxTctlC;
-                case SmuLimit.Tdc:
-                case SmuLimit.Edc: return value >= 1 && value <= MaxCurrentA;
-            }
-            return false;
-        }
+        public static bool LimitAllowed(SmuLimit l, int value) { return SmuLimitRules.Allowed(l, value); }
 
         // value: watts for Stapm/Fast/Slow, degrees C for Tctl, amperes for Tdc/Edc.
         public SmuResult SetLimit(SmuLimit l, int value)
