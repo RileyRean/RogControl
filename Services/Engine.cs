@@ -270,6 +270,13 @@ namespace RogControl.Services
                 else { Game = null; Heavy = null; }
             }
             catch (Exception ex) { StageFailed("game scan", ex); }
+            // Windows graphics preference 'High performance' for detected games (or put back when the setting is off).
+            try
+            {
+                var paths = s.GameDetectionEnabled && Game != null ? Games.GamePaths : null;
+                await Task.Run(() => GpuPreference.Tick(s, paths, dry));
+            }
+            catch (Exception ex) { StageFailed("GPU preference", ex); }
             // RogControl's own CPU tests count as heavy work: Turbo, no energy saver, no CPU cap.
             if (CoreTuner.Active && (Heavy == null || !Heavy.StartsWith("RogControl ", StringComparison.Ordinal))) Heavy = "RogControl " + CoreTuner.JobName + (Heavy != null ? ", " + Heavy : "");
             bool gaming = Game != null;
@@ -405,6 +412,9 @@ namespace RogControl.Services
                 }
                 else if (Power.RecheckDue(s) || Power.OverlayPending && PowerNative.EnergySaverOn() != true)
                     await Task.Run(() => Power.Apply(Power.Current, s, dry, Acpi, true));
+                // Eco waits a few minutes after a game or heavy work ended (PowerManager.EcoHold), then comes on here.
+                else if (Power.EcoDue)
+                    await Task.Run(() => Power.EcoAgain(s, dry, Acpi));
                 PowerReason = Power.Reason;
             }
             else

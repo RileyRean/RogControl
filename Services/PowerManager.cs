@@ -23,7 +23,20 @@ namespace RogControl.Services
         public PState Current = PState.Unknown;
         public DateTime AppliedAt = DateTime.MinValue;
         public bool DgpuOff;
-        public bool GameRunning;
+        // A game or heavy work runs (set by the Engine). When it ends, Eco waits EcoHold before it switches the NVIDIA GPU
+        // off, so a game that restarts, a launcher that starts the next exe or an installer that pauses does not switch the
+        // NVIDIA GPU off and on (each switch removes and adds a graphics adapter while programs are starting).
+        public bool GameRunning
+        {
+            get { return _gameRunning; }
+            set { if (_gameRunning && !value) _busyEndedAt = DateTime.UtcNow; _gameRunning = value; }
+        }
+        bool _gameRunning;
+        DateTime _busyEndedAt = DateTime.MinValue;
+        static readonly TimeSpan EcoHold = TimeSpan.FromMinutes(3);
+        // Eco was held back by EcoHold and is due once it has passed (Engine calls EcoAgain).
+        bool _ecoWaiting;
+        public bool EcoDue { get { return _ecoWaiting && !_gameRunning && DateTime.UtcNow - _busyEndedAt >= EcoHold; } }
         // The power mode could not be set because energy saver was on; it is set again once energy saver is off.
         public bool OverlayPending;
         double _cpuAvg = double.NaN, _gpuAvg = double.NaN;
@@ -159,8 +172,16 @@ namespace RogControl.Services
         {
             // The NVIDIA GPU stays on while a game runs, also when Silent is forced by hand.
             bool want = s.EcoInSaver && st == PState.Saver && !GameRunning;
+            if (!want) _ecoWaiting = false;
             if (!s.EcoInSaver && !DgpuOff) return;
             if (want == DgpuOff && !recheck) return;
+            if (want && !DgpuOff && DateTime.UtcNow - _busyEndedAt < EcoHold)
+            {
+                if (!_ecoWaiting) Log.Info("Eco mode waits " + EcoHold.TotalMinutes.ToString("0") + " min after the game or heavy work ended before the NVIDIA GPU is switched off");
+                _ecoWaiting = true;
+                return;
+            }
+            _ecoWaiting = false;
             if (dry)
             {
                 if (!recheck) Log.Info("[DRYRUN] Would switch the NVIDIA GPU " + (want ? "OFF (Eco mode, AMD graphics only)" : "ON (Standard mode)"));
@@ -179,8 +200,21 @@ namespace RogControl.Services
             {
                 DgpuOff = want;
                 Log.Info("NVIDIA GPU " + (want ? "switched OFF (Eco mode, AMD graphics only)" : "switched ON (Standard mode)"));
+                // A game that started while the NVIDIA GPU was off chose the AMD graphics when it started and keeps them.
+                if (!want && GameRunning)
+                {
+                    Log.Warn("A game or heavy work started while the NVIDIA GPU was off (Eco): it runs on the AMD graphics until it is restarted");
+                    TrayService.Notify("NVIDIA GPU switched on", "The game started while the NVIDIA GPU was off (Eco), so it uses the AMD graphics. Restart the game to use the NVIDIA GPU.", true);
+                }
             }
             else Log.Warn("BIOS did not accept GPU " + (want ? "Eco" : "Standard") + " mode (result " + r + "). Close apps that use the NVIDIA GPU; will retry at the next re-check.");
+        }
+
+        // Eco held back by EcoHold: switch the NVIDIA GPU off now, if Silent still wants it.
+        public void EcoAgain(AppSettings s, bool dry, AsusAcpi acpi)
+        {
+            _ecoWaiting = false;
+            if (Current == PState.Saver) ApplyGpu(Current, s, dry, acpi, false);
         }
 
         // ASUS firmware performance mode, same endpoint G-Helper uses (0 Balanced, 1 Turbo, 2 Silent). Off by default.

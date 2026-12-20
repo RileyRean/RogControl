@@ -19,6 +19,9 @@ namespace RogControl.Services
         bool _games = true, _heavyOn = true;
         // Heavy work found by the last scan ("a, b"), or null.
         public string HeavyRunning;
+        // Full exe paths of the games found by the last scan (empty when none or not readable); replaced, never changed, so
+        // other threads can read it (GpuPreference).
+        public IList<string> GamePaths = new List<string>();
         // Installations or updates that worked in the last minute ("a, b"), or null.
         public string InstallRunning;
         List<string> _install = new List<string>();
@@ -183,6 +186,7 @@ namespace RogControl.Services
             }
             var found = new List<string>();
             var heavy = new List<string>();
+            var paths = new List<string>();
             var seen = new HashSet<int>();
             var now = DateTime.UtcNow;
             foreach (var p in Process.GetProcesses())
@@ -201,14 +205,25 @@ namespace RogControl.Services
                         continue;
                     }
                     if (!games) continue;
-                    if (manual.Contains(name)) { if (!found.Contains(name)) found.Add(name); continue; }
                     string path;
                     KeyValuePair<string, string> hit;
                     if (_cache.TryGetValue(pid, out hit) && string.Equals(hit.Key, name, StringComparison.OrdinalIgnoreCase)) path = hit.Value;
-                    else { path = GetPath(pid); _cache[pid] = new KeyValuePair<string, string>(name, path); }
+                    else if (manual.Contains(name) || roots.Count > 0) { path = GetPath(pid); _cache[pid] = new KeyValuePair<string, string>(name, path); }
+                    else continue;
+                    if (manual.Contains(name))
+                    {
+                        if (!found.Contains(name)) found.Add(name);
+                        if (path.Length > 0 && !paths.Contains(path)) paths.Add(path);
+                        continue;
+                    }
                     if (path.Length == 0) continue;
                     foreach (var r in roots)
-                        if (path.StartsWith(r, StringComparison.OrdinalIgnoreCase)) { if (!found.Contains(name)) found.Add(name); break; }
+                        if (path.StartsWith(r, StringComparison.OrdinalIgnoreCase))
+                        {
+                            if (!found.Contains(name)) found.Add(name);
+                            if (!paths.Contains(path)) paths.Add(path);
+                            break;
+                        }
                 }
             }
             foreach (var k in _cache.Keys.Where(k => !seen.Contains(k)).ToList()) _cache.Remove(k);
@@ -217,6 +232,7 @@ namespace RogControl.Services
             // An installer that ended (or stopped working) still counts until its minute is over.
             foreach (var k in _installActiveUntil.Where(kv => kv.Value <= now || !installOn).Select(kv => kv.Key).ToList()) _installActiveUntil.Remove(k);
             InstallRunning = _installActiveUntil.Count == 0 ? null : string.Join(", ", _installActiveUntil.Keys.OrderBy(x => x));
+            GamePaths = paths;
             return found.Count == 0 ? null : string.Join(", ", found);
         }
 

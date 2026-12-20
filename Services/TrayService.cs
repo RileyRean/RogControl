@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using WinForms = System.Windows.Forms;
 
@@ -11,6 +12,8 @@ namespace RogControl.Services
         readonly Icon _ownIcon;
         readonly MainWindow _win;
         static TrayService _current;
+        // Menu items with their English text, set again in the current language after a language change (Services/Loc.cs).
+        readonly List<KeyValuePair<WinForms.ToolStripItem, string>> _texts = new List<KeyValuePair<WinForms.ToolStripItem, string>>();
 
         // A balloon from the tray icon; safe to call from any thread, ignored before the tray exists.
         public static void Notify(string title, string text) { Notify(title, text, false); }
@@ -35,25 +38,25 @@ namespace RogControl.Services
             _win = win;
             _current = this;
             var menu = new WinForms.ContextMenuStrip();
-            menu.Items.Add("Open RogControl", null, (s, e) => UI(() => _win.ShowFromTray()));
-            menu.Items.Add("Mode: Auto", null, (s, e) => UI(() => _win.SetMode(UserMode.Auto)));
-            menu.Items.Add("Mode: Silent", null, (s, e) => UI(() => _win.SetMode(UserMode.ForceSaver)));
-            menu.Items.Add("Mode: Balanced", null, (s, e) => UI(() => _win.SetMode(UserMode.ForceBalanced)));
-            menu.Items.Add("Mode: Turbo", null, (s, e) => UI(() => _win.SetMode(UserMode.ForcePerformance)));
-            var profiles = new WinForms.ToolStripMenuItem("Profile");
-            profiles.DropDownItems.Add("(none)");
+            Tr(menu.Items.Add("Open RogControl", null, (s, e) => UI(() => _win.ShowFromTray())));
+            Tr(menu.Items.Add("Mode: Auto", null, (s, e) => UI(() => _win.SetMode(UserMode.Auto))));
+            Tr(menu.Items.Add("Mode: Silent", null, (s, e) => UI(() => _win.SetMode(UserMode.ForceSaver))));
+            Tr(menu.Items.Add("Mode: Balanced", null, (s, e) => UI(() => _win.SetMode(UserMode.ForceBalanced))));
+            Tr(menu.Items.Add("Mode: Turbo", null, (s, e) => UI(() => _win.SetMode(UserMode.ForcePerformance))));
+            var profiles = Tr(new WinForms.ToolStripMenuItem("Profile"));
+            profiles.DropDownItems.Add(Loc.T("(none)"));
             profiles.DropDownOpening += (s, e) => FillProfiles(profiles);
             menu.Items.Add(profiles);
-            var fn = new WinForms.ToolStripMenuItem("Function keys");
+            var fn = Tr(new WinForms.ToolStripMenuItem("Function keys"));
             fn.DropDownItems.Add(FnItem("Leave as it is (Fn+Esc switches it)", FnKeyService.Unchanged));
             fn.DropDownItems.Add(FnItem("Plain F keys (for games)", FnKeyService.PlainFKeys));
             fn.DropDownItems.Add(FnItem("Laptop functions without Fn", FnKeyService.SystemKeys));
             fn.DropDownOpening += (s, e) => CheckFnItems(fn);
             menu.Items.Add(fn);
-            var energy = new WinForms.ToolStripMenuItem("Energy saver (managed by RogControl)");
+            var energy = Tr(new WinForms.ToolStripMenuItem("Energy saver (managed by RogControl)"));
             energy.Click += (s, e) => UI(ToggleEnergySaver);
             menu.Items.Add(energy);
-            var dry = new WinForms.ToolStripMenuItem("Dry run (log only, nothing written)");
+            var dry = Tr(new WinForms.ToolStripMenuItem("Dry run (log only, nothing written)"));
             dry.Click += (s, e) => UI(ToggleDryRun);
             menu.Items.Add(dry);
             // The checks follow the settings, which the window and profiles can change at any time.
@@ -64,10 +67,11 @@ namespace RogControl.Services
                 dry.Checked = st.DryRun;
                 CheckFnItems(fn);
             };
-            menu.Items.Add("Re-apply settings", null, (s, e) => UI(() => _win.ReapplyNow()));
-            menu.Items.Add("Reset CPU boost to Enabled", null, (s, e) => System.Threading.Tasks.Task.Run(() => BoostGuard.ResetToEnabled(_win.Engine.Settings.DryRun)));
-            menu.Items.Add("Run diagnostics (report goes to the Log section)", null, (s, e) => System.Threading.Tasks.Task.Run(() => Log.Info(DiagnosticsService.BuildReport(_win.Engine))));
-            menu.Items.Add("Exit", null, (s, e) => UI(() => _win.ExitApp()));
+            Tr(menu.Items.Add("Re-apply settings", null, (s, e) => UI(() => _win.ReapplyNow())));
+            Tr(menu.Items.Add("Reset CPU boost to Enabled", null, (s, e) => System.Threading.Tasks.Task.Run(() => BoostGuard.ResetToEnabled(_win.Engine.Settings.DryRun))));
+            Tr(menu.Items.Add("Run diagnostics (report goes to the Log section)", null, (s, e) => System.Threading.Tasks.Task.Run(() => Log.Info(DiagnosticsService.BuildReport(_win.Engine)))));
+            Tr(menu.Items.Add("Exit", null, (s, e) => UI(() => _win.ExitApp())));
+            Loc.Changed += Translate;
             _ownIcon = AppIcon();
             _icon = new WinForms.NotifyIcon { Icon = _ownIcon ?? SystemIcons.Application, Text = "RogControl", Visible = true, ContextMenuStrip = menu };
             _icon.DoubleClick += (s, e) => UI(() => _win.ShowFromTray());
@@ -88,12 +92,12 @@ namespace RogControl.Services
                 : e.Mode == UserMode.ForceBalanced ? UserMode.ForcePerformance : UserMode.Auto;
             _win.SetMode(next);
             string name = next == UserMode.ForceSaver ? "Silent" : next == UserMode.ForceBalanced ? "Balanced" : next == UserMode.ForcePerformance ? "Turbo" : "Auto";
-            Notify("RogControl", "Mode: " + name + (e.Settings.DryRun ? " (dry run: only logged)" : ""), true);
+            Notify("RogControl", Loc.T("Mode: " + name) + (e.Settings.DryRun ? Loc.T(" (dry run: only logged)") : ""), true);
         }
 
         WinForms.ToolStripMenuItem FnItem(string text, string mode)
         {
-            var item = new WinForms.ToolStripMenuItem(text) { Tag = mode };
+            var item = Tr(new WinForms.ToolStripMenuItem(text) { Tag = mode });
             item.Click += (s, e) => UI(() => SetFnKeys(mode));
             return item;
         }
@@ -147,9 +151,9 @@ namespace RogControl.Services
         void ToggleDryRun()
         {
             bool on = !_win.Engine.Settings.DryRun;
-            if (!on && System.Windows.MessageBox.Show("Turn dry run off?" + Environment.NewLine + Environment.NewLine
-                    + "RogControl will then write to the laptop: power settings, fans, charge limit, display, keyboard and the other settings you chose.",
-                    "RogControl - dry run", System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning, System.Windows.MessageBoxResult.No)
+            if (!on && System.Windows.MessageBox.Show(Loc.T("Turn dry run off?") + Environment.NewLine + Environment.NewLine
+                    + Loc.T("RogControl will then write to the laptop: power settings, fans, charge limit, display, keyboard and the other settings you chose."),
+                    Loc.T("RogControl - dry run"), System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning, System.Windows.MessageBoxResult.No)
                 != System.Windows.MessageBoxResult.Yes) return;
             _win.chkDry.IsChecked = on;
             _win.chkDry.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
@@ -179,6 +183,19 @@ namespace RogControl.Services
             return null;
         }
 
+        // Remembers the item's English text and shows it in the current language.
+        T Tr<T>(T item) where T : WinForms.ToolStripItem
+        {
+            _texts.Add(new KeyValuePair<WinForms.ToolStripItem, string>(item, item.Text));
+            item.Text = Loc.T(item.Text);
+            return item;
+        }
+
+        void Translate()
+        {
+            foreach (var t in _texts) t.Key.Text = Loc.T(t.Value);
+        }
+
         static void UI(Action a) { System.Windows.Application.Current.Dispatcher.Invoke(a); }
 
         // Lists the saved profiles each time the menu opens; the active one is ticked.
@@ -186,7 +203,7 @@ namespace RogControl.Services
         {
             parent.DropDownItems.Clear();
             var names = RogControl.ProfileStore.Names();
-            if (names.Count == 0) { parent.DropDownItems.Add(new WinForms.ToolStripMenuItem("No profiles saved (General section)") { Enabled = false }); return; }
+            if (names.Count == 0) { parent.DropDownItems.Add(new WinForms.ToolStripMenuItem(Loc.T("No profiles saved (General section)")) { Enabled = false }); return; }
             string active = _win.Engine.Settings.ActiveProfile ?? "";
             var areas = RogControl.ProfileStore.ChangedAreas(_win.Engine.Settings);
             bool changed = areas != null && areas.Count > 0;
@@ -194,7 +211,7 @@ namespace RogControl.Services
             {
                 string name = n;
                 bool isActive = string.Equals(name, active, StringComparison.CurrentCultureIgnoreCase);
-                var item = new WinForms.ToolStripMenuItem(name + (isActive && changed ? " (changed, not saved)" : "")) { Checked = isActive };
+                var item = new WinForms.ToolStripMenuItem(name + (isActive && changed ? Loc.T(" (changed, not saved)") : "")) { Checked = isActive };
                 item.Click += (s, e) => UI(() => Log.Info(RogControl.ProfileStore.Load(name, _win)));
                 parent.DropDownItems.Add(item);
             }
@@ -203,6 +220,7 @@ namespace RogControl.Services
         public void Dispose()
         {
             if (_current == this) _current = null;
+            Loc.Changed -= Translate;
             // At exit: the software Fn keys (if running) end with the tray; F1-F11 are plain keys again.
             FnKeyHook.CycleMode = null;
             FnKeyHook.DryRunOn = null;

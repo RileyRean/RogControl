@@ -153,6 +153,10 @@ namespace RogControl.Models
         public int KeyboardBrightness { get; set; } = 3;
         // F1-F12: "unchanged" (never sent), "fkeys" (plain F keys, laptop functions with Fn) or "system" (functions without Fn).
         public string FnKeysMode { get; set; } = "unchanged";
+        // Interface language: "en" (default) or "sk" (Services/Loc.cs).
+        public string Language { get; set; } = "en";
+        // Games RogControl detects get the Windows 'High performance' GPU preference (NVIDIA), Services/GpuPreference.cs.
+        public bool GameGpuPreference { get; set; } = false;
         // Favourite colours saved in the colour picker (hex RRGGBB, at most 10).
         public List<string> SavedColors { get; set; } = new List<string>();
 

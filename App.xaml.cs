@@ -18,6 +18,8 @@ namespace RogControl
             if (!PawnIoCheck.Confirm()) { Shutdown(); return; }
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             _win = new MainWindow();
+            // Interface language (Services/Loc.cs): read through the window's Engine, so a replaced settings object still counts.
+            Loc.Init(() => _win != null && _win.Engine != null ? _win.Engine.Settings : null);
             try { _win.Icon = System.Windows.Media.Imaging.BitmapFrame.Create(new System.Uri("pack://application:,,,/Assets/RogControl.ico")); }
             catch (System.Exception ex) { Log.Debug("Window icon not set: " + ex.Message); }
             MainWindow = _win;
@@ -39,6 +41,8 @@ namespace RogControl
             SectionPlan.Apply(_win);
             // Last: turns all tabs into one scrolling page with a left menu and the search box.
             Shell.Install(_win);
+            // After the layout: translates every text of the window (cards built later are translated when they load).
+            Loc.Apply(_win);
             Updater.Start();
             PrerequisiteService.Start(_win.Engine);
             CoreTuner.Init(_win.Engine);
