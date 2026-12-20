@@ -142,7 +142,8 @@ namespace RogControl
             _writing = true;
             try { _boxes[_cur].Text = MainWindow.CurveText(pts); }
             finally { _writing = false; }
-            _valid[_cur] = true;
+            // ParseCurve (Apply) needs two points: a graph started on an empty curve has one after the first click.
+            _valid[_cur] = pts.Count >= 2;
             ShowStatus();
         }
 

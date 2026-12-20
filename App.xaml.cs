@@ -47,7 +47,7 @@ namespace RogControl
             PrerequisiteService.Start(_win.Engine);
             CoreTuner.Init(_win.Engine);
             GpuWakeGuard.Init(_win.Engine);
-            if (_win.Engine.Settings.StartWithWindows) System.Threading.Tasks.Task.Run(() => StartupService.EnsureTarget());
+            if (_win.Engine.Settings.StartWithWindows) { bool dry = _win.Engine.Settings.DryRun; System.Threading.Tasks.Task.Run(() => StartupService.EnsureTarget(dry)); }
             // Without this, hiding the window to the tray on close would block Windows logoff and shutdown.
             // Shut down or restart: the crash-guard marker is removed at once (Windows may end the process before OnExit has
             // finished), and CoreTuner.SessionEnding keeps a Curve Optimizer step from looking like a crash at the next start.

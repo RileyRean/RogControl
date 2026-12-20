@@ -45,6 +45,8 @@ namespace RogControl.Services
         static bool _exitHooked;
         // Which of F1..F11 had their key down swallowed, so the key up is swallowed too. Touched only on the hook thread.
         static readonly bool[] Swallowed = new bool[11];
+        // 1 while an action of that key waits in the queue: auto-repeat adds no second one, so a held key never runs behind.
+        static readonly int[] Pending = new int[11];
         static readonly KeyAction[] Map = BuildMap();
         // Kept in a field so the delegate the hook calls is never collected.
         static readonly HookProc Proc = Callback;
@@ -84,7 +86,7 @@ namespace RogControl.Services
                 worker.Start();
                 _startError = null;
                 _threadId = 0;
-                for (int i = 0; i < Swallowed.Length; i++) Swallowed[i] = false;
+                for (int i = 0; i < Swallowed.Length; i++) { Swallowed[i] = false; Volatile.Write(ref Pending[i], 0); }
                 // Set before the hook exists, so the first key it swallows is not dropped.
                 _work = work;
                 using (var ready = new ManualResetEventSlim())
@@ -120,6 +122,11 @@ namespace RogControl.Services
                 PostThreadMessage(id, WM_QUIT, IntPtr.Zero, IntPtr.Zero);
                 if (!t.Join(2000)) Log.Warn("Function keys: the hook thread did not end within 2 s (Windows removes the hook when RogControl exits)");
                 try { work.CompleteAdding(); } catch { }
+                // Actions still queued are dropped: after Stop a key press must not change anything any more.
+                int dropped = 0;
+                try { Action left; while (work.TryTake(out left)) dropped++; } catch { }
+                for (int i = 0; i < Pending.Length; i++) Volatile.Write(ref Pending[i], 0);
+                if (dropped > 0) Log.Debug("Function keys: " + dropped + " queued action(s) dropped on stop");
             }
             Log.Info("Function keys: software Fn lock off, F1-F11 are plain F keys again");
             return true;
@@ -183,13 +190,13 @@ namespace RogControl.Services
                         if (down && Swallowed[i])
                         {
                             // Held key (auto-repeat): brightness and backlight step on, toggles run once.
-                            if (a != null && a.Repeats) Queue(a);
+                            if (a != null && a.Repeats && Volatile.Read(ref Pending[i]) == 0) Queue(i, a);
                             return (IntPtr)1;
                         }
                         if (down && a != null && (i != 4 || CycleMode != null) && !Modifiers(k.flags))
                         {
                             Swallowed[i] = true;
-                            Queue(a);
+                            Queue(i, a);
                             return (IntPtr)1;
                         }
                         if (up && Swallowed[i]) { Swallowed[i] = false; return (IntPtr)1; }
@@ -200,12 +207,30 @@ namespace RogControl.Services
             return CallNextHookEx(IntPtr.Zero, nCode, wParam, lParam);
         }
 
-        static void Queue(KeyAction a)
+        static void Queue(int key, KeyAction a)
         {
             var w = _work;
             if (w == null) return;
-            try { if (!w.TryAdd(a.Run)) Log.Debug("Function keys: action queue full, '" + a.Name + "' dropped"); }
+            Volatile.Write(ref Pending[key], 1);
+            // Runs on the worker. The flag is cleared when the action is taken off the queue (run or skipped), so the next repeat
+            // may queue again. Skipped when the hook was stopped (or restarted with a new queue) since the key was pressed, or
+            // dry run turned on meanwhile: a queued key press must not change anything after that.
+            Action run = () =>
+            {
+                Volatile.Write(ref Pending[key], 0);
+                if (_work != w) return;
+                var dryOn = DryRunOn;
+                if (dryOn != null && dryOn()) return;
+                a.Run();
+            };
+            bool added = false;
+            try { added = w.TryAdd(run); }
             catch (InvalidOperationException) { }
+            if (!added)
+            {
+                Volatile.Write(ref Pending[key], 0);
+                if (!w.IsAddingCompleted) Log.Debug("Function keys: action queue full, '" + a.Name + "' dropped");
+            }
         }
 
         static bool Modifiers(uint flags)

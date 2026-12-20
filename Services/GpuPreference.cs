@@ -174,6 +174,8 @@ namespace RogControl.Services
                 rec.Remove(name);
                 Save(rec);
                 Log.Info("GPU preference for " + name + " was changed outside RogControl (now '" + (cur ?? "not set") + "'); left as it is");
+                // The record is gone, so the card's 'Hand control back to Windows' state changes too.
+                Raise("The graphics preference of " + Path.GetFileName(path) + " was changed in Windows; your choice is kept and RogControl no longer manages it.");
                 return;
             }
             string data = Merge(cur);

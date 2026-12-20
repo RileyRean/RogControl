@@ -137,6 +137,72 @@ A review of every part of the app found these problems; all are fixed. No path c
 - It uses the same firmware setting and keyboard packet as G-Helper and is sent only when the firmware reports that setting. Nothing is sent while dry run is on.
 - Profiles save this choice too.
 
+### Safer autostart (native launcher)
+- The logon task now starts `RogControl.Autostart.exe`, a small native program (no .NET), which then starts `RogControl.exe` from its own folder.
+- Before it starts the starter, it removes every `COR_`, `COMPlus_`, `DOTNET_` and `CORECLR_` variable. A normal user could set such variables (for example a .NET profiler) and have their DLL loaded into the elevated starter at logon. That way in is closed.
+- An existing autostart task is created again for the new program at the next start. A local build without `RogControl.Autostart.exe` still starts `RogControl.exe` directly, and the log warns about it.
+- A task that starts `RogControl.Autostart.exe` while that file is missing (for example after an older version was installed over this one) is created again for `RogControl.exe`, so RogControl still starts at logon.
+- This automatic repair only writes to the log while dry run is on. The **Start with Windows** switch itself still works in dry run, because it is your explicit choice.
+- The release workflow builds it with the Visual C++ compiler. The starter and the updater accept it in the program folder.
+
+### Signed updates
+- The release workflow can sign `RogControl.zip`. The signature is `RogControl.zip.sig` (ECDSA P-256), attached to the release next to the checksum.
+- When a version carries the release key, **Install update** downloads the signature and checks it before anything is unpacked. A missing or wrong signature stops the update. The checksum only proves the download is complete; the signature proves the owner's workflow built it.
+- Until the key is set, updates are checked with the checksum only, as before, and the log says so once.
+- After unpacking, **Install update** checks the version inside the download: `RogControl.App.exe` must carry exactly the version of the release tag and be newer than the running version, else nothing is installed. So an older (validly signed) download attached to a new release cannot install an older version. This check runs with and without a release key.
+- One-time steps for the owner:
+  1. Run `tools/new-signing-key.ps1` on your own PC. It writes a private and a public key file and prints what to do next. Keep the private key secret and backed up offline.
+  2. In the repository settings, add the secret `RELEASE_SIGNING_KEY` with the content of the private key file.
+  3. Paste the public key into `Services/ReleaseKey.cs` (`PublicKeyPem`) and release a new version.
+- From the first version with a key, every later release must be signed: unsigned releases are refused. Without the secret, the workflow warns that the release is not signed.
+
+### Automated tests
+- A test project (`Tests/`, 148 tests) checks the safety-relevant logic: Curve Optimizer encoding and the refusal of positive or too low values, settings clean-up, SMU limit ranges, process name patterns and the temperature filter. Other tests check that the safety checks in the CPU code still run in the same order before anything is sent.
+- The release workflow runs the tests before it publishes. A failing test stops the release.
+- To make this possible, small pure parts moved into their own files. Their behaviour did not change.
+
+### Tray quick toggles
+- The tray menu has a **Function keys** submenu (leave as it is, plain F keys, laptop functions), **Energy saver** and **Dry run**. A tick shows the current state.
+- Turning dry run off from the tray asks first, like the switch in the window.
+
+### Function keys without firmware Fn lock
+- Some firmware has no Fn lock setting. There, the keyboard already sends plain F1-F12 and the laptop functions only with Fn held, so **plain F keys** needs nothing.
+- **Laptop functions without Fn** is then done in software, like G-Helper does it: F1-F11 pressed without Ctrl, Alt, Shift or Win run the laptop function instead. F1 mute, F2/F3 keyboard backlight, F5 next power mode (a small notice shows it), F6 Print Screen, F7/F8 screen brightness, F9 display switch (Win+P), F10 touchpad on or off. F4, F11 and F12 stay F keys.
+- The software remapping never runs while dry run is on. **Leave as it is** removes it.
+- The status line says which way is used: firmware, software or not available.
+- A held key (backlight or brightness) queues at most one step at a time, so it never runs behind after you let go. Key presses still waiting when the remapping stops or dry run turns on are dropped instead of run.
+
+### Fan curve graph
+- The Fan curves card has a graph of the CPU, GPU and mid fan curves. Drag a point to change it; the safety temperature (100% from there) and the current temperature are shown.
+- The text boxes stay, because they are faster for exact values. The graph and the text follow each other both ways.
+- The graph saves nothing by itself: **Apply fan settings** saves the curves as before.
+- A curve needs at least two points. Starting a graph on an empty curve gives one point after the first click; until there is a second, the warning shows and Apply keeps the saved curve.
+
+### Section cards with Apply inside
+- The own settings of Display, Battery, Fans, Keyboard lighting and General are now one card each, with the section's Apply button at the bottom of that card. The separate bar at the bottom of these sections is gone.
+- Typed values are saved with the Apply button in their card. Switches, mode and preset buttons save at once; their cards say so.
+- The keyboard colour picker sits inside the Lighting card, right under the colour box it fills.
+
+### Same mode and profile pickers everywhere
+- The Dashboard and the Power section use the same **Auto / Silent / Balanced / Turbo** buttons. The chosen mode is filled, the profile running now has a light outline.
+- The Dashboard and the General section use the same profile list. A profile is loaded only when you close the list on another profile, or press Enter. Moving through the list with the arrow keys loads nothing.
+- **Delete a profile** opens a list of all saved profiles, so any profile can be deleted, not only the loaded one.
+
+### Slovak language
+- New **Language / Jazyk** card in General: English or Slovak (Slovenčina). It applies at once and is saved; profiles do not change it.
+- What stays English: the log, the Diagnostics report, values you typed, and a few status lines and messages until their next update or a restart of RogControl.
+
+### Games and the GPU
+- The refresh rate is set once per situation (normal, game, battery, weak charger). If a game, the graphics software or you change it, RogControl leaves it alone until the situation changes. It is no longer written again every 20 seconds.
+- The refresh rate is never changed while a full-screen game uses its own display mode, so the game is not pulled out of full screen.
+- It also waits while Windows reports a full-screen program (Direct3D full screen or another busy full-screen app) or presentation mode, so the screen does not flicker in a borderless game or a presentation. The change is made once that ends; waiting does not use up a try.
+- Eco waits 3 minutes after a game, heavy work or an installation ends before it switches the NVIDIA GPU off. A game that restarts or a launcher that starts the next program no longer makes the NVIDIA GPU switch off and on.
+- If a game started while the NVIDIA GPU was off, RogControl shows a notice: the game uses the AMD graphics until it is restarted.
+- New option in Graphics, GPU mode card: **Games use the NVIDIA GPU (Windows graphics preference)**, off by default. Each detected game gets 'High performance' in Windows' graphics settings, from the game's next start. If you change a game's setting in Windows afterwards, your choice stays. Unticking it, or **Hand control back to Windows**, puts back the values from before. Nothing is written while dry run is on.
+- When you change a game's setting in Windows, the card's status line now says that your choice is kept and RogControl no longer manages that game.
+- In Standard mode the laptop screen is always connected to the AMD GPU: the NVIDIA GPU renders the game and its frames are copied over. For a laptop screen driven only by the NVIDIA GPU, use Ultimate mode (restart needed).
+- The NVIDIA wake fallback counts any screen driven by the NVIDIA GPU as healthy, for example when the main screen is a USB-C monitor on the AMD graphics.
+
 ### Review fixes (UI, safety and security)
 A review of the window, the code and the security found these problems; all are fixed.
 

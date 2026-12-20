@@ -93,6 +93,23 @@ namespace RogControl.Services
             return new Version(v.Major, v.Minor, Math.Max(0, v.Build), Math.Max(0, v.Revision));
         }
 
+        // Null when the staged RogControl.App.exe is the release the tag names and newer than the running version, else the reason.
+        internal static string StagedVersionProblem(string appExe, Version tag, Version running)
+        {
+            if (tag == null) return "the release tag has no version number";
+            Version got;
+            try
+            {
+                var fv = FileVersionInfo.GetVersionInfo(appExe);
+                got = Norm(new Version(fv.FileMajorPart, fv.FileMinorPart, fv.FileBuildPart, fv.FilePrivatePart));
+            }
+            catch (Exception ex) { return "the version of RogControl.App.exe in the zip could not be read (" + ex.Message + ")"; }
+            if (got == new Version(0, 0, 0, 0)) return "RogControl.App.exe in the zip has no version number";
+            if (got != Norm(tag)) return "the zip contains version " + got + ", but the release tag says " + Norm(tag);
+            if (got <= Norm(running)) return "the zip contains version " + got + ", which is not newer than the running version " + Norm(running);
+            return null;
+        }
+
         public static TimeSpan Interval(AppSettings s)
         {
             int n = Math.Max(1, s.UpdateEvery);
@@ -621,6 +638,14 @@ namespace RogControl.Services
                 if (Directory.GetFiles(files).Length == 0 && Directory.GetDirectories(files).Length == 1) src = Directory.GetDirectories(files)[0];
                 if (!File.Exists(System.IO.Path.Combine(src, "RogControl.exe"))) return Set("The zip does not contain RogControl.exe. Update cancelled.");
                 if (!File.Exists(System.IO.Path.Combine(src, "RogControl.App.exe"))) return Set("The zip does not contain RogControl.App.exe. Update cancelled.");
+                // The signature covers the zip, not the tag it is attached to: an older, validly signed zip on a new tag would
+                // otherwise install a downgrade. The staged program must carry exactly the tag's version and be newer than this one.
+                string ver = StagedVersionProblem(System.IO.Path.Combine(src, "RogControl.App.exe"), info.Latest, Current);
+                if (ver != null)
+                {
+                    Log.Error("Update " + info.Tag + " refused: " + ver);
+                    return Set("Update not installed: " + ver + ". Update cancelled.");
+                }
 
                 string dst = AppContext.BaseDirectory.TrimEnd(System.IO.Path.DirectorySeparatorChar);
                 string problem = InstallFolderProblem(dst, src);

@@ -38,8 +38,11 @@ namespace RogControl.Services
         }
 
         // An autostart task made by an older version may start the app or the starter directly (also when the stub is now
-        // there), or lack the normal priority or --unattended; create it again.
-        public static void EnsureTarget()
+        // there), or lack the normal priority or --unattended; create it again. A task that starts RogControl.Autostart.exe
+        // while that file is missing (an older version without the stub was installed over this one) would start nothing at
+        // logon, so it is pointed at the starter. Automatic repair: in dry run it is only logged. The 'Start with Windows'
+        // switch itself is the user's explicit choice and calls Set directly.
+        public static void EnsureTarget(bool dry)
         {
             try
             {
@@ -51,7 +54,14 @@ namespace RogControl.Services
                     || o.IndexOf("<Command>" + target + "</Command>", StringComparison.OrdinalIgnoreCase) >= 0;
                 bool args = o.IndexOf("<Arguments>" + Args + "</Arguments>", StringComparison.OrdinalIgnoreCase) >= 0;
                 if (path && args && o.IndexOf("<Priority>4</Priority>", StringComparison.OrdinalIgnoreCase) >= 0) return;
-                Log.Info(path ? "Autostart task is from an older version; creating it again" : "Autostart task points to another program; creating it again for " + target);
+                string stub = AutostartStub;
+                bool stubGone = !File.Exists(stub) && (o.IndexOf("<Command>" + SecurityElement.Escape(stub) + "</Command>", StringComparison.OrdinalIgnoreCase) >= 0
+                    || o.IndexOf("<Command>" + stub + "</Command>", StringComparison.OrdinalIgnoreCase) >= 0);
+                string why = stubGone ? "Autostart task starts RogControl.Autostart.exe, which is missing; creating it again for " + target
+                    : path ? "Autostart task is from an older version; creating it again"
+                    : "Autostart task points to another program; creating it again for " + target;
+                if (dry) { Log.Info("[DRYRUN] would recreate the autostart task (" + why + ")"); return; }
+                Log.Info(why);
                 Set(true);
             }
             catch (Exception ex) { Log.Debug("Autostart task check failed: " + ex.Message); }

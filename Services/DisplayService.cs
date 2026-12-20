@@ -28,6 +28,26 @@ namespace RogControl.Services
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         static extern int ChangeDisplaySettingsExW(string dev, ref DEVMODE dm, IntPtr hwnd, uint flags, IntPtr lp);
 
+        // Shell's view of the user (shell32 SHQueryUserNotificationState): busy full screen, Direct3D full screen or presenting.
+        [DllImport("shell32.dll")]
+        static extern int SHQueryUserNotificationState(out int state);
+        const int QUNS_BUSY = 2, QUNS_RUNNING_D3D_FULL_SCREEN = 3, QUNS_PRESENTATION_MODE = 4;
+
+        // Why a mode change would disturb the user now (a full-screen program or a presentation), or null.
+        static string FullScreenBusy()
+        {
+            int st;
+            try { if (SHQueryUserNotificationState(out st) != 0) return null; }
+            catch (Exception) { return null; }
+            switch (st)
+            {
+                case QUNS_RUNNING_D3D_FULL_SCREEN: return "a Direct3D full-screen program is running";
+                case QUNS_BUSY: return "a full-screen program is running";
+                case QUNS_PRESENTATION_MODE: return "presentation mode is on";
+                default: return null;
+            }
+        }
+
         const int ENUM_CURRENT = -1;
         const uint CDS_UPDATEREGISTRY = 1;
         const uint DM_FIELDS = 0x400000 | 0x80000 | 0x100000 | 0x40000;
@@ -139,6 +159,9 @@ namespace RogControl.Services
                 return;
             }
             if ((DateTime.Now - _lastTry).TotalSeconds < 20) return;
+            // A mode change now would flicker a full-screen game or a presentation: wait, without counting it as a try.
+            string busy = FullScreenBusy();
+            if (busy != null) { Status += " - waiting: " + busy; return; }
             _lastTry = DateTime.Now;
             string fail;
             bool ok = Set(target, out fail);
