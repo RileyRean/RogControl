@@ -69,7 +69,12 @@ namespace RogControl.Services
             {
                 try
                 {
-                    Native.SetThreadAffinityMask(Native.GetCurrentThread(), new UIntPtr(1UL << cpu));
+                    // Not pinned = the value would belong to whatever core the thread ran on: the core counts as unreadable.
+                    if (cpu < 0 || cpu > 63 || Native.SetThreadAffinityMask(Native.GetCurrentThread(), new UIntPtr(1UL << cpu)) == UIntPtr.Zero)
+                    {
+                        Log.Debug("Chip quality: the read thread could not be pinned to CPU " + cpu + "; core marked as not readable.");
+                        return;
+                    }
                     Thread.Sleep(1);
                     var o = new ulong[1];
                     bool r = Execute(h, "ioctl_read_msr", new ulong[] { msr }, o);

@@ -204,6 +204,31 @@ namespace RogControl.Models
             if (!RogControl.Services.ChargeManager.IsAllowedDevice(AsusBatteryLimitDeviceId)) AsusBatteryLimitDeviceId = "0x00120057";
             if (SteamPath == null) SteamPath = "";
             if (ActiveProfile == null) ActiveProfile = "";
+            // Keyboard colour bytes, the start delay (0..240 like its card), the charge limit (the Battery slider's 60..80 %).
+            KeyboardR = Math.Max(0, Math.Min(255, KeyboardR));
+            KeyboardG = Math.Max(0, Math.Min(255, KeyboardG));
+            KeyboardB = Math.Max(0, Math.Min(255, KeyboardB));
+            UvStartDelayMinutes = Math.Max(0, Math.Min(240, UvStartDelayMinutes));
+            ChargeLimitPercent = Math.Max(60, Math.Min(80, ChargeLimitPercent));
+            PluggedMinutesBeforeLimit = Math.Max(0, Math.Min(100000, PluggedMinutesBeforeLimit));
+            // Minutes and seconds: NaN or infinity become the default, then the range the cards allow.
+            var d = new AppSettings();
+            EnterSaverAfterMinutes = Finite(EnterSaverAfterMinutes, d.EnterSaverAfterMinutes, 0, 240);
+            EnterPerformanceAfterMinutes = Finite(EnterPerformanceAfterMinutes, d.EnterPerformanceAfterMinutes, 0, 240);
+            EnergySaverDelayMinutes = Finite(EnergySaverDelayMinutes, d.EnergySaverDelayMinutes, 0, 120);
+            FanRampUpSeconds = Finite(FanRampUpSeconds, d.FanRampUpSeconds, 0, 600);
+            FanRampDownSeconds = Finite(FanRampDownSeconds, d.FanRampDownSeconds, 0, 600);
+            FanSuddenRiseC = Finite(FanSuddenRiseC, d.FanSuddenRiseC, 0, 100);
+            FanTempAvgSeconds = Finite(FanTempAvgSeconds, d.FanTempAvgSeconds, 0, 600);
+            CpuScanSecondsPerCore = Finite(CpuScanSecondsPerCore, d.CpuScanSecondsPerCore, 10, 300);
+            CpuAllCoreSeconds = Finite(CpuAllCoreSeconds, d.CpuAllCoreSeconds, 20, 1800);
+            CpuTuneMinutes = Finite(CpuTuneMinutes, d.CpuTuneMinutes, 0.5, 240);
+        }
+
+        static double Finite(double v, double def, double min, double max)
+        {
+            if (double.IsNaN(v) || double.IsInfinity(v)) v = def;
+            return Math.Max(min, Math.Min(max, v));
         }
 
         public static List<string> DefaultHeavy()

@@ -14,7 +14,11 @@ namespace RogControl.Services
         const int AsusVid = 0x0B05;
         const byte AuraId = 0x5D;
         const byte InputId = 0x5A;
+        // Read and written only under SendGate.
         bool _init;
+        // One packet sequence at a time (colour, set and apply, then the backlight level): the timer, the colour picker and
+        // the 'Apply lighting' button may run Apply on different threads, and interleaved packets mix two colours.
+        static readonly object SendGate = new object();
 
         static readonly byte[] Init1 = { 0x5D, 0x41, 0x53, 0x55, 0x53, 0x20, 0x54, 0x65, 0x63, 0x68, 0x2E, 0x49, 0x6E, 0x63, 0x2E, 0x00 };
         static readonly byte[] Init2 = { 0x5D, 0x05, 0x20, 0x31, 0x00, 0x08 };
@@ -83,7 +87,8 @@ namespace RogControl.Services
             level = Math.Max(0, Math.Min(3, level));
             try
             {
-                int n = SendFeature(InputId, new byte[] { InputId, 0xBA, 0xC5, 0xC4, (byte)level });
+                int n;
+                lock (SendGate) n = SendFeature(InputId, new byte[] { InputId, 0xBA, 0xC5, 0xC4, (byte)level });
                 return n > 0 ? "Backlight level " + level + " sent (" + n + " device(s))" : "FAIL: no ASUS HID device with report 0x5A found - backlight level not sent";
             }
             catch (Exception ex) { return "FAIL: " + ex.Message; }
@@ -105,6 +110,11 @@ namespace RogControl.Services
 
         public string Apply(AppSettings s)
         {
+            lock (SendGate) return ApplyLocked(s);
+        }
+
+        string ApplyLocked(AppSettings s)
+        {
             try
             {
                 if (With(ReportType.Feature, AuraId).Count == 0) return "FAIL: no Aura HID device found - run Test lighting";
@@ -112,7 +122,7 @@ namespace RogControl.Services
 
                 byte mode = (byte)(s.KeyboardLightingMode == "breathing" ? 1 : s.KeyboardLightingMode == "cycle" ? 2 : s.KeyboardLightingMode == "rainbow" ? 3 : s.KeyboardLightingMode == "strobe" ? 10 : 0);
                 byte speed = (byte)(s.KeyboardSpeed <= 0 ? 0xE1 : s.KeyboardSpeed >= 2 ? 0xF5 : 0xEB);
-                byte r = (byte)s.KeyboardR, g = (byte)s.KeyboardG, bl = (byte)s.KeyboardB;
+                byte r = (byte)Math.Max(0, Math.Min(255, s.KeyboardR)), g = (byte)Math.Max(0, Math.Min(255, s.KeyboardG)), bl = (byte)Math.Max(0, Math.Min(255, s.KeyboardB));
                 bool black = r == 0 && g == 0 && bl == 0;
                 var msg = new byte[17];
                 msg[0] = AuraId; msg[1] = 0xB3; msg[2] = 0x00; msg[3] = mode;

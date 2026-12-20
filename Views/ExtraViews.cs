@@ -106,7 +106,7 @@ namespace RogControl
         // Live CPU package power (LibreHardwareMonitor) and GPU board power with the limit the NVIDIA driver enforces (NVML).
         static LiveCard CpuPower(Engine e)
         {
-            return new LiveCard("CPU power (package)", () => W(e.Cpu == null ? double.NaN : e.Cpu.PackageW), () => "Limits: Power limits tab");
+            return new LiveCard("CPU power (package)", () => W(e.Cpu == null ? double.NaN : e.Cpu.PackageW), () => "Limits: Power limits section");
         }
 
         static LiveCard GpuPower(Engine e)
@@ -169,7 +169,7 @@ namespace RogControl
         {
             if (!force && !Shell.OnScreen(this)) return;
             double t = _e.Fans.EffectiveTemp;
-            _value.Text = double.IsNaN(t) ? "firmware control" : t.ToString("0") + " C effective";
+            _value.Text = double.IsNaN(t) ? "firmware control" : t.ToString("0") + " \u00B0C effective";
             _state.Text = string.IsNullOrEmpty(_e.FanStatus) ? "waiting for the first reading..." : _e.FanStatus;
         }
     }

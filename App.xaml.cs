@@ -44,9 +44,16 @@ namespace RogControl
             GpuWakeGuard.Init(_win.Engine);
             if (_win.Engine.Settings.StartWithWindows) System.Threading.Tasks.Task.Run(() => StartupService.EnsureTarget());
             // Without this, hiding the window to the tray on close would block Windows logoff and shutdown.
-            // The crash-guard marker is removed at once, because Windows may end the process before OnExit has finished.
-            // CoreTuner.Stop: a Windows shut down during a Curve Optimizer step must not look like a crash at the next start.
-            SessionEnding += (s, a) => { TuningGuard.Disarm(); CoreTuner.SessionEnding(); if (_win != null) _win.Exiting = true; };
+            // Shut down or restart: the crash-guard marker is removed at once (Windows may end the process before OnExit has
+            // finished), and CoreTuner.SessionEnding keeps a Curve Optimizer step from looking like a crash at the next start.
+            // Log off: Windows keeps running with the values RogControl sent, so the marker stays while they are active, and
+            // an interrupted test step is set back to 0 at the next start like any other app exit.
+            SessionEnding += (s, a) =>
+            {
+                if (a.ReasonSessionEnding == ReasonSessionEnding.Shutdown) { TuningGuard.WindowsShutdown(); CoreTuner.SessionEnding(); }
+                else { CoreTuner.Stop(); TuningGuard.AppExit(); }
+                if (_win != null) _win.Exiting = true;
+            };
             _tray = new TrayService(_win);
             if (!_win.Engine.Settings.StartMinimized) _win.Show();
         }

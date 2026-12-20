@@ -1,5 +1,8 @@
+using System;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace RogControl
@@ -87,12 +90,32 @@ namespace RogControl
         // A fold-out part of a card for settings most people never change. Closed by default.
         public static Expander Advanced(UIElement content, string header = "Advanced settings", bool open = false)
         {
-            return new Expander
+            var e = new Expander
             {
                 Header = new TextBlock { Text = header, FontWeight = FontWeights.SemiBold, Foreground = Muted },
                 Content = content,
                 IsExpanded = open,
                 Margin = new Thickness(0, 10, 0, 0)
+            };
+            // The header toggle (App.xaml) takes its screen-reader name from the Expander.
+            System.Windows.Automation.AutomationProperties.SetName(e, header);
+            return e;
+        }
+
+        // Makes a clickable Border (or other element that is not a Button) usable from the keyboard: a tab stop with the
+        // app's focus ring (App.xaml FocusRing), Enter or Space acts like the click, and a name for screen readers.
+        // The caller keeps its own mouse handler; click is what Enter and Space do.
+        public static void Clickable(FrameworkElement e, string name, Action click)
+        {
+            e.Focusable = true;
+            KeyboardNavigation.SetIsTabStop(e, true);
+            e.FocusVisualStyle = Application.Current == null ? null : Application.Current.TryFindResource("FocusRing") as Style;
+            AutomationProperties.SetName(e, name);
+            e.KeyDown += (s, a) =>
+            {
+                if (a.Key != Key.Enter && a.Key != Key.Space) return;
+                a.Handled = true;
+                click();
             };
         }
 

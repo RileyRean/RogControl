@@ -152,16 +152,18 @@ namespace RogControl.Services
 
         // RogControl ended during a step without a Windows restart: sets every core back to 0 (off the UI thread, like every
         // other SMU call). A test started later waits for it, so this cannot overwrite the values of a new step.
+        // Also in dry run: this only undoes RogControl's own test values (AI_README rule 3), and 0 is never more voltage.
         static void ResetAfterAbort()
         {
             var s = _e.Settings;
-            if (s.DryRun) { Log.Warn("CPU test: RogControl ended during a Curve Optimizer step; dry run is on, so the values were not set back. Restart the PC to clear them."); return; }
+            bool dry = s.DryRun;
+            if (dry) Log.Info("[DRYRUN] CPU test: RogControl ended during a Curve Optimizer step; setting every core back to 0 anyway, because it undoes RogControl's own test values.");
             _reset = Task.Run(() =>
             {
                 try
                 {
                     string r = UndervoltService.SendVector(CpuTopology.Cores.Select(c => 0).ToList(), s);
-                    if (r == null) Log.Info("CPU test: RogControl ended during a Curve Optimizer step; every core was set back to 0.");
+                    if (r == null) Log.Info((dry ? "[DRYRUN] " : "") + "CPU test: RogControl ended during a Curve Optimizer step; every core was set back to 0" + (dry ? " (undoing RogControl's own write, allowed in dry run)." : "."));
                     else Log.Warn("CPU test: the Curve Optimizer could not be set back to 0 after the interrupted step (" + r + "). Restart the PC to clear the test values.");
                 }
                 catch (Exception ex) { Log.Warn("CPU test: setting the Curve Optimizer back to 0 failed: " + ex.Message); }
@@ -385,6 +387,10 @@ namespace RogControl.Services
             if (s.DryRun) return "Dry run is on: the test has to send Curve Optimizer values. Turn dry run off first.";
             if (!s.UvAck) return "Tick the undervolt risk box in the CPU and undervolt section first.";
             if (!s.UvCrashGuard) return "Turn the crash guard on (CPU and undervolt section, start-up safety) first: it keeps a crashing value from being applied again at the next start.";
+            // A crash the test itself caused is confirmed by Continue (which clears the crash guard); any other suspected crash
+            // must be checked and confirmed by the user first.
+            if (TuningGuard.SuspectedCrash && !(t != null && t.WaitingAfterCrash))
+                return "The crash guard suspects that the PC went down while undervolt or power limits were active (" + TuningGuard.SuspectedAt.ToString("yyyy-MM-dd HH:mm") + "). Check your settings and confirm in the start-up safety card (CPU and undervolt section) before testing.";
             var smu = RyzenSmu.Shared;
             if (!smu.CanCurve) return "The Curve Optimizer is not available: " + (smu.Error.Length > 0 ? smu.Error : "the SMU did not answer") + ".";
             if (t != null && t.Load == "ycruncher")

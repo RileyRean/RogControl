@@ -52,8 +52,9 @@ namespace RogControl
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
 
         // Power profiles
-        readonly ComboBox _bSaver = Combo(BoostItems), _bBal = Combo(BoostItems), _bPerf = Combo(BoostItems);
-        readonly ComboBox _oSaver = Combo(OvLabels), _oBal = Combo(OvLabels), _oPerf = Combo(OvLabels);
+        // The profile grid has three columns side by side: small minimum width so they fit a 900 px window (the grid stretches them).
+        readonly ComboBox _bSaver = Combo(BoostItems, 100), _bBal = Combo(BoostItems, 100), _bPerf = Combo(BoostItems, 100);
+        readonly ComboBox _oSaver = Combo(OvLabels, 100), _oBal = Combo(OvLabels, 100), _oPerf = Combo(OvLabels, 100);
         readonly CheckBox _chkOverlay = Ui.Check("Switch the Windows power mode with the profile (Best power efficiency / Balanced / Best performance)");
         readonly CheckBox _chkBoostOv = Ui.Check("Also write boost and CPU limits into the Windows power mode itself (needed when the power mode overrides the plan)");
         readonly CheckBox _chkFw = Ui.Check("Also set the ASUS firmware performance mode (Silent / Balanced / Turbo, same endpoint as G-Helper, experimental)");
@@ -111,7 +112,7 @@ namespace RogControl
 
             var barRow = new StackPanel { Orientation = Orientation.Horizontal };
             var applyAll = new Button { Content = "Apply all power settings", Margin = new Thickness(0, 0, 8, 0) };
-            applyAll.Click += (s, a) => { foreach (var f in _saves) f(); Commit("All power"); };
+            applyAll.Click += (s, a) => { foreach (var f in _saves) f(); Commit("All power", _status); };
             var revert = new Button { Content = "Revert unsaved changes" };
             revert.Click += (s, a) => { foreach (var f in _loads) f(); _status.Text = "Reverted to the saved values"; };
             barRow.Children.Add(applyAll);
@@ -138,9 +139,9 @@ namespace RogControl
         }
 
         // ---------- helpers ----------
-        static ComboBox Combo(string[] items)
+        static ComboBox Combo(string[] items, double minWidth = 170)
         {
-            var c = new ComboBox { MinWidth = 170, Margin = new Thickness(0, 2, 12, 2) };
+            var c = new ComboBox { MinWidth = minWidth, Margin = new Thickness(0, 2, 8, 2) };
             foreach (var i in items) c.Items.Add(i);
             return c;
         }
@@ -177,11 +178,12 @@ namespace RogControl
             return Math.Max(min, Math.Min(max, v));
         }
 
-        static double PD(TextBox t, double def)
+        // A typed number of minutes: 'NaN', 'Infinity' and other non-finite values keep the default; the result is 0..max.
+        static double PD(TextBox t, double def, double max = 240)
         {
             double v;
-            if (!double.TryParse(t.Text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v)) return def;
-            return Math.Max(0, v);
+            if (!double.TryParse(t.Text.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out v) || double.IsNaN(v) || double.IsInfinity(v)) return def;
+            return Math.Max(0, Math.Min(max, v));
         }
 
         static List<string> Lines(TextBox t)
@@ -194,14 +196,18 @@ namespace RogControl
             c.SelectedIndex = write ? Math.Max(0, Math.Min(4, value)) + 1 : 0;
         }
 
+        // A value that is not in the list (set in settings.json or by a profile) shows as a 'Custom' item; it is
+        // replaced or removed on every load, so an older custom value never stays in the list.
         static void SetOv(ComboBox c, string value)
         {
             string v = value ?? "";
             int idx = Array.IndexOf(OvValues, v);
+            while (c.Items.Count > OvLabels.Length) c.Items.RemoveAt(c.Items.Count - 1);
+            c.Tag = null;
             if (idx < 0)
             {
                 c.Tag = v;
-                if (c.Items.Count == OvLabels.Length) c.Items.Add("Custom: " + v);
+                c.Items.Add("Custom: " + v);
                 idx = OvLabels.Length;
             }
             c.SelectedIndex = idx;
@@ -214,24 +220,25 @@ namespace RogControl
             return c.Tag as string ?? "";
         }
 
-        // A settings card: title with Apply and Reset on the right, a short note, then the body (main settings first,
-        // Advanced sections last). The page's status line is in the bar at the bottom.
+        // A settings card: title with Apply and Revert on the right, a short note, then the body (main settings first,
+        // Advanced sections last) and the card's own status line last. The bar at the bottom has 'Apply all' and its status.
         Border Card(string title, string hint, UIElement body, Action save, Action load)
         {
             var apply = new Button { Content = "Apply" };
-            var reset = new Button { Content = "Reset" };
-            apply.Click += (s, a) => { save(); Commit(title); };
-            reset.Click += (s, a) => { load(); _status.Text = title + " reset to the saved values"; };
+            var revert = new Button { Content = "Revert", ToolTip = "Put back the saved values of this card (unsaved changes are lost)" };
+            var status = Ui.Status();
+            apply.Click += (s, a) => { save(); Commit(title, status); };
+            revert.Click += (s, a) => { load(); status.Text = "Reverted to the saved values " + DateTime.Now.ToString("HH:mm:ss"); };
             _saves.Add(save);
             _loads.Add(load);
-            return Ui.Card(Ui.Stack(Ui.Title(title, apply, reset), string.IsNullOrEmpty(hint) ? null : Ui.Note(hint), body));
+            return Ui.Card(Ui.Stack(Ui.Title(title, apply, revert), string.IsNullOrEmpty(hint) ? null : Ui.Note(hint), body, status));
         }
 
-        void Commit(string what)
+        void Commit(string what, TextBlock status)
         {
             _e.SettingsChanged();
             _e.ReapplyPower();
-            _status.Text = what + " settings applied " + DateTime.Now.ToString("HH:mm:ss");
+            status.Text = what + " settings applied " + DateTime.Now.ToString("HH:mm:ss") + (_e.Settings.DryRun ? " (dry run: only logged)" : "");
             Log.Info("Power: " + what + " settings saved and applied");
         }
 
@@ -245,13 +252,14 @@ namespace RogControl
                 Child = new TextBlock { Text = text, FontSize = 14, FontWeight = FontWeights.SemiBold }
             };
             b.MouseLeftButtonUp += (s, a) => { _w.SetMode(m); UpdateLive(); };
+            Ui.Clickable(b, "Mode " + text, () => { _w.SetMode(m); UpdateLive(); });
             return b;
         }
 
         Border BuildMode()
         {
             var reapply = new Button { Content = "Re-apply power now" };
-            reapply.Click += (s, a) => { _e.ReapplyPower(); _status.Text = "Re-applying power settings"; Log.Info("Re-applying power settings now"); };
+            reapply.Click += (s, a) => { _e.ReapplyPower(); _check.Text = "Re-applying power settings " + DateTime.Now.ToString("HH:mm:ss"); Log.Info("Re-applying power settings now"); };
             var check = new Button { Content = "Check boost in Windows" };
             check.Click += CheckBoost;
 
@@ -354,7 +362,7 @@ namespace RogControl
                 Ui.Advanced(Ui.Stack(
                     Ui.Row("Turn it on after a game ends (also after RogControl starts)", _tbEsDelay, Unit("min")),
                     _chkEsLoad,
-                    Indent(Ui.Row("CPU", _tbEsCpu, Unit("% or GPU"), _tbEsGpu, Unit("%")), 24),
+                    Indent(Ui.Row("CPU", _tbEsCpu, Unit("%"), Unit("or GPU"), _tbEsGpu, Unit("%")), 24),
                     _chkVisual,
                     Ui.Note("Energy saver is set two ways: the power plan's energy saver threshold goes to 100% (Windows then keeps energy saver on all the time, plugged in and on battery) and the Energy saver switch in Quick Settings is turned on at once. While a game runs the threshold is 0% and the switch is off. Heavy work (the listed apps, or load above the values for about half a minute) counts like a game here, and also for Auto (Turbo). If you switch energy saver by hand, RogControl leaves it until the next change.")),
                     "Delay, heavy work and visual effects"));
@@ -474,8 +482,30 @@ namespace RogControl
         {
             var resetHeavy = new Button { Content = "Default heavy-work list" };
             resetHeavy.Click += (s, a) => _tbHeavy.Text = string.Join(Environment.NewLine, AppSettings.DefaultHeavy());
-            var rescan = new Button { Content = "Rescan Steam games" };
-            rescan.Click += (s, a) => { _e.Games.Configure(_e.Settings); ShowInstalled(); };
+            var rescan = new Button { Content = "Rescan Steam games", ToolTip = "Looks in the Steam folder typed above (Apply saves it for game detection)" };
+            var installedFold = Ui.Advanced(_tbInstalled, "Installed Steam games found (read-only)");
+            var rescanStatus = Ui.Status();
+            rescan.Click += async (s, a) =>
+            {
+                // Scans the folder as typed, without saving it; detection uses it only after Apply. When it is the saved
+                // folder the detector is refreshed as well.
+                string typed = _tbSteam.Text.Trim();
+                bool saved = string.Equals(typed, (_e.Settings.SteamPath ?? "").Trim(), StringComparison.OrdinalIgnoreCase);
+                rescan.IsEnabled = false;
+                rescanStatus.Text = "Scanning " + (typed.Length == 0 ? "(no Steam folder)" : typed) + "...";
+                try
+                {
+                    List<string> games;
+                    if (saved) { var st = _e.Settings; await Task.Run(() => _e.Games.Configure(st, true)); games = _e.Games.Installed; }
+                    else games = await Task.Run(() => { List<string> r, g; GameDetector.ScanSteam(typed, out r, out g); return g; });
+                    ShowInstalled(games);
+                    installedFold.IsExpanded = true;
+                    rescanStatus.Text = games.Count + (games.Count == 1 ? " game" : " games") + " found " + DateTime.Now.ToString("HH:mm:ss")
+                        + (saved ? "" : ". This folder is not saved yet: press Apply on this card to use it for game detection.");
+                }
+                catch (Exception ex) { rescanStatus.Text = "Scan failed: " + ex.Message; }
+                finally { rescan.IsEnabled = true; }
+            };
 
             var body = Ui.Stack(
                 Label("Steam folder"),
@@ -484,6 +514,7 @@ namespace RogControl
                 _tbManual,
                 _chkHeavy,
                 Ui.Buttons(rescan),
+                rescanStatus,
                 Ui.Advanced(Ui.Stack(
                     Label("Extra game folders (one per line: Epic, GOG and so on)"),
                     _tbFolders,
@@ -495,7 +526,7 @@ namespace RogControl
                     _tbHeavy,
                     Ui.Buttons(resetHeavy)),
                     "Heavy-work list"),
-                Ui.Advanced(_tbInstalled, "Installed Steam games found (read-only)"));
+                installedFold);
             Action load = () =>
             {
                 var s = _e.Settings;
@@ -518,11 +549,12 @@ namespace RogControl
             return Card("Games and heavy work", "Where to look for games. A game in the manual list always counts as a game while its process runs.", body, save, load);
         }
 
-        void ShowInstalled()
+        void ShowInstalled(List<string> games = null)
         {
-            _tbInstalled.Text = _e.Games.Installed.Count == 0
+            games = games ?? _e.Games.Installed;
+            _tbInstalled.Text = games.Count == 0
                 ? "None found - check the Steam folder path"
-                : string.Join(Environment.NewLine, _e.Games.Installed);
+                : string.Join(Environment.NewLine, games);
         }
     }
 }

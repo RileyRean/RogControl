@@ -45,6 +45,11 @@ namespace RogControl.Services
         static List<TopoCcd> _ccds;
         static readonly object Gate = new object();
         public static bool FromWindows { get; private set; }
+        // True when Windows reported both the cores and the L3 groups (CCDs), and every core sits in exactly one CCD whose
+        // core count adds up to the total. False for the estimate below (every core in CCD 0) or a layout that does not fit:
+        // per-core Curve Optimizer values are refused then (RyzenSmu.SetCurveCore), because they could reach the wrong core.
+        public static bool LayoutKnown { get { Load(); return _layoutKnown; } }
+        static bool _layoutKnown;
 
         public static List<TopoCore> Cores { get { Load(); return _cores; } }
         public static List<TopoCcd> Ccds { get { Load(); return _ccds; } }
@@ -90,17 +95,23 @@ namespace RogControl.Services
                     }
                     coreMasks = coreMasks.OrderBy(m => Bits(m).FirstOrDefault()).ToList();
                     l3 = l3.GroupBy(x => x.Key).Select(g => g.First()).OrderBy(x => Bits(x.Key).FirstOrDefault()).ToList();
+                    bool l3Known = l3.Count > 0;
+                    bool fits = true;
                     if (l3.Count == 0) l3.Add(new KeyValuePair<ulong, long>(ulong.MaxValue, 0));
                     for (int i = 0; i < l3.Count; i++) ccds.Add(new TopoCcd { Index = i, L3Bytes = l3[i].Value });
                     foreach (var m in coreMasks)
                     {
+                        // A core must share its threads with exactly one L3 group, and all of its threads with it.
+                        int matches = l3.Count(x => (x.Key & m) != 0);
                         int ccd = l3.FindIndex(x => (x.Key & m) != 0);
-                        if (ccd < 0) ccd = 0;
+                        if (ccd < 0) { fits = false; ccd = 0; }
+                        else if (matches != 1 || (l3[ccd].Key & m) != m) fits = false;
                         var c = new TopoCore { Index = cores.Count, Ccd = ccd, CoreInCcd = ccds[ccd].CoreCount, Threads = Bits(m) };
                         ccds[ccd].CoreCount++;
                         cores.Add(c);
                     }
                     FromWindows = cores.Count > 0;
+                    _layoutKnown = FromWindows && l3Known && fits && ccds.All(c => c.CoreCount > 0) && ccds.Sum(c => c.CoreCount) == cores.Count;
                 }
                 catch (Exception ex) { Log.Debug("CPU topology read failed: " + ex.Message); }
 
@@ -115,7 +126,8 @@ namespace RogControl.Services
                 _ccds = ccds;
                 Log.Info("CPU topology: " + cores.Count + " cores, " + cores.Sum(c => c.Threads.Count) + " threads, " + ccds.Count + " L3 group(s)"
                     + (ccds.Count > 1 ? " (" + string.Join(", ", ccds.Select(c => "CCD" + c.Index + " " + c.CoreCount + " cores, L3 " + (c.L3Bytes / (1024 * 1024)) + " MB")) + ")" : "")
-                    + (FromWindows ? "" : " - estimated, Windows did not report it"));
+                    + (FromWindows ? "" : " - estimated, Windows did not report it")
+                    + (FromWindows && !_layoutKnown ? " - CCD layout not reported or not consistent, per-core Curve Optimizer values are refused" : ""));
             }
         }
 

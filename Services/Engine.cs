@@ -200,78 +200,162 @@ namespace RogControl.Services
             catch (Exception ex) { Log.Error("Tick failed: " + ex); throw; }
         }
 
+        // Each stage of the tick has its own try/catch: a fault in one (a sensor, the game scan, the power manager) must not
+        // skip fan control and the charge limit, which always run. Repeated faults are logged once per 10 minutes per stage.
+        readonly System.Collections.Generic.Dictionary<string, DateTime> _stageLogged = new System.Collections.Generic.Dictionary<string, DateTime>();
+
+        void StageFailed(string stage, Exception ex)
+        {
+            DateTime last;
+            if (_stageLogged.TryGetValue(stage, out last) && (DateTime.UtcNow - last).TotalMinutes < 10) { Log.Debug("Tick: " + stage + " failed again: " + ex.Message); return; }
+            _stageLogged[stage] = DateTime.UtcNow;
+            Log.Error("Tick: " + stage + " failed (the other stages still run): " + ex);
+        }
+
         async Task TickCore()
         {
             var s = Settings;
             bool dry = s.DryRun;
-            if (!_dryKnown) { _dryKnown = true; _lastDry = dry; }
-            else if (dry != _lastDry)
+            try
             {
-                _lastDry = dry;
-                Log.Info("Dry run turned " + (dry ? "ON" : "OFF") + ": power, display and VRR are re-applied now");
-                ReapplyAll();
-                await Task.Run(() => Vrr.CheckNow(s, dry));
+                if (!_dryKnown) { _dryKnown = true; _lastDry = dry; }
+                else if (dry != _lastDry)
+                {
+                    _lastDry = dry;
+                    Log.Info("Dry run turned " + (dry ? "ON" : "OFF") + ": power, display and VRR are re-applied now");
+                    ReapplyAll();
+                    await Task.Run(() => Vrr.CheckNow(s, dry));
+                }
             }
+            catch (Exception ex) { StageFailed("dry run change", ex); }
 
-            int gpuPoll = s.GpuPollSeconds;
-            var gpu = Power.DgpuOff ? new GpuReading() : await Task.Run(() => Sensors.ReadGpuCached(gpuPoll));
-            Cpu = await Task.Run(() => Sensors.ReadCpu());
-            CpuTemp = _cpuFilter.Accept(Cpu.MaxTemp);
-            if (double.IsNaN(CpuTemp) && !_cpuWarned)
+            var gpu = new GpuReading();
+            try
             {
-                _cpuWarned = true;
-                Log.Warn("No CPU temperature reported - PawnIO driver missing or not running as administrator? Linked fans stay off.");
+                int gpuPoll = s.GpuPollSeconds;
+                gpu = Power.DgpuOff ? new GpuReading() : await Task.Run(() => Sensors.ReadGpuCached(gpuPoll));
+                Cpu = await Task.Run(() => Sensors.ReadCpu());
+                CpuTemp = _cpuFilter.Accept(Cpu.MaxTemp);
+                if (double.IsNaN(CpuTemp) && !_cpuWarned)
+                {
+                    _cpuWarned = true;
+                    Log.Warn("No CPU temperature reported - PawnIO driver missing or not running as administrator? Linked fans stay off.");
+                }
             }
-            Battery = await Task.Run(() => Batt.Read());
-            if (s.GameDetectionEnabled || s.HeavyAppDetection)
+            catch (Exception ex)
             {
-                Game = await Task.Run(() => ScanGames());
-                Heavy = _heavyCached;
+                // No trusted temperature: NaN hands the fans to the firmware (FanLinkService).
+                CpuTemp = double.NaN;
+                gpu = new GpuReading();
+                StageFailed("sensor read", ex);
             }
-            else { Game = null; Heavy = null; }
-            // RogControl's own CPU tests count as heavy work: Turbo, no energy saver, no CPU cap.
-            if (CoreTuner.Active) Heavy = "RogControl " + CoreTuner.JobName + (Heavy != null ? ", " + Heavy : "");
-            bool gaming = Game != null;
-            // Games and heavy work (benchmarks, rendering) both get the performance profile and keep energy saver off.
-            bool busyApp = gaming || Heavy != null;
-            ChargerNow = await Task.Run(() => Charger.Read(s, busyApp, Acpi));
-            await Task.Run(() => ReadFans());
-            EnergySaverOn = DiagnosticsService.EnergySaverOn();
             GpuOk = gpu.Ok; GpuUtil = gpu.Ok ? gpu.Util : 0; GpuTemp = _gpuFilter.Accept(gpu.Ok ? gpu.Temp : double.NaN);
             GpuPowerW = gpu.Ok ? gpu.PowerW : double.NaN; GpuLimitW = gpu.Ok ? gpu.LimitW : double.NaN;
 
-            CpuStats.Add(Cpu);
-
-            // The Curve Optimizer tester owns the values while it runs.
-            if (!_uvStartDone && !CoreTuner.Active)
+            try { Battery = await Task.Run(() => Batt.Read()); }
+            catch (Exception ex) { StageFailed("battery read", ex); }
+            try
             {
-                if (!(s.UvApplyOnStart && s.UvAck))
+                if (s.GameDetectionEnabled || s.HeavyAppDetection)
                 {
-                    _uvStartDone = true;
-                    UvStartStatus = "";
+                    Game = await Task.Run(() => ScanGames());
+                    Heavy = _heavyCached;
                 }
-                else if (s.UvCrashGuard && TuningGuard.SuspectedCrash)
+                else { Game = null; Heavy = null; }
+            }
+            catch (Exception ex) { StageFailed("game scan", ex); }
+            // RogControl's own CPU tests count as heavy work: Turbo, no energy saver, no CPU cap.
+            if (CoreTuner.Active && (Heavy == null || !Heavy.StartsWith("RogControl ", StringComparison.Ordinal))) Heavy = "RogControl " + CoreTuner.JobName + (Heavy != null ? ", " + Heavy : "");
+            bool gaming = Game != null;
+            // Games and heavy work (benchmarks, rendering) both get the performance profile and keep energy saver off.
+            bool busyApp = gaming || Heavy != null;
+            try { ChargerNow = await Task.Run(() => Charger.Read(s, busyApp, Acpi)); }
+            catch (Exception ex) { StageFailed("charger read", ex); }
+            try { await Task.Run(() => ReadFans()); }
+            catch (Exception ex) { StageFailed("fan speed read", ex); }
+            try
+            {
+                EnergySaverOn = DiagnosticsService.EnergySaverOn();
+                CpuStats.Add(Cpu);
+            }
+            catch (Exception ex) { StageFailed("energy saver read and CPU statistics", ex); }
+
+            try { await UndervoltAtStart(s, dry); }
+            catch (Exception ex) { StageFailed("undervolt at start", ex); }
+
+            // Decide, EnergySaverTick and Apply stay in one stage and in this order: energy saver must be off before a switch
+            // to Turbo, because Windows locks the power mode while it is on.
+            try { await PowerStage(s, dry, gpu, gaming, busyApp); }
+            catch (Exception ex) { StageFailed("power management", ex); }
+
+            try
+            {
+                if (s.DisplayEnabled)
                 {
-                    UvStartStatus = "Undervolt NOT applied: the PC went down while it was active (" + TuningGuard.SuspectedAt.ToString("dd.MM. HH:mm") + "). Confirm in the CPU and undervolt section to resume.";
-                }
-                else if (TuningGuard.DelayPassed(s.UvStartDelayMinutes))
-                {
-                    _uvStartDone = true;
-                    _uvWaitLogged = false;
-                    string r = await Task.Run(() => Undervolt.Apply(s, dry));
-                    UvStartStatus = "Undervolt applied " + DateTime.Now.ToString("HH:mm") + " (start delay " + s.UvStartDelayMinutes + " min): " + r;
-                }
-                else
-                {
-                    UvStartStatus = "Undervolt waits " + (s.UvStartDelayMinutes - TuningGuard.MinutesSinceStart).ToString("0.0") + " more minutes (start delay " + s.UvStartDelayMinutes + " min).";
-                    if (!_uvWaitLogged)
-                    {
-                        _uvWaitLogged = true;
-                        Log.Info("Undervolt on start is waiting for the start delay of " + s.UvStartDelayMinutes + " minutes");
-                    }
+                    bool lowChg = s.SaverOnLowCharger && ChargerNow.IsLow;
+                    bool onBat = Battery.Present && !Battery.OnAc;
+                    await Task.Run(() => Display.Tick(s, onBat, lowChg, gaming, dry));
                 }
             }
+            catch (Exception ex) { StageFailed("display", ex); }
 
+            try { await Task.Run(() => Vrr.Tick(s, dry)); }
+            catch (Exception ex) { StageFailed("VRR", ex); }
+
+            try { ChargeStatus = Charge.Tick(Battery, s, Acpi, dry); }
+            catch (Exception ex) { StageFailed("charge limit", ex); }
+
+            try
+            {
+                if (SelfTestGate.FanTestRunning) FanStatus = "Fan self-test running - linked fans paused";
+                else
+                {
+                    bool fanLocked = !SelfTestGate.FanOk();
+                    double gpuForFans = Power.DgpuOff ? CpuTemp : GpuTemp;
+                    FanStatus = Fans.Tick(CpuTemp, gpuForFans, s, Acpi, dry || fanLocked);
+                    if (fanLocked && s.FanWritesEnabled && !dry) FanStatus += " [LOCKED: pass the fan self-test to enable writes]";
+                }
+            }
+            catch (Exception ex) { StageFailed("fan control", ex); }
+
+            // Statistics: one sample per poll, kept for an hour and written to a file while recording.
+            try { Recorder.Add(this); }
+            catch (Exception ex) { StageFailed("statistics", ex); }
+        }
+
+        async Task UndervoltAtStart(AppSettings s, bool dry)
+        {
+            // The Curve Optimizer tester owns the values while it runs.
+            if (_uvStartDone || CoreTuner.Active) return;
+            if (!(s.UvApplyOnStart && s.UvAck))
+            {
+                _uvStartDone = true;
+                UvStartStatus = "";
+            }
+            else if (s.UvCrashGuard && TuningGuard.SuspectedCrash)
+            {
+                UvStartStatus = "Undervolt NOT applied: the PC went down while it was active (" + TuningGuard.SuspectedAt.ToString("dd.MM. HH:mm") + "). Confirm in the CPU and undervolt section to resume.";
+            }
+            else if (TuningGuard.DelayPassed(s.UvStartDelayMinutes))
+            {
+                _uvStartDone = true;
+                _uvWaitLogged = false;
+                string r = await Task.Run(() => Undervolt.Apply(s, dry));
+                UvStartStatus = "Undervolt applied " + DateTime.Now.ToString("HH:mm") + " (start delay " + s.UvStartDelayMinutes + " min): " + r;
+            }
+            else
+            {
+                UvStartStatus = "Undervolt waits " + (s.UvStartDelayMinutes - TuningGuard.MinutesSinceStart).ToString("0.0") + " more minutes (start delay " + s.UvStartDelayMinutes + " min).";
+                if (!_uvWaitLogged)
+                {
+                    _uvWaitLogged = true;
+                    Log.Info("Undervolt on start is waiting for the start delay of " + s.UvStartDelayMinutes + " minutes");
+                }
+            }
+        }
+
+        async Task PowerStage(AppSettings s, bool dry, GpuReading gpu, bool gaming, bool busyApp)
+        {
             Power.UpdateLoad(Cpu.TotalLoad, gpu.Ok ? gpu.Util : double.NaN, Power.DgpuOff);
 
             // Decide the power profile first (nothing is written yet), so energy saver can be switched off before a switch to
@@ -324,29 +408,6 @@ namespace RogControl.Services
                 PowerReason = "Power manager disabled (Auto changes nothing; Silent, Balanced and Turbo still apply when picked)";
             }
             _manageLast = manage;
-
-            if (s.DisplayEnabled)
-            {
-                bool lowChg = s.SaverOnLowCharger && ChargerNow.IsLow;
-                bool onBat = Battery.Present && !Battery.OnAc;
-                await Task.Run(() => Display.Tick(s, onBat, lowChg, gaming, dry));
-            }
-
-            await Task.Run(() => Vrr.Tick(s, dry));
-
-            ChargeStatus = Charge.Tick(Battery, s, Acpi, dry);
-
-            if (SelfTestGate.FanTestRunning) FanStatus = "Fan self-test running - linked fans paused";
-            else
-            {
-                bool fanLocked = !SelfTestGate.FanOk();
-                double gpuForFans = Power.DgpuOff ? CpuTemp : GpuTemp;
-                FanStatus = Fans.Tick(CpuTemp, gpuForFans, s, Acpi, dry || fanLocked);
-                if (fanLocked && s.FanWritesEnabled && !dry) FanStatus += " [LOCKED: pass the fan self-test to enable writes]";
-            }
-
-            // Statistics: one sample per poll, kept for an hour and written to a file while recording.
-            Recorder.Add(this);
         }
 
         public void FullChargeNow()
@@ -358,8 +419,10 @@ namespace RogControl.Services
 
         public void Shutdown()
         {
-            // First, so a slow restore below cannot leave the crash-guard marker behind at a normal Windows shut down.
-            TuningGuard.Disarm();
+            // First, so a slow restore below cannot delay it. The marker stays while Curve Optimizer values or power limits
+            // RogControl sent are still active (the SMU keeps them until Windows restarts); at a Windows shut down
+            // SessionEnding has removed it already.
+            try { TuningGuard.AppExit(); } catch (Exception ex) { Log.Warn("Crash guard at exit: " + ex.Message); }
             try { SystemEvents.PowerModeChanged -= OnPowerMode; } catch { }
             try { Fans.Restore(Acpi, Settings.DryRun); } catch { }
             try { Power.RestoreEnergySaver(Settings.DryRun, "at exit"); } catch { }

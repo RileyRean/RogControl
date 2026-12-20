@@ -106,7 +106,7 @@ namespace RogControl
 
             var save = new Button { Content = "Save" };
             var apply = new Button { Content = "Save and apply now" };
-            var reset = new Button { Content = "Set all cores to 0 now" };
+            var reset = new Button { Content = "Send 0 to all cores now", ToolTip = "Sends offset 0 (stock voltage curve) to every core at once; the saved settings are not changed" };
             save.Click += (s, a) => { Save(); _status.Text = "Saved " + DateTime.Now.ToString("HH:mm:ss") + ". Nothing was sent."; };
             apply.Click += async (s, a) => { Save(); await Run(false); };
             reset.Click += async (s, a) => await Run(true);
@@ -133,7 +133,7 @@ namespace RogControl
             _coreBox.Children.Add(Ui.Note("Each tile is one physical core, numbered like the Dashboard. CCD = the core complex (chiplet) the core is on; on X3D processors the one marked 'V-Cache' has the large cache. The CPU numbers are the core's two threads as Windows numbers them."));
             _coreBox.Children.Add(_grid);
             var copy = new Button { Content = "Copy the all-core value to every core" };
-            var zero = new Button { Content = "Set every core to 0" };
+            var zero = new Button { Content = "Fill every box with 0", ToolTip = "Only fills the boxes below; nothing is saved or sent" };
             copy.Click += (s, a) => { int v = NegativeBox.Parse(_all.Text, 0); foreach (var t in _cores) t.Text = v.ToString(CultureInfo.InvariantCulture); };
             zero.Click += (s, a) => { foreach (var t in _cores) t.Text = "0"; };
             _coreBox.Children.Add(Ui.Buttons(copy, zero));

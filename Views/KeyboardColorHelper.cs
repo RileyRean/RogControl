@@ -260,12 +260,14 @@ namespace RogControl
                 Width = 26, Height = 26, CornerRadius = new CornerRadius(5), Margin = new Thickness(0, 0, 6, 6), Cursor = Cursors.Hand,
                 BorderBrush = UiExtras.Br("#555555"), BorderThickness = new Thickness(1), Background = UiExtras.Br("#" + hex), ToolTip = "#" + hex
             };
-            b.MouseLeftButtonUp += (s, a) =>
+            Action pick = () =>
             {
                 if (!SetFromHex(hex)) return;
                 Changed(true);
                 AddRecent(hex);
             };
+            b.MouseLeftButtonUp += (s, a) => pick();
+            Ui.Clickable(b, "Colour #" + hex, pick);
             return b;
         }
 
@@ -300,8 +302,10 @@ namespace RogControl
                 if (!IsHex(hex)) continue;
                 string h = hex;
                 var b = Swatch(h);
-                b.ToolTip = "#" + h + " (right-click to remove)";
+                b.ToolTip = "#" + h + " (right-click, or Delete when selected with the keyboard, to remove)";
+                System.Windows.Automation.AutomationProperties.SetName(b, "Favourite colour #" + h + ", Delete removes it");
                 b.MouseRightButtonUp += (s, a) => { RemoveFavourite(h); a.Handled = true; };
+                b.KeyDown += (s, a) => { if (a.Key == Key.Delete) { RemoveFavourite(h); a.Handled = true; } };
                 _favs.Children.Add(b);
             }
         }
@@ -317,7 +321,7 @@ namespace RogControl
             }
             if (list.Count >= MaxFavourites)
             {
-                _note.Text = "You already have " + MaxFavourites + " favourites. Right-click one to remove it first.";
+                _note.Text = "You already have " + MaxFavourites + " favourites. Right-click one (or select it with Tab and press Delete) to remove it first.";
                 return;
             }
             list.Add(hex);
@@ -364,7 +368,7 @@ namespace RogControl
                     var t = BuildSettings();
                     string result = await Task.Run(() => _w.Kb.Apply(t));
                     _w.txKbStatus.Text = result;
-                    _note.Text = "Sent " + DateTime.Now.ToString("HH:mm:ss") + " - press Apply lighting or Save all to keep this colour after a restart.";
+                    _note.Text = "Sent " + DateTime.Now.ToString("HH:mm:ss") + " - not saved yet: press Apply lighting (or Save all in the title bar, which also saves the Display, Battery, Fans and General sections) to keep this colour after a restart.";
                 } while (_again);
             }
             catch (Exception ex) { _note.Text = "Live send failed: " + ex.Message; }

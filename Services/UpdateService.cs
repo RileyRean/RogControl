@@ -8,7 +8,9 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Linq;
 using System.Reflection;
+using System.Security.AccessControl;
 using System.Security.Cryptography;
+using System.Security.Principal;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -28,6 +30,8 @@ namespace RogControl.Services
         public string AssetName = "";
         public string AssetUrl = "";
         public string ShaUrl = "";
+        // The tag has a pre-release label (v23.0.0-beta1) or GitHub marks the release as a pre-release: never offered.
+        public bool PreRelease;
     }
 
     // Checks the latest GitHub Release of the configured repository and can install it.
@@ -178,6 +182,7 @@ namespace RogControl.Services
                     Parse(body, info);
                 }
                 if (!info.Found) Set("The latest release has no usable version tag (use tags like v10.0.1).");
+                else if (info.PreRelease) Set("The latest release " + info.Tag + " is a pre-release; only final releases are installed (installed " + CurrentText + ").");
                 else if (info.Newer) Set("Update available: " + info.Tag + (info.AssetUrl.Length == 0 ? " (no RogControl .zip file attached yet)" : ""));
                 else Set("Up to date (installed " + CurrentText + ", latest release " + info.Tag + ").");
             }
@@ -212,13 +217,19 @@ namespace RogControl.Services
                 info.Tag = Str(root, "tag_name");
                 info.Notes = Str(root, "body");
                 info.PageUrl = Str(root, "html_url");
+                // v1.2, v1.2.3 or v1.2.3.4, optionally followed by +build metadata (ignored) or a -pre-release label. A pre-release
+                // is skipped on purpose rather than read as its numeric prefix: Version has no pre-release ordering, so 23.0.0-beta1
+                // would count as 23.0.0, install as the final version and then hide the real 23.0.0 (not newer than itself).
+                // /releases/latest never returns releases GitHub marks as pre-releases; this also covers a beta tag on a normal release.
+                var m = System.Text.RegularExpressions.Regex.Match(info.Tag.Trim(), @"^[vV]?(\d{1,9}(?:\.\d{1,9}){1,3})(?:\+[0-9A-Za-z.-]*)?(-.*)?$");
                 Version v;
-                string t = info.Tag.TrimStart('v', 'V');
-                if (Version.TryParse(t, out v))
+                if (m.Success && Version.TryParse(m.Groups[1].Value, out v))
                 {
+                    JsonElement pre;
+                    info.PreRelease = m.Groups[2].Success || (root.TryGetProperty("prerelease", out pre) && pre.ValueKind == JsonValueKind.True);
                     info.Latest = Norm(v);
                     info.Found = true;
-                    info.Newer = info.Latest > Current;
+                    info.Newer = !info.PreRelease && info.Latest > Current;
                 }
                 JsonElement assets;
                 if (root.TryGetProperty("assets", out assets) && assets.ValueKind == JsonValueKind.Array)
@@ -250,7 +261,7 @@ namespace RogControl.Services
             {
                 var req = new HttpRequestMessage(HttpMethod.Get, url);
                 req.Headers.Accept.ParseAdd("application/octet-stream");
-                if (auth && !string.IsNullOrWhiteSpace(token)) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
+                if (auth && TokenHost(url) && !string.IsNullOrWhiteSpace(token)) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.Trim());
                 using (var resp = await Raw.SendAsync(req, HttpCompletionOption.ResponseHeadersRead))
                 {
                     int code = (int)resp.StatusCode;
@@ -269,6 +280,14 @@ namespace RogControl.Services
             }
             _dlError = "too many redirects";
             return false;
+        }
+
+        // The token goes only to GitHub itself over https, whatever address a release (or a changed repository) names.
+        static bool TokenHost(string url)
+        {
+            Uri u;
+            return Uri.TryCreate(url, UriKind.Absolute, out u) && u.Scheme == Uri.UriSchemeHttps && u.IsDefaultPort && string.IsNullOrEmpty(u.UserInfo)
+                && (string.Equals(u.Host, "api.github.com", StringComparison.OrdinalIgnoreCase) || string.Equals(u.Host, "github.com", StringComparison.OrdinalIgnoreCase));
         }
 
         // The script runs from the update folder, but RogControl is started from the program folder so that it never keeps the update folder open.
@@ -296,14 +315,21 @@ namespace RogControl.Services
                 "timeout /t 1 /nobreak >nul",
                 "goto wait",
                 ":copy",
-                // Checked again right before the backup: .previous must not have become a link while the script waited.
+                // Checked again right before the backup: .previous must not have become a link while the script waited, and
+                // neither may the program folder itself (robocopy would read from and write to wherever it points).
+                "fsutil reparsepoint query \"%DST%\" >nul 2>&1",
+                "if not errorlevel 1 goto linked",
                 "fsutil reparsepoint query \"%DST%.previous\" >nul 2>&1",
                 "if not errorlevel 1 goto nobackup",
                 "robocopy \"%DST%\" \"%DST%.previous\"" + Opt,
                 "if errorlevel 8 goto nobackup",
+                "fsutil reparsepoint query \"%DST%\" >nul 2>&1",
+                "if not errorlevel 1 goto linked",
                 // Mirror, so files of an older version (for example of an older .NET) do not stay behind. The old folder is kept in .previous.
                 "robocopy \"%SRC%\" \"%DST%\"" + Opt,
                 "if errorlevel 8 goto fail",
+                "fsutil reparsepoint query \"%DST%\" >nul 2>&1",
+                "if not errorlevel 1 goto linked",
                 "cd /d \"%DST%\"",
                 // --unattended: nobody started it by hand, so the starter never runs a winget found only on the user's PATH.
                 "start \"\" \"%EXE%\" --unattended",
@@ -314,6 +340,10 @@ namespace RogControl.Services
                 "start \"\" \"%EXE%\" --unattended",
                 "exit /b 1",
                 ":fail",
+                "fsutil reparsepoint query \"%DST%\" >nul 2>&1",
+                "if not errorlevel 1 goto linked",
+                "fsutil reparsepoint query \"%DST%.previous\" >nul 2>&1",
+                "if not errorlevel 1 goto norestore",
                 "robocopy \"%DST%.previous\" \"%DST%\"" + Opt,
                 "if errorlevel 8 goto norestore",
                 "echo Update copy failed. The previous version was restored from %DST%.previous > \"%DST%.update-failed.txt\"",
@@ -325,6 +355,10 @@ namespace RogControl.Services
                 "echo Update copy failed and the previous version could not be restored. It is in %DST%.previous > \"%DST%.update-failed.txt\"",
                 "cd /d \"%DST%\"",
                 "start \"\" \"%EXE%\" --unattended",
+                "exit /b 1",
+                // The program folder became a link while the script ran: nothing more is copied and nothing is started from it.
+                ":linked",
+                "echo Update stopped: %DST% became a link while the update ran. Nothing more was copied and RogControl was not started. > \"%DST%.update-failed.txt\"",
                 "exit /b 1"
             };
         }
@@ -406,6 +440,78 @@ namespace RogControl.Services
             return null;
         }
 
+        // ---------- program folder path (a copy of PathProblem and Writer in Launcher/Program.cs; separate projects) ----------
+
+        static readonly SecurityIdentifier PpAdmins = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
+        static readonly SecurityIdentifier PpSystem = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        static readonly SecurityIdentifier PpCreatorOwner = new SecurityIdentifier(WellKnownSidType.CreatorOwnerSid, null);
+        static readonly SecurityIdentifier PpTrustedInstaller = new SecurityIdentifier("S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464");
+        const int GenericAll = 0x10000000, GenericWrite = 0x40000000;
+        const FileSystemRights WriteRights = FileSystemRights.WriteData | FileSystemRights.AppendData | FileSystemRights.WriteExtendedAttributes
+            | FileSystemRights.WriteAttributes | FileSystemRights.Delete | FileSystemRights.DeleteSubdirectoriesAndFiles
+            | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership;
+
+        static bool Trusted(IdentityReference id)
+        {
+            var sid = id as SecurityIdentifier;
+            return sid != null && (sid.Equals(PpAdmins) || sid.Equals(PpSystem) || sid.Equals(PpTrustedInstaller));
+        }
+
+        static string AccountName(IdentityReference id)
+        {
+            if (id == null) return "nobody";
+            try { return id.Translate(typeof(NTAccount)).Value; } catch { return id.Value; }
+        }
+
+        // Who other than Administrators, SYSTEM, TrustedInstaller and CREATOR OWNER holds one of the rights (or owns it, which
+        // allows changing its access); null when nobody. self: only entries that apply to this object, not only to its children.
+        static string Writer(FileSystemSecurity sec, int rights, bool self, bool owner)
+        {
+            var o = sec.GetOwner(typeof(SecurityIdentifier));
+            if (owner && !Trusted(o)) return AccountName(o) + " (owner)";
+            foreach (FileSystemAccessRule r in sec.GetAccessRules(true, true, typeof(SecurityIdentifier)))
+            {
+                if (r.AccessControlType != AccessControlType.Allow || ((int)r.FileSystemRights & rights) == 0) continue;
+                if (self && (r.PropagationFlags & PropagationFlags.InheritOnly) != 0) continue;
+                if (Trusted(r.IdentityReference) || r.IdentityReference.Equals(PpCreatorOwner)) continue;
+                return AccountName(r.IdentityReference);
+            }
+            return null;
+        }
+
+        // The elevated script writes into the program folder and starts RogControl.exe from it. Refused when the folder or a
+        // folder above it is a link, when someone other than Administrators, SYSTEM or TrustedInstaller can change the program
+        // folder itself, or can rename (or replace) it or a folder above it. Null when none of that applies.
+        static string PathProblem(string dst)
+        {
+            string full = Path.GetFullPath(dst).TrimEnd(Path.DirectorySeparatorChar);
+            for (var d = new DirectoryInfo(full); d != null; d = d.Parent)
+            {
+                if ((d.Attributes & FileAttributes.ReparsePoint) != 0) return d.FullName + " is a link";
+                if (d.FullName.TrimEnd(Path.DirectorySeparatorChar).Equals(full, StringComparison.OrdinalIgnoreCase))
+                {
+                    string self = Writer(d.GetAccessControl(), (int)WriteRights | GenericAll | GenericWrite, false, true);
+                    if (self != null) return self + " can change the program folder " + full;
+                    continue;
+                }
+                bool root = d.Parent == null;
+                // On a parent: deleting children (renames the folder below); on a folder below the root: delete, access or owner changes.
+                int rights = (int)FileSystemRights.DeleteSubdirectoriesAndFiles | GenericAll
+                    | (root ? 0 : (int)(FileSystemRights.Delete | FileSystemRights.ChangePermissions | FileSystemRights.TakeOwnership));
+                string w = Writer(d.GetAccessControl(), rights, true, !root);
+                if (w != null) return w + " can rename or replace " + d.FullName + " or the folders in it";
+            }
+            return null;
+        }
+
+        // Characters cmd would expand ('%', and '!' with delayed expansion) or that end a quoted value ('"') inside the script.
+        static string ScriptCharProblem(params string[] paths)
+        {
+            foreach (var p in paths)
+                if (p.IndexOfAny(new[] { '%', '"', '!' }) >= 0) return "the path " + p + " contains '%', '\"' or '!', which the update script cannot use safely";
+            return null;
+        }
+
         static bool IsCulture(string n)
         {
             try { return n.Length >= 2 && n.Length <= 10 && System.Globalization.CultureInfo.GetCultureInfo(n, true) != null; }
@@ -473,17 +579,30 @@ namespace RogControl.Services
                     Log.Warn("Update not installed into " + dst + ": " + link);
                     return Set("Update not installed: " + link + ". The elevated update would follow it, so nothing was changed. Remove it (or move RogControl into a folder of its own, for example C:\\Program Files\\RogControl) and try again.");
                 }
+                string path = PathProblem(dst);
+                if (path != null)
+                {
+                    Log.Warn("Update not installed into " + dst + ": " + path);
+                    return Set("Update not installed: " + path + ". The update runs as administrator and starts RogControl from that folder, so nothing was changed. Move RogControl into a folder of its own that only administrators can change, for example C:\\Program Files\\RogControl, and try again.");
+                }
+                string exe = System.IO.Path.Combine(dst, "RogControl.exe");
+                string chars = ScriptCharProblem(src, dst, exe, work);
+                if (chars != null)
+                {
+                    Log.Warn("Update not installed into " + dst + ": " + chars);
+                    return Set("Update not installed: " + chars + ". Move RogControl into a folder without these characters and try again.");
+                }
                 // A fresh admin-only backup folder: an old one may have been changed by a user, and it is restored if the copy fails.
                 string prev = dst + ".previous";
                 if (Directory.Exists(prev)) Directory.Delete(prev, true);
                 new DirectoryInfo(prev).Create(SecureFolder.ProgramAcl());
                 // Restart through the starter: it installs a newer .NET (or other prerequisite) the new version needs before it starts it.
-                string exe = System.IO.Path.Combine(dst, "RogControl.exe");
                 string cmd = System.IO.Path.Combine(work, "update.cmd");
                 File.WriteAllLines(cmd, Script(src, dst, exe, Environment.ProcessId), new UTF8Encoding(false));
                 string cmdExe = Proc.SystemExe("cmd");
                 if (cmdExe == null) return Set("cmd.exe was not found in System32. Update cancelled.");
-                Process.Start(new ProcessStartInfo(cmdExe, "/c \"\"" + cmd + "\"\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = work });
+                // /d: no AutoRun commands from the (user-writable) HKCU Command Processor key; /v:off: no delayed expansion, whatever the registry says.
+                using (Process.Start(new ProcessStartInfo(cmdExe, "/d /v:off /c \"\"" + cmd + "\"\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = work })) { }
                 Log.Info("Installing " + info.Tag + ": RogControl exits now; the old version is kept in " + dst + ".previous");
                 Set("Installing " + info.Tag + " - RogControl restarts now.");
                 var _ = System.Windows.Application.Current.Dispatcher.BeginInvoke(new Action(_exit));

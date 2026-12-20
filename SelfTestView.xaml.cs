@@ -121,6 +121,8 @@ namespace RogControl
 
         void BtnReset_Click(object sender, RoutedEventArgs ev)
         {
+            if (System.Windows.MessageBox.Show("Reset the self-test results?\n\nThe charge limit and fan writes are locked again until their tests pass once more.",
+                "Reset test results", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             SelfTestGate.Reset();
             UpdateGates();
             Log.Info("Self-test results reset; charge limit and fan writes are locked again");

@@ -190,7 +190,23 @@ namespace RogControl.Launcher
             }
         }
 
-        static string Quote(string a) { return a.IndexOf(' ') >= 0 ? "\"" + a + "\"" : a; }
+        // One argument as CommandLineToArgvW (and the .NET runtime) splits it again: quoted when it is empty or holds a space,
+        // tab, newline or quote; backslashes before a quote and at the end are doubled, quotes are escaped with a backslash.
+        static string Quote(string a)
+        {
+            if (a == null) a = "";
+            if (a.Length > 0 && a.IndexOfAny(new[] { ' ', '\t', '\n', '\v', '"' }) < 0) return a;
+            var sb = new StringBuilder("\"");
+            for (int i = 0; i < a.Length; i++)
+            {
+                int slashes = 0;
+                while (i < a.Length && a[i] == '\\') { slashes++; i++; }
+                if (i == a.Length) { sb.Append('\\', slashes * 2); break; }
+                if (a[i] == '"') sb.Append('\\', slashes * 2 + 1).Append('"');
+                else sb.Append('\\', slashes).Append(a[i]);
+            }
+            return sb.Append('"').ToString();
+        }
 
         // Variables from the user's environment that make .NET load code into a process (startup hooks, profilers) or change
         // how its runtime works. The app and winget run as administrator, so they start without them.
@@ -429,10 +445,28 @@ namespace RogControl.Launcher
 
         // ---------- what is installed ----------
 
+        // The 64-bit Program Files folder. Not from %ProgramW6432% or %ProgramFiles%: the user who starts the program can set
+        // those. The starter is AnyCPU without Prefer32Bit, so it runs 64-bit on 64-bit Windows and the shell folder is the
+        // right one; a 32-bit process reads ProgramFilesDir from the 64-bit registry view of HKLM.
+        static string ProgramFiles64()
+        {
+            if (Environment.Is64BitProcess || !Environment.Is64BitOperatingSystem) return Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            try
+            {
+                using (var hk = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+                using (var k = hk.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion"))
+                {
+                    string v = k == null ? null : k.GetValue("ProgramFilesDir", null, RegistryValueOptions.DoNotExpandEnvironmentNames) as string;
+                    if (!string.IsNullOrEmpty(v) && v.IndexOf('%') < 0 && Path.IsPathRooted(v)) return v;
+                }
+            }
+            catch { }
+            return Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        }
+
         static string DesktopRuntime()
         {
-            string pf = Environment.GetEnvironmentVariable("ProgramW6432");
-            if (string.IsNullOrEmpty(pf)) pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string pf = ProgramFiles64();
             string desk = Path.Combine(pf, "dotnet", "shared", "Microsoft.WindowsDesktop.App");
             string core = Path.Combine(pf, "dotnet", "shared", "Microsoft.NETCore.App");
             string d = Highest(desk), c = Highest(core);
@@ -473,8 +507,7 @@ namespace RogControl.Launcher
         static string PackageWinget()
         {
             const string Key = @"SOFTWARE\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\PackageRepository\Packages";
-            string pf = Environment.GetEnvironmentVariable("ProgramW6432");
-            if (string.IsNullOrEmpty(pf)) pf = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            string pf = ProgramFiles64();
             string apps = Path.Combine(pf, "WindowsApps") + Path.DirectorySeparatorChar;
             Version best = null;
             string found = null;
@@ -505,16 +538,27 @@ namespace RogControl.Launcher
 
         static string[] _winget;
 
-        // The package's winget. Only when that is not found and the user started RogControl by hand (and so agreed to the
-        // administrator prompt), also the winget on the user's PATH, which any program of the user could replace.
+        // The package's winget. Only when that is not found, the user started RogControl by hand and the starter does not run
+        // elevated, also the winget on the user's PATH, which any program of the user could replace. The starter's manifest asks
+        // for administrator rights, so in practice that fallback is never used: an elevated process never runs a program
+        // that a user without administrator rights can replace.
         static string[] WingetCandidates()
         {
             if (_winget != null) return _winget;
             string pkg = PackageWinget();
             if (pkg != null) _winget = new[] { pkg };
-            else if (_unattended) { _winget = new string[0]; Log("WARN", "winget of the App Installer package not found; the winget on the user's PATH is only used when RogControl is started by hand"); }
+            else if (_unattended || Elevated()) { _winget = new string[0]; Log("WARN", "winget of the App Installer package not found; the winget on the user's PATH is never used by the starter running as administrator or unattended"); }
             else { _winget = new[] { "winget", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WindowsApps", "winget.exe") }; Log("WARN", "winget of the App Installer package not found; using the winget on the user's PATH (started by hand)"); }
             return _winget;
+        }
+
+        static bool Elevated()
+        {
+            try
+            {
+                using (var id = WindowsIdentity.GetCurrent()) return new WindowsPrincipal(id).IsInRole(WindowsBuiltInRole.Administrator);
+            }
+            catch { return true; }
         }
 
         static int Winget(string args, int timeoutMs, out string output)
@@ -622,7 +666,9 @@ namespace RogControl.Launcher
             var pending = auto ? list.Where(p => p.Installed() != null && ids.Contains(p.WingetId, StringComparer.OrdinalIgnoreCase)).ToList() : new List<Prereq>();
             // The first start after the move to %ProgramData% has no settings there yet (the app copies them over when it starts):
             // then the user's choice is unknown, so only what is missing is installed.
-            bool settingsKnown = File.Exists(Path.Combine(DataDir, "settings.json"));
+            // Without a trusted data folder (DataDir null) the choice is unknown too; missing prerequisites are still installed.
+            string data = DataDir;
+            bool settingsKnown = data != null && File.Exists(Path.Combine(data, "settings.json"));
             bool fullCheck = force || (settingsKnown && auto && (DateTime.Now - LastCheck()).TotalDays >= 14);
             if (missing.Count == 0 && pending.Count == 0 && !fullCheck) return;
 

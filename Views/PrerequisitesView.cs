@@ -80,7 +80,9 @@ namespace RogControl
                 "Prerequisites", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             try
             {
-                Process.Start(new ProcessStartInfo(starter, "--prereqs-now --wait-pid=" + Environment.ProcessId) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory });
+                // --unattended: the user confirmed a dialog of the running (elevated) app, not an administrator prompt for this start,
+                // so the starter uses only the App Installer package's winget, never one found on the user's PATH.
+                using (Process.Start(new ProcessStartInfo(starter, "--prereqs-now --unattended --wait-pid=" + Environment.ProcessId) { UseShellExecute = false, WorkingDirectory = AppContext.BaseDirectory })) { }
                 Log.Info("Prerequisite check requested: RogControl restarts through the starter");
                 _w.ExitApp();
             }

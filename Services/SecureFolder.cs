@@ -181,8 +181,11 @@ namespace RogControl.Services
             return dir;
         }
 
-        // Once: the new folder has no settings.json yet and %APPDATA%\RogControl exists without the moved note. Files and folders
-        // are copied (links are skipped, never followed, existing files kept); the old folder stays as it was, plus a note.
+        // Once: the new folder has no settings.json yet and %APPDATA%\RogControl exists without the moved note. Only settings.json
+        // and profiles\*.json are copied (links are skipped, never followed, existing files kept): the old folder is writable by
+        // the user, so gates, crash markers, test state and every other file there are never carried into the trusted folder,
+        // and the copied files are cleaned (Sanitize) so they cannot switch off safety switches or set programs, paths, devices
+        // or update sources. The old folder stays as it was, plus a note.
         static void Migrate(string dir)
         {
             string old = OldDir;
@@ -192,16 +195,105 @@ namespace RogControl.Services
                 string note = Path.Combine(old, MovedNote);
                 if (File.Exists(note)) return;
                 if (LinkOnPath(old)) { Note(true, "Old data folder " + old + " is or lies in a link; nothing was copied from it."); return; }
-                int n = CopyTree(old, dir, 0);
-                Note(false, "Data folder moved to " + dir + " (only Administrators and SYSTEM have access): " + n + " files copied from " + old + ".");
+                int n = 0;
+                string settings = Path.Combine(dir, "settings.json");
+                if (CopyClean(Path.Combine(old, "settings.json"), settings, false)) n++;
+                var oldProfiles = new DirectoryInfo(Path.Combine(old, "profiles"));
+                if (oldProfiles.Exists && (oldProfiles.Attributes & FileAttributes.ReparsePoint) == 0)
+                {
+                    string newProfiles = Path.Combine(dir, "profiles");
+                    foreach (var fi in oldProfiles.EnumerateFiles("*.json"))
+                    {
+                        if (!fi.Name.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) continue;
+                        Directory.CreateDirectory(newProfiles);
+                        string to = Path.Combine(newProfiles, fi.Name);
+                        if (CopyClean(fi.FullName, to, true)) n++;
+                    }
+                }
+                Note(false, "Data folder moved to " + dir + " (only Administrators and SYSTEM have access): " + n + " files (settings.json, profiles) copied from " + old + "; other files there were not copied.");
                 // The old folder is writable by the user: create the note only as a new file, never through an existing file or link.
                 if (LinkOnPath(old)) return;
                 using (var f = new FileStream(note, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 using (var w = new StreamWriter(f))
                     w.Write("RogControl keeps its settings, profiles, recordings and logs in " + dir + " since version 22." + Environment.NewLine
-                        + "The files in this folder were copied there once and are no longer used. You can delete this folder." + Environment.NewLine);
+                        + "settings.json and the profiles were copied there once (safety switches, update, program and device settings set back to their defaults) and the files in this folder are no longer used. You can delete this folder." + Environment.NewLine);
             }
             catch (Exception ex) { Note(true, "Old data from " + old + " not (fully) copied: " + ex.Message); }
+        }
+
+        // Settings that a user-writable settings file or profile must never bring into the trusted folder: safety switches,
+        // update source and installation, programs and paths the elevated app runs, and the firmware device for the charge
+        // limit. They are set back to the defaults of Models/AppSettings.cs.
+        static readonly string[] ResetOnMigrate =
+        {
+            "DryRun", "UvAck", "UvExtendedRange", "UvApplyOnStart", "UvCrashGuard", "ChargeBypassTest", "StartWithWindows",
+            "UpdateMode", "UpdateAutoInstall", "UpdateRepo", "UpdateToken", "PrereqAutoUpdate",
+            "YCruncherExe", "CpuTuneLoad", "AsusBatteryLimitDeviceId"
+        };
+
+        // Copies to a temporary name, cleans it and only then gives it its real name, so a crash in between never leaves an
+        // unchecked settings.json or profile in the trusted folder. True when the file arrived.
+        static bool CopyClean(string from, string to, bool profile)
+        {
+            if (File.Exists(to) || Directory.Exists(to)) return false;
+            string tmp = to + ".migrating";
+            try { File.Delete(tmp); } catch { }
+            if (!CopyFile(from, tmp)) return false;
+            if (!Sanitize(tmp, Path.GetFileName(to), profile)) return false;
+            try { File.Move(tmp, to); return true; }
+            catch (Exception ex)
+            {
+                try { File.Delete(tmp); } catch { }
+                Note(true, "Copied " + Path.GetFileName(to) + " from the old data folder not kept: " + ex.Message);
+                return false;
+            }
+        }
+
+        // Resets ResetOnMigrate in a copied settings.json (profile: in its "Settings" object). A file that is not a JSON object
+        // is deleted, so nothing unchecked stays in the trusted folder. True when the file was cleaned and kept.
+        static bool Sanitize(string file, string name, bool profile)
+        {
+            try
+            {
+                var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file)) as System.Text.Json.Nodes.JsonObject;
+                if (root == null) throw new FormatException("not a JSON object");
+                var target = root;
+                if (profile)
+                {
+                    target = null;
+                    foreach (var kv in root)
+                        if (string.Equals(kv.Key, "Settings", StringComparison.OrdinalIgnoreCase)) target = kv.Value as System.Text.Json.Nodes.JsonObject;
+                }
+                var reset = new List<string>();
+                if (target != null)
+                {
+                    var defaults = (System.Text.Json.Nodes.JsonObject)System.Text.Json.JsonSerializer.SerializeToNode(new RogControl.Models.AppSettings());
+                    foreach (var key in ResetOnMigrate)
+                    {
+                        var present = new List<string>();
+                        foreach (var kv in target) if (string.Equals(kv.Key, key, StringComparison.OrdinalIgnoreCase)) present.Add(kv.Key);
+                        if (present.Count == 0) continue;
+                        bool changed = false;
+                        foreach (var k in present)
+                        {
+                            if (!System.Text.Json.Nodes.JsonNode.DeepEquals(target[k], defaults[key]) || k != key) changed = true;
+                            target.Remove(k);
+                        }
+                        target[key] = defaults[key]?.DeepClone();
+                        if (changed) reset.Add(key);
+                    }
+                }
+                File.WriteAllText(file, root.ToJsonString(new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+                if (reset.Count > 0)
+                    Note(true, "Copied " + (profile ? "profile " + name : name) + " from the old data folder: set back to defaults: " + string.Join(", ", reset) + ".");
+                return true;
+            }
+            catch (Exception ex)
+            {
+                try { File.Delete(file); } catch { }
+                Note(true, "Copied " + name + " from the old data folder could not be checked (" + ex.Message + ") and was not kept.");
+                return false;
+            }
         }
 
         // True when the folder or any folder above it is a link (junction, symbolic link, mount point).
@@ -213,30 +305,22 @@ namespace RogControl.Services
             return false;
         }
 
-        static int CopyTree(string src, string dst, int depth)
+        // Copies one file as a new file, so it gets the admin-only access of the new folder, not the old file's. Links and
+        // existing targets are skipped. True when copied.
+        static bool CopyFile(string from, string to)
         {
-            if (depth > 4) return 0;
-            Directory.CreateDirectory(dst);
-            int n = 0;
-            foreach (var fsi in new DirectoryInfo(src).EnumerateFileSystemInfos())
+            var fi = new FileInfo(from);
+            if (!fi.Exists || (fi.Attributes & FileAttributes.ReparsePoint) != 0 || File.Exists(to) || Directory.Exists(to)) return false;
+            try
             {
-                if ((fsi.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-                string to = Path.Combine(dst, fsi.Name);
-                if (fsi is DirectoryInfo) { n += CopyTree(fsi.FullName, to, depth + 1); continue; }
-                if (fsi.Name.Equals(MovedNote, StringComparison.OrdinalIgnoreCase) || File.Exists(to) || Directory.Exists(to)) continue;
-                try
-                {
-                    // Copied as new files, so they get the admin-only access of the new folder, not the old file's.
-                    using (var i = new FileStream(fsi.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-                    using (var o = new FileStream(to, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                        i.CopyTo(o);
-                    File.SetLastWriteTimeUtc(to, fsi.LastWriteTimeUtc);
-                    n++;
-                }
-                catch (IOException) { }
-                catch (UnauthorizedAccessException) { }
+                using (var i = new FileStream(fi.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+                using (var o = new FileStream(to, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+                    i.CopyTo(o);
+                File.SetLastWriteTimeUtc(to, fi.LastWriteTimeUtc);
+                return true;
             }
-            return n;
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
         }
     }
 }

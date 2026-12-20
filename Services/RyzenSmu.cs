@@ -48,6 +48,8 @@ namespace RogControl.Services
 
         static readonly object Gate = new object();
         static RyzenSmu _instance;
+        // Set by Close (at exit): Shared then hands out a closed instance instead of opening the driver again.
+        static bool _closed;
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr sec, uint disp, uint flags, IntPtr tmpl);
@@ -71,6 +73,7 @@ namespace RogControl.Services
         public bool CanLimits { get { return Ready && Family != SmuFamily.Unknown && Family != SmuFamily.Renoir; } }
 
         // One shared instance, opened on first use. Callers use it off the UI thread, so a slow or missing driver cannot freeze the window.
+        // After Close it stays closed: a late caller (a timer or task still running at exit) gets an instance that is not Ready.
         public static RyzenSmu Shared
         {
             get
@@ -80,7 +83,8 @@ namespace RogControl.Services
                     if (_instance == null)
                     {
                         _instance = new RyzenSmu();
-                        _instance.Open();
+                        if (_closed) { _instance.Error = "RogControl is closing; the SMU is closed."; _instance._disposed = true; }
+                        else _instance.Open();
                     }
                     return _instance;
                 }
@@ -91,6 +95,7 @@ namespace RogControl.Services
         {
             lock (Gate)
             {
+                _closed = true;
                 if (_instance != null) _instance.Dispose();
                 _instance = null;
             }
@@ -333,6 +338,8 @@ namespace RogControl.Services
             if (!(mp1 ? Mp1(out cmd, out rsp, out arg) : Psmu(out cmd, out rsp, out arg))) return SmuResult.NotSupported;
             lock (_lock)
             {
+                // Again inside the lock: Dispose (also under _lock) may have closed the handle and the PCI mutex meanwhile.
+                if (_disposed) return SmuResult.NotReady;
                 bool owned = false;
                 try
                 {
@@ -387,6 +394,16 @@ namespace RogControl.Services
             if (!CurveAllowed(counts)) return RefuseCurve("all cores", counts);
             uint v = EncodeAll(counts);
             if (v != 0 && v < 0x80000) return RefuseCurve("all cores", counts);
+            if (!CanCurve) return Ready ? SmuResult.NotSupported : SmuResult.NotReady;
+            // The crash guard records a negative value before it is sent, and a 0 the SMU accepted after.
+            TuningGuard.CurveSending(TuningGuard.AllCores, counts);
+            var res = SendCurveAll(v);
+            TuningGuard.CurveSent(TuningGuard.AllCores, counts, res == SmuResult.Ok);
+            return res;
+        }
+
+        SmuResult SendCurveAll(uint v)
+        {
             uint r;
             switch (Family)
             {
@@ -401,6 +418,25 @@ namespace RogControl.Services
             }
         }
 
+        static bool _layoutWarned;
+
+        // Per-core values need the real CCD layout: the core mask holds the CCD in bits 28-31 and the core in bits 20-23
+        // (Raphael: at most 8 cores per CCD), the other families number the cores straight through. A layout Windows did
+        // not report (CpuTopology's estimate puts every core in CCD 0), or one that does not fit, could put a value on the
+        // wrong core, so it is refused. Null when the core may be addressed.
+        string LayoutProblem(int ccd, int core)
+        {
+            if (!CpuTopology.LayoutKnown) return "the CPU core layout is not known (Windows did not report it), so the right core cannot be addressed";
+            var ccds = CpuTopology.Ccds;
+            if (Family == SmuFamily.Raphael)
+            {
+                if (ccd < 0 || ccd >= ccds.Count || ccd > 15) return "CCD " + ccd + " is not in the core layout (" + ccds.Count + " CCDs)";
+                if (core < 0 || core >= ccds[ccd].CoreCount || core > 7) return "core " + core + " of CCD " + ccd + " does not fit the core layout (" + ccds[ccd].CoreCount + " cores in that CCD, at most 8 per CCD)";
+            }
+            else if (ccd != 0 || core < 0 || core >= CpuTopology.Cores.Count || core > 0xFF) return "core " + core + " is not in the core layout (" + CpuTopology.Cores.Count + " cores)";
+            return null;
+        }
+
         public SmuResult SetCurveCore(int ccd, int core, int counts)
         {
             // 20-bit two's complement, as UXTU (BuildCoperArg) and RyzenAdj encode it. The low 16 bits are the same as G-Helper's
@@ -409,7 +445,24 @@ namespace RogControl.Services
             uint field = (uint)counts & 0xFFFFF;
             // Check the encoded field once more: 0, or a 20-bit negative number (bit 19 set). Anything else is never sent.
             if (field != 0 && (field & 0x80000) == 0) return RefuseCurve("core", counts);
-            uint v = CoreMask(ccd, core) | field;
+            if (!CanCurve) return Ready ? SmuResult.NotSupported : SmuResult.NotReady;
+            string layout = LayoutProblem(ccd, core);
+            if (layout != null)
+            {
+                string m = "Refused to send Curve Optimizer core value " + counts + " (CCD " + ccd + ", core " + core + "): " + layout + ". Use the all-core value instead.";
+                if (!_layoutWarned) { _layoutWarned = true; Log.Warn(m); } else Log.Debug(m);
+                return SmuResult.Refused;
+            }
+            uint mask = CoreMask(ccd, core);
+            uint v = mask | field;
+            TuningGuard.CurveSending(mask, counts);
+            var res = SendCurveCore(v);
+            TuningGuard.CurveSent(mask, counts, res == SmuResult.Ok);
+            return res;
+        }
+
+        SmuResult SendCurveCore(uint v)
+        {
             uint r;
             switch (Family)
             {
@@ -450,6 +503,7 @@ namespace RogControl.Services
             if (!Ready || _disposed) return null;
             lock (_lock)
             {
+                if (_disposed) return null;
                 bool owned = false;
                 try
                 {
@@ -529,6 +583,8 @@ namespace RogControl.Services
             uint milli = (uint)Math.Max(0, value) * 1000;
             uint r;
             bool raphael = Family == SmuFamily.Raphael;
+            // Recorded (and the crash-guard marker written) before the write: the SMU keeps the limit until Windows restarts.
+            TuningGuard.LimitsSending();
             switch (l)
             {
                 case SmuLimit.Stapm: return Mailbox(true, raphael ? 0x4Fu : 0x14u, milli, out r);
@@ -563,7 +619,7 @@ namespace RogControl.Services
                 case SmuResult.NotReady: return "SMU not available";
                 case SmuResult.NotSupported: return "not supported on this CPU";
                 case SmuResult.Timeout: return "no answer (timeout)";
-                case SmuResult.Refused: return "refused by RogControl (only 0 or negative values are sent)";
+                case SmuResult.Refused: return "refused by RogControl (only 0 or negative values are sent, and per-core values only with a known core layout; see the log)";
                 case SmuResult.NoLock: return "refused by RogControl (the PCI lock Global\\Access_PCI is not available, so the SMU is not used)";
                 case SmuResult.OutOfRange: return "refused by RogControl (value outside the allowed range)";
                 default: return "answer 0x" + ((uint)r).ToString("X");
@@ -572,9 +628,9 @@ namespace RogControl.Services
 
         public void Dispose()
         {
-            if (_disposed) return;
             lock (_lock)
             {
+                if (_disposed) return;
                 _disposed = true;
                 Ready = false;
                 if (_h != null) _h.Dispose();

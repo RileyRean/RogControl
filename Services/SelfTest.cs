@@ -308,8 +308,8 @@ namespace RogControl.Services
                 return c != int.MinValue && g != int.MinValue ? P("Both devices answer (" + c + ", " + g + ")") : W("A fan curve device did not answer", "Fan control may not be supported on this model");
             }));
 
-            l.Add(Check(FAN, "CPU fan curve valid", () => { string p = CurveProblem(s.CpuFanCurve); return p == null ? P(s.CpuFanCurve.Count + " points") : F(p, "Fix the curve on the Fans tab"); }));
-            l.Add(Check(FAN, "GPU fan curve valid", () => { string p = CurveProblem(s.GpuFanCurve); return p == null ? P(s.GpuFanCurve.Count + " points") : F(p, "Fix the curve on the Fans tab"); }));
+            l.Add(Check(FAN, "CPU fan curve valid", () => { string p = CurveProblem(s.CpuFanCurve); return p == null ? P(s.CpuFanCurve.Count + " points") : F(p, "Fix the curve in the Fans section"); }));
+            l.Add(Check(FAN, "GPU fan curve valid", () => { string p = CurveProblem(s.GpuFanCurve); return p == null ? P(s.GpuFanCurve.Count + " points") : F(p, "Fix the curve in the Fans section"); }));
             l.Add(Check(FAN, "Temperatures for linked fans", () =>
             {
                 if (double.IsNaN(_e.CpuTemp)) return F("CPU temperature missing", "Linked fans need it; install PawnIO and run as administrator");
