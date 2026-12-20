@@ -79,6 +79,7 @@ namespace RogControl.Services
             // Read the crash-guard marker before anything can apply (and so overwrite) it.
             if (TuningGuard.SuspectedCrash) Log.Info("Undervolt and power limits stay off until the crash guard is cleared in the CPU and undervolt section");
             Acpi.TryOpen();
+            FnKeyService.ApplyLater(Settings, Acpi, "at start");
             BoostGuard.SnapshotIfNeeded();
             SystemEvents.PowerModeChanged += OnPowerMode;
             _pmLast = Settings.PowerManagerEnabled;
@@ -126,6 +127,8 @@ namespace RogControl.Services
             Charge.Reset();
             Display.Reset();
             Power.RequestReapply();
+            // Fn+Esc or sleep may have switched the F keys back; does nothing while the choice is "unchanged".
+            FnKeyService.ApplyLater(Settings, Acpi, "re-applied");
         }
 
         public void ReapplyPower()

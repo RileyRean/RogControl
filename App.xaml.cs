@@ -27,6 +27,7 @@ namespace RogControl
             DashboardExtras.Install(_win);
             UiPatches.Install(_win);
             KeyboardColorHelper.Install(_win);
+            FnKeysCard.Install(_win);
             GeneralExtras.Install(_win);
             FanExtras.Install(_win);
             DisplayExtras.Install(_win);

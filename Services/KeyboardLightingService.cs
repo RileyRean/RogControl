@@ -81,6 +81,12 @@ namespace RogControl.Services
 
         static int SendFeature(byte[] data) { return SendFeature(AuraId, data); }
 
+        // One packet to the keyboard's input report 0x5A (Fn lock, FnKeyService), in turn with the lighting packets.
+        public static int SendInputReport(byte[] data)
+        {
+            lock (SendGate) return SendFeature(InputId, data);
+        }
+
         // Backlight level 0 (off) .. 3 (full), same packet G-Helper sends to the laptop keyboard.
         public string SetBrightness(int level)
         {

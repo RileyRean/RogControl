@@ -146,6 +146,8 @@ namespace RogControl.Models
         public int KeyboardSpeed { get; set; } = 1;
         public bool KeyboardSetBrightness { get; set; } = false;
         public int KeyboardBrightness { get; set; } = 3;
+        // F1-F12: "unchanged" (never sent), "fkeys" (plain F keys, laptop functions with Fn) or "system" (functions without Fn).
+        public string FnKeysMode { get; set; } = "unchanged";
         // Favourite colours saved in the colour picker (hex RRGGBB, at most 10).
         public List<string> SavedColors { get; set; } = new List<string>();
 
@@ -205,6 +207,7 @@ namespace RogControl.Models
             if (SteamPath == null) SteamPath = "";
             if (ActiveProfile == null) ActiveProfile = "";
             // Keyboard colour bytes, the start delay (0..240 like its card), the charge limit (the Battery slider's 60..80 %).
+            FnKeysMode = RogControl.Services.FnKeyService.Normalize(FnKeysMode);
             KeyboardR = Math.Max(0, Math.Min(255, KeyboardR));
             KeyboardG = Math.Max(0, Math.Min(255, KeyboardG));
             KeyboardB = Math.Max(0, Math.Min(255, KeyboardB));

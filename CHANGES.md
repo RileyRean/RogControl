@@ -126,6 +126,12 @@ A review of every part of the app found these problems; all are fixed. No path c
 - RogControl is now licensed under the GNU GPL v3.0 or later (LICENSE), like G-Helper and Universal x86 Tuning Utility.
 - CREDITS.md thanks the projects RogControl builds on and lists their licenses.
 
+### Function keys for games
+- New **Function keys (F1-F12)** card at the top of Keyboard lighting. Choose **plain F keys** (for games; hold Fn for volume, brightness and the other laptop functions), **laptop functions** without Fn, or **leave as it is** (the default, nothing is sent; Fn+Esc on the keyboard switches it).
+- RogControl sets the choice again at start, after sleep, after a profile is loaded and when dry run is turned off, because Fn+Esc or the firmware can switch it back.
+- It uses the same firmware setting and keyboard packet as G-Helper and is sent only when the firmware reports that setting. Nothing is sent while dry run is on.
+- Profiles save this choice too.
+
 ### Review fixes (UI, safety and security)
 A review of the window, the code and the security found these problems; all are fixed.
 
