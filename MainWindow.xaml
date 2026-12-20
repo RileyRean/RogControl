@@ -99,7 +99,7 @@
             <StackPanel Grid.Column='1' Orientation='Horizontal'>
                 <CheckBox x:Name='chkDry' Content='DRY RUN (log only)' Margin='0,0,12,0' VerticalAlignment='Center' Click='ChkDry_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
                 <Button x:Name='btnSave' Content='Save all' Margin='0,0,10,0' VerticalAlignment='Center' Click='BtnSave_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'
-                        ToolTip='Saves and applies the Display, Battery, Fans, Keyboard lighting and General sections. Other sections have their own Apply buttons.'/>
+                        ToolTip='Saves and applies the Display, Battery, Fans, Keyboard and General sections. Other sections have their own Apply buttons.'/>
                 <Button x:Name='btnMin' Style='{StaticResource CaptionBtn}' Content='&#xE921;' ToolTip='Minimize' AutomationProperties.Name='Minimize' Click='BtnMin_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
                 <Button x:Name='btnMax' Style='{StaticResource CaptionBtn}' Content='&#xE922;' ToolTip='Maximize' AutomationProperties.Name='Maximize or restore' Click='BtnMax_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
                 <Button x:Name='btnClose' Style='{StaticResource CaptionClose}' Content='&#xE8BB;' ToolTip='Close' AutomationProperties.Name='Close' Click='BtnClose_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
@@ -139,7 +139,7 @@
             </TabItem>
             <!-- Filled at startup with Views/PowerView.cs (UiPatches). -->
             <TabItem Header='Power'/>
-            <!-- Display, Battery, Fans, Keyboard lighting and General: the section's own controls are one card with its Apply bar
+            <!-- Display, Battery, Fans, Keyboard and General: the section's own controls are one card with its Apply bar
                  at the bottom of that card, right under the controls it saves (Views/UiKit.cs: typed values Apply in the card,
                  switches save at once). Cards that installers add (Views/*Extras.cs, FnKeysCard, ProfileCard) go before or after
                  this card in the outer StackPanel, which stays DockPanel > ScrollViewer > StackPanel for them. -->
@@ -249,7 +249,7 @@
                     </StackPanel></ScrollViewer>
                 </DockPanel>
             </TabItem>
-            <TabItem Header='Keyboard lighting'>
+            <TabItem Header='Keyboard'>
                 <DockPanel>
                     <ScrollViewer VerticalScrollBarVisibility='Auto'><StackPanel Margin='18'>
                         <Border Style='{StaticResource SectionCard}'><StackPanel>

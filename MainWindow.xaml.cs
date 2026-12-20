@@ -393,7 +393,7 @@ namespace RogControl
             var _ = TickAsync();
         }
 
-        // Saves the Display, Battery, Fans, Keyboard lighting and General sections (the other sections have their own Apply).
+        // Saves the Display, Battery, Fans, Keyboard and General sections (the other sections have their own Apply).
         void BtnSave_Click(object sender, RoutedEventArgs ev)
         {
             var s = Engine.Settings;

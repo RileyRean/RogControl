@@ -15,7 +15,7 @@ namespace RogControl
     // installer and before Shell.Install (which turns the sections into the one-page layout with the grouped left menu).
     //   Overview:    Dashboard, Statistics
     //   Performance: Power, Power limits, CPU and undervolt, Graphics
-    //   Hardware:    Display, Battery, Fans, Keyboard lighting
+    //   Hardware:    Display, Battery, Fans, Keyboard
     //   App:         General, Updates
     //   Help:        Self-test and diagnostics, Log, Reset
     public static class SectionPlan
@@ -24,7 +24,7 @@ namespace RogControl
         {
             "Dashboard", "Statistics",
             "Power", "Power limits", "CPU and undervolt", "Graphics",
-            "Display", "Battery", "Fans", "Keyboard lighting",
+            "Display", "Battery", "Fans", "Keyboard",
             "General", "Updates",
             "Self-test and diagnostics", "Log", "Reset"
         };

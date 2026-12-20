@@ -15,7 +15,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Colour picker for the Keyboard lighting tab: hue/saturation wheel, brightness slider, presets, recent colours and favourites.
+    // Colour picker for the Keyboard section (Lighting card): hue/saturation wheel, brightness slider, presets, recent colours and favourites.
     // It writes into the existing hex box, so Apply lighting and Save all keep working, and it sends the colour live
     // while you drag (not in dry run, and only when lighting controls are ticked).
     public class KeyboardColorHelper : Border

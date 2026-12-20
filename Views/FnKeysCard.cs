@@ -7,7 +7,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Keyboard lighting section, first card: F1-F12 as plain F keys (for games) or as the laptop's functions (FnKeyService).
+    // Keyboard section, first card: F1-F12 as plain F keys (for games) or as the laptop's functions (FnKeyService).
     public class FnKeysCard : Border
     {
         readonly MainWindow _w;
@@ -29,11 +29,11 @@ namespace RogControl
                 foreach (object o in tabs.Items)
                 {
                     var ti = o as TabItem;
-                    if (ti == null || !(ti.Header is string) || (string)ti.Header != "Keyboard lighting") continue;
+                    if (ti == null || !(ti.Header is string) || (string)ti.Header != "Keyboard") continue;
                     var dock = ti.Content as DockPanel;
                     var sv = dock == null ? null : dock.Children.OfType<ScrollViewer>().FirstOrDefault();
                     var panel = sv != null ? sv.Content as StackPanel : null;
-                    if (panel == null) { Log.Warn("Function keys card not installed: the Keyboard lighting section has an unexpected layout"); return; }
+                    if (panel == null) { Log.Warn("Function keys card not installed: the Keyboard section has an unexpected layout"); return; }
                     panel.Children.Insert(0, new FnKeysCard(w));
                     return;
                 }

@@ -14,7 +14,7 @@ namespace RogControl
     // One Apply model for the whole app:
     //   - Typed values (text boxes, sliders, lists of numbers) are saved by the Apply button in the same card, directly
     //     under the controls it saves (PowerView cards: Apply and Revert in the title). The XAML sections Display,
-    //     Battery, Fans, Keyboard lighting and General follow this too: their own controls are one card (MainWindow.xaml,
+    //     Battery, Fans, Keyboard and General follow this too: their own controls are one card (MainWindow.xaml,
     //     styles SectionCard and ApplyBar) with the section's Apply button at the bottom of that card; 'Save all' in the
     //     title bar saves all five at once. Cards that installers add go before or after that card, never inside it,
     //     unless they only edit its controls (the fan curve graph, the keyboard colour picker).

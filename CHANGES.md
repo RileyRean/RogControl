@@ -132,6 +132,7 @@ A review of every part of the app found these problems; all are fixed. No path c
 - Process lists now also accept `*x` (ends with) and `*x*` (contains), next to `x*` (starts with).
 
 ### Function keys for games
+- The **Keyboard lighting** section is now called **Keyboard**, because it also holds the function keys.
 - New **Function keys (F1-F12)** card at the top of Keyboard lighting. Choose **plain F keys** (for games; hold Fn for volume, brightness and the other laptop functions), **laptop functions** without Fn, or **leave as it is** (the default, nothing is sent; Fn+Esc on the keyboard switches it).
 - RogControl sets the choice again at start, after sleep, after a profile is loaded and when dry run is turned off, because Fn+Esc or the firmware can switch it back.
 - It uses the same firmware setting and keyboard packet as G-Helper and is sent only when the firmware reports that setting. Nothing is sent while dry run is on.
