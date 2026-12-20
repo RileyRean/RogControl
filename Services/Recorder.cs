@@ -189,7 +189,8 @@ namespace RogControl.Services
         // Starts a recording when a game or heavy work begins (if the user wants that) and stops it a minute after the end.
         static void AutoRecord(Engine e, Sample s)
         {
-            bool busy = s.Busy.Length > 0;
+            // Installations alone ('Installing: ...', Engine.ScanGames) do not start a recording.
+            bool busy = s.Busy.Length > 0 && !s.Busy.StartsWith("Installing:", StringComparison.Ordinal);
             _lastBusy = busy;
             if (!busy) _autoSuppressed = false;
             if (!e.Settings.StatsAutoRecord)

@@ -96,6 +96,8 @@ namespace RogControl
         readonly TextBox _tbIgnore = new TextBox { Height = 70, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         readonly CheckBox _chkHeavy = Ui.Check("Detect heavy work: benchmarks, rendering, encoding and stress tests (list under 'Heavy-work list')");
         readonly TextBox _tbHeavy = new TextBox { Height = 110, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        readonly CheckBox _chkInstall = Ui.Check("Detect installations and updates (installers, Windows Update, winget) while they work, so they do not lag");
+        readonly TextBox _tbInstall = new TextBox { Height = 110, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         readonly TextBox _tbInstalled = new TextBox { Height = 140, IsReadOnly = true, TextWrapping = TextWrapping.NoWrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
         public PowerView(MainWindow w)
@@ -482,6 +484,8 @@ namespace RogControl
         {
             var resetHeavy = new Button { Content = "Default heavy-work list" };
             resetHeavy.Click += (s, a) => _tbHeavy.Text = string.Join(Environment.NewLine, AppSettings.DefaultHeavy());
+            var resetInstall = new Button { Content = "Default installation list" };
+            resetInstall.Click += (s, a) => _tbInstall.Text = string.Join(Environment.NewLine, AppSettings.DefaultInstall());
             var rescan = new Button { Content = "Rescan Steam games", ToolTip = "Looks in the Steam folder typed above (Apply saves it for game detection)" };
             var installedFold = Ui.Advanced(_tbInstalled, "Installed Steam games found (read-only)");
             var rescanStatus = Ui.Status();
@@ -513,6 +517,7 @@ namespace RogControl
                 Label("Manual game processes (one per line, without .exe, for example stellaris)"),
                 _tbManual,
                 _chkHeavy,
+                _chkInstall,
                 Ui.Buttons(rescan),
                 rescanStatus,
                 Ui.Advanced(Ui.Stack(
@@ -526,6 +531,11 @@ namespace RogControl
                     _tbHeavy,
                     Ui.Buttons(resetHeavy)),
                     "Heavy-work list"),
+                Ui.Advanced(Ui.Stack(
+                    Ui.Note("One process name per line, without .exe: x* starts with, *x ends with, *x* contains. A listed process counts only while it works (5 % of one CPU core or 2 MB/s of disk I/O) and for one minute after, because installer services stay loaded after they finish. While one works, Auto uses Turbo and energy saver stays off, like for heavy work; it does not start a statistics recording."),
+                    _tbInstall,
+                    Ui.Buttons(resetInstall)),
+                    "Installation list"),
                 installedFold);
             Action load = () =>
             {
@@ -536,6 +546,8 @@ namespace RogControl
                 _tbIgnore.Text = string.Join(Environment.NewLine, s.IgnoredProcesses);
                 _chkHeavy.IsChecked = s.HeavyAppDetection;
                 _tbHeavy.Text = string.Join(Environment.NewLine, s.HeavyProcesses);
+                _chkInstall.IsChecked = s.InstallDetection;
+                _tbInstall.Text = string.Join(Environment.NewLine, s.InstallProcesses);
                 ShowInstalled();
             };
             Action save = () =>
@@ -545,6 +557,8 @@ namespace RogControl
                 s.ExtraGameFolders = Lines(_tbFolders); s.ManualProcesses = Lines(_tbManual); s.IgnoredProcesses = Lines(_tbIgnore);
                 s.HeavyAppDetection = _chkHeavy.IsChecked == true;
                 s.HeavyProcesses = Lines(_tbHeavy);
+                s.InstallDetection = _chkInstall.IsChecked == true;
+                s.InstallProcesses = Lines(_tbInstall);
             };
             return Card("Games and heavy work", "Where to look for games. A game in the manual list always counts as a game while its process runs.", body, save, load);
         }

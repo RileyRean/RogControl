@@ -192,6 +192,9 @@ namespace RogControl.Services
             if (_gameAt != DateTime.MinValue && (DateTime.UtcNow - _gameAt).TotalSeconds < 6) return _gameCached;
             _gameCached = Games.FindRunning();
             _heavyCached = Games.HeavyRunning;
+            // Installations and updates count like heavy work (Turbo, no energy saver, no cap); listed last with 'Installing:'
+            // so the statistics' auto record can tell them apart.
+            if (Games.InstallRunning != null) _heavyCached = (_heavyCached != null ? _heavyCached + ", " : "") + "Installing: " + Games.InstallRunning;
             _gameAt = DateTime.UtcNow;
             return _gameCached;
         }
@@ -259,7 +262,7 @@ namespace RogControl.Services
             catch (Exception ex) { StageFailed("battery read", ex); }
             try
             {
-                if (s.GameDetectionEnabled || s.HeavyAppDetection)
+                if (s.GameDetectionEnabled || s.HeavyAppDetection || s.InstallDetection)
                 {
                     Game = await Task.Run(() => ScanGames());
                     Heavy = _heavyCached;
