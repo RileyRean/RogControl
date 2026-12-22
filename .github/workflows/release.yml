@@ -94,6 +94,33 @@ jobs:
             if (-not (Test-Path "publish\$f")) { Write-Error "$f is missing from the build"; exit 1 }
           }
 
+      # RogControl-Setup.exe (Installer/RogControl.iss) from the same publish folder. Inno Setup is part of the windows-latest image.
+      - name: Installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { Write-Error "Inno Setup 6 not found on this image"; exit 1 }
+          & $iscc /Qp Installer\RogControl.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $h = (Get-FileHash RogControl-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$h  RogControl-Setup.exe" | Out-File -Encoding ascii RogControl-Setup.exe.sha256
+
+      # Installs, reinstalls and uninstalls it on this machine; a failure stops the release.
+      - name: Test the installer
+        shell: pwsh
+        run: ./Installer/smoke-test.ps1 -Setup "$PWD\RogControl-Setup.exe" -PublishDir "$PWD\publish"
+
+      # A check build has no release: the installer can be downloaded from the run instead.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: env.TAG == ''
+        with:
+          name: installer-check-build
+          path: |
+            RogControl-Setup.exe
+            RogControl-Setup.exe.sha256
+          if-no-files-found: error
+          retention-days: 7
+
       # Signs the zip (ECDSA P-256 over SHA-256, DER signature in RogControl.zip.sig) when the RELEASE_SIGNING_KEY secret is set;
       # the app checks it against Services/ReleaseKey.cs before it installs an update. The key only exists in a file in
       # RUNNER_TEMP for the moment openssl needs it and is never printed.
@@ -139,6 +166,8 @@ jobs:
             RogControl.zip
             RogControl.zip.sha256
             RogControl.zip.sig
+            RogControl-Setup.exe
+            RogControl-Setup.exe.sha256
           if-no-files-found: error
 
   # The only job with write access: creates the release if needed and attaches the files the build job made.
@@ -171,8 +200,8 @@ jobs:
       - name: Attach to the release
         shell: pwsh
         run: |
-          if (-not (Test-Path RogControl.zip) -or -not (Test-Path RogControl.zip.sha256)) { Write-Error "Release files are missing"; exit 1 }
-          $files = @('RogControl.zip', 'RogControl.zip.sha256')
+          $files = @('RogControl.zip', 'RogControl.zip.sha256', 'RogControl-Setup.exe', 'RogControl-Setup.exe.sha256')
+          foreach ($f in $files) { if (-not (Test-Path $f)) { Write-Error "$f is missing"; exit 1 } }
           if (Test-Path RogControl.zip.sig) { $files += 'RogControl.zip.sig' }
           else { Write-Host "::warning::No RogControl.zip.sig: this release is not signed." }
           gh release upload "$env:TAG" @files --clobber

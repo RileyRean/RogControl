@@ -19,6 +19,11 @@ A completely new window. No setting was removed. Not yet run on a real laptop, s
 - **Look:** larger text, more contrast, and the Barlow font, which comes with the app.
 - **Tray menu:** the chosen mode is ticked, separators group the items, and Re-apply settings, Reset CPU boost and Run diagnostics are in a **Tools** submenu.
 - The window is at least 1060 pixels wide (it was 900).
+- **Installer:** releases now have `RogControl-Setup.exe`. It installs RogControl to `C:\Program Files\RogControl`, where in-app updates are allowed, with a Start menu entry, an optional desktop icon and an uninstaller. Settings and profiles are kept. It asks you to exit a running RogControl first. The zip stays, and in-app updates still use it.
+- **Uninstall:** in Windows' Installed apps. It removes the program and its autostart task and asks before it deletes settings.
+- The version in Installed apps follows in-app updates.
+- The messages about an unsafe program folder point to the installer.
+- Local builds carry version 29.0.0, like the latest release.
 
 ## 29.0.0
 

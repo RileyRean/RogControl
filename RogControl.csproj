@@ -14,7 +14,7 @@
     <AssemblyName>RogControl.App</AssemblyName>
     <RootNamespace>RogControl</RootNamespace>
     <!-- Version of local builds. Release builds get the tag as the version from the GitHub Actions workflow. Keep this at the latest release so a local build is never older than it. -->
-    <Version>28.0.0</Version>
+    <Version>29.0.0</Version>
     <!-- The starter is its own project. -->
     <DefaultItemExcludes>$(DefaultItemExcludes);Launcher/**;Tests/**</DefaultItemExcludes>
     <!-- The app runs elevated: never load assemblies named in DOTNET_STARTUP_HOOKS from the user's environment. -->
