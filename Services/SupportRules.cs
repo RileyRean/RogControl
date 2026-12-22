@@ -18,6 +18,24 @@ namespace RogControl.Services
             return value >= 0 ? Support.Yes : Support.No;
         }
 
+        // The ASUS firmware driver. Not there: No on a PC of another maker, Unknown on an ASUS one (the driver may only be missing).
+        public static Support Asus(string maker, bool driverOpen)
+        {
+            if (driverOpen) return Support.Yes;
+            string m = (maker ?? "").Trim();
+            return m.Length == 0 || m.IndexOf("ASUS", System.StringComparison.OrdinalIgnoreCase) >= 0 ? Support.Unknown : Support.No;
+        }
+
+        // Part of the ASUS firmware: without ASUS firmware there is no such part either.
+        public static Support WithAsus(Support asus, Support part) { return asus == Support.No ? Support.No : part; }
+
+        // What the CPU's SMU can do for RogControl. amd false: never. Not ready (no driver yet): could not be checked.
+        public static Support Smu(bool amd, bool ready, bool can)
+        {
+            if (!amd) return Support.No;
+            return can ? Support.Yes : ready ? Support.No : Support.Unknown;
+        }
+
         // Devices that report support as exactly 1 (panel overdrive, 0x00050020).
         public static Support FromFlag(bool open, int value)
         {

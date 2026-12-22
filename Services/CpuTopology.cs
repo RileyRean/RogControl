@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics.X86;
+using System.Threading;
 
 namespace RogControl.Services
 {
@@ -10,6 +12,7 @@ namespace RogControl.Services
         public int Index;                 // physical core number, 0 first, in Windows order
         public int Ccd;                   // which L3 cache group (on Ryzen: CCD) the core is in, 0 first
         public int CoreInCcd;             // position of the core inside its CCD, 0 first
+        public CoreKind Kind;             // P-core, E-core, ...; Standard when all cores are the same
         public List<int> Threads = new List<int>(); // Windows logical processor numbers (CPU 0, CPU 1, ...)
     }
 
@@ -99,11 +102,13 @@ namespace RogControl.Services
                     bool fits = true;
                     if (l3.Count == 0) l3.Add(new KeyValuePair<ulong, long>(ulong.MaxValue, 0));
                     for (int i = 0; i < l3.Count; i++) ccds.Add(new TopoCcd { Index = i, L3Bytes = l3[i].Value });
+                    var inL3 = new List<bool>();
                     foreach (var m in coreMasks)
                     {
                         // A core must share its threads with exactly one L3 group, and all of its threads with it.
                         int matches = l3.Count(x => (x.Key & m) != 0);
                         int ccd = l3.FindIndex(x => (x.Key & m) != 0);
+                        inL3.Add(l3Known && ccd >= 0);
                         if (ccd < 0) { fits = false; ccd = 0; }
                         else if (matches != 1 || (l3[ccd].Key & m) != m) fits = false;
                         var c = new TopoCore { Index = cores.Count, Ccd = ccd, CoreInCcd = ccds[ccd].CoreCount, Threads = Bits(m) };
@@ -111,6 +116,7 @@ namespace RogControl.Services
                         cores.Add(c);
                     }
                     FromWindows = cores.Count > 0;
+                    ReadKinds(cores, inL3);
                     _layoutKnown = FromWindows && l3Known && fits && ccds.All(c => c.CoreCount > 0) && ccds.Sum(c => c.CoreCount) == cores.Count;
                 }
                 catch (Exception ex) { Log.Debug("CPU topology read failed: " + ex.Message); }
@@ -125,11 +131,58 @@ namespace RogControl.Services
                 _cores = cores;
                 _ccds = ccds;
                 Log.Info("CPU topology: " + cores.Count + " cores, " + cores.Sum(c => c.Threads.Count) + " threads, " + ccds.Count + " L3 group(s)"
+                    + (KindsText(cores).Length > 0 ? ", " + KindsText(cores) : "")
                     + (ccds.Count > 1 ? " (" + string.Join(", ", ccds.Select(c => "CCD" + c.Index + " " + c.CoreCount + " cores, L3 " + (c.L3Bytes / (1024 * 1024)) + " MB")) + ")" : "")
                     + (FromWindows ? "" : " - estimated, Windows did not report it")
                     + (FromWindows && !_layoutKnown ? " - CCD layout not reported or not consistent, per-core Curve Optimizer values are refused" : ""));
             }
         }
+
+        [DllImport("kernel32.dll")]
+        static extern IntPtr GetCurrentThread();
+        [DllImport("kernel32.dll", SetLastError = true)]
+        static extern UIntPtr SetThreadAffinityMask(IntPtr thread, UIntPtr mask);
+
+        // CPUID answers for the core it runs on, so a thread of its own visits every core. A core that cannot be visited, or a
+        // processor that does not say, leaves all cores Standard.
+        static void ReadKinds(List<TopoCore> cores, List<bool> inL3)
+        {
+            if (!X86Base.IsSupported || cores.Count == 0) return;
+            bool amd = RyzenSmu.IsAmd();
+            uint leaf = amd ? 0x80000026u : 0x1Au;
+            if ((uint)X86Base.CpuId(amd ? unchecked((int)0x80000000) : 0, 0).Eax < leaf) return;
+            var kinds = new List<CoreKind>();
+            var t = new Thread(() =>
+            {
+                try
+                {
+                    for (int i = 0; i < cores.Count; i++)
+                    {
+                        if (SetThreadAffinityMask(GetCurrentThread(), new UIntPtr(1UL << cores[i].Threads[0])) == UIntPtr.Zero) return;
+                        var r = X86Base.CpuId(unchecked((int)leaf), 0);
+                        kinds.Add(amd ? CoreKinds.FromAmd((uint)r.Eax, (uint)r.Ebx) : CoreKinds.FromIntel((uint)r.Eax, inL3[i]));
+                    }
+                }
+                catch (Exception ex) { Log.Debug("Core kinds: " + ex.Message); }
+            }) { IsBackground = true };
+            t.Start();
+            if (!t.Join(3000) || kinds.Count != cores.Count) return;
+            kinds = CoreKinds.Clean(kinds);
+            for (int i = 0; i < cores.Count; i++) cores[i].Kind = kinds[i];
+        }
+
+        static string KindsText(List<TopoCore> cores) { return CoreKinds.Summary(cores.Select(c => c.Kind)); }
+
+        // '12 cores (4 P-cores, 8 E-cores), 24 threads'.
+        public static string Describe()
+        {
+            var c = Cores;
+            string kinds = KindsText(c);
+            return c.Count + " cores" + (kinds.Length > 0 ? " (" + kinds + ")" : "") + ", " + c.Sum(x => x.Threads.Count) + " threads";
+        }
+
+        // 'Core 5' with its kind where the cores differ: 'Core 5 · E-core'.
+        public static string CoreName(int number, CoreKind k) { return "Core " + number + (k == CoreKind.Standard ? "" : " · " + CoreKinds.Name(k)); }
 
         public static string ThreadsText(TopoCore c) { return string.Join(" + ", c.Threads.Select(t => "CPU " + t)); }
 

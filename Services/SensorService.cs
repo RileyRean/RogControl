@@ -314,8 +314,46 @@ namespace RogControl.Services
             }
         }
 
+        bool _otherGpuOn;
+
+        // Graphics of AMD or Intel through LibreHardwareMonitor. Only on a PC without an NVIDIA GPU: switching this on makes the
+        // library look at every GPU, which could wake an NVIDIA one. With several, the hottest and the busiest count.
+        GpuReading ReadOtherGpu()
+        {
+            var r = new GpuReading();
+            if (_pc == null) return r;
+            try
+            {
+                if (!_otherGpuOn) { _otherGpuOn = true; _pc.IsGpuEnabled = true; Log.Info("GPU sensor: no NVIDIA GPU, using LibreHardwareMonitor"); }
+                double load = double.NaN;
+                foreach (var hw in _pc.Hardware)
+                {
+                    if (hw.HardwareType != HardwareType.GpuAmd && hw.HardwareType != HardwareType.GpuIntel) continue;
+                    hw.Update();
+                    foreach (var s in hw.Sensors)
+                    {
+                        if (!s.Value.HasValue) continue;
+                        double v = s.Value.Value;
+                        string name = s.Name ?? "";
+                        if (s.SensorType == SensorType.Temperature && name == "GPU Core")
+                        {
+                            v = TempSanity.Check("GPU '" + hw.Name + "'", v);
+                            if (!double.IsNaN(v) && (double.IsNaN(r.Temp) || v > r.Temp)) r.Temp = v;
+                        }
+                        else if (s.SensorType == SensorType.Load && (name == "GPU Core" || name == "D3D 3D")) { if (double.IsNaN(load) || v > load) load = v; }
+                        else if (s.SensorType == SensorType.Power && (name == "GPU Package" || name == "GPU Core") && v >= 0 && v < 1000) { if (double.IsNaN(r.PowerW) || v > r.PowerW) r.PowerW = v; }
+                    }
+                }
+                r.Util = double.IsNaN(load) ? 0 : (int)Math.Round(Math.Max(0, Math.Min(100, load)));
+                r.Ok = !double.IsNaN(load) || !double.IsNaN(r.Temp);
+            }
+            catch (Exception ex) { if (!_gpuWarned) { _gpuWarned = true; Log.Warn("GPU sensor read failed: " + ex.Message); } }
+            return r;
+        }
+
         public GpuReading ReadGpu()
         {
+            if (GpuAdapters.Now.Nvidia == Support.No) return ReadOtherGpu();
             var r = new GpuReading();
             bool waiting;
             if (TryNvml(r, out waiting) || waiting) return r;

@@ -264,12 +264,14 @@ namespace RogControl
             var acpi = w.Engine.Acpi;
             if (acpi.TryOpen())
             {
+                var lim = AsusModelLimits.For(PcInfo.Model);
+                _gpuBoostMax = lim.GpuBoost;
                 bool hasGpuBoost = acpi.IsSupported(0x001200C0);
                 foreach (var proto in AcpiRows)
                 {
                     if (!acpi.IsSupported(proto.Id)) continue;
                     if (proto.Key == "B0" && hasGpuBoost) continue;
-                    var r = Copy(proto);
+                    var r = Fit(Copy(proto), lim);
                     _acpiPanel.Children.Add(MakeRow(r));
                     _shown.Add(r);
                 }
@@ -281,6 +283,7 @@ namespace RogControl
             Task.Run(() =>
             {
                 var smu = RyzenSmu.Shared;
+                if (smu.CanLimits) { var first = smu.Ceiling; }
                 var pm = smu.CanLimits ? smu.ReadPmLimits() : null;
                 int gpuMax = GpuMaxPowerW();
                 int baseW = _w.Engine.Acpi.IsOpen ? _w.Engine.Acpi.DeviceGet(GpuBase) : -1;
@@ -398,6 +401,17 @@ namespace RogControl
             ShowDraft();
         }
 
+        int _gpuBoostMax = 25;
+
+        // The ranges of this model where G-Helper knows lower ones.
+        static PlRow Fit(PlRow r, AsusModelLimits.Limits lim)
+        {
+            int max = r.Key == "A3" || r.Key == "A0" || r.Key == "C1" ? lim.Total : r.Key == "9F" ? lim.CrossLoad : r.Key == "C0" ? lim.GpuBoost : r.Max;
+            r.Max = Math.Min(r.Max, max);
+            r.Def = Math.Min(r.Def, r.Max);
+            return r;
+        }
+
         static PlRow Copy(PlRow p)
         {
             var r = p.Smu.HasValue ? new PlRow(p.Key, p.Smu.Value, p.Title, p.Unit, p.Min, p.Max, p.Def, p.Hint) : new PlRow(p.Key, p.Id, p.Title, p.Unit, p.Min, p.Max, p.Def, p.Hint);
@@ -408,6 +422,7 @@ namespace RogControl
         // The NVIDIA driver's highest allowed power limit in watts (nvidia-smi power.max_limit, as G-Helper reads it), or -1.
         static int GpuMaxPowerW()
         {
+            if (GpuAdapters.Now.Nvidia == Support.No) return -1;
             try
             {
                 string o;
@@ -425,14 +440,14 @@ namespace RogControl
             PlRow r;
             lock (_shown) r = _shown.FirstOrDefault(x => x.Key == "98");
             if (r == null || gpuMax <= 0 || baseW <= 0) return;
-            int max = Math.Max(0, gpuMax - baseW - 25);
+            int max = Math.Max(0, gpuMax - baseW - _gpuBoostMax);
             r.Max = max;
             r.Def = Math.Min(r.Def, max);
             Slider sl;
             if (_sliders.TryGetValue("98", out sl)) sl.Maximum = Math.Max(sl.Minimum, max);
             TextBlock hint;
             if (_hints.TryGetValue("98", out hint))
-                hint.Text = "Added to the fixed base power of " + baseW + " W. The NVIDIA driver allows at most " + gpuMax + " W, of which 25 W are Dynamic Boost, so 0 to " + max + " W here.";
+                hint.Text = "Added to the fixed base power of " + baseW + " W. The NVIDIA driver allows at most " + gpuMax + " W, of which " + _gpuBoostMax + " W are Dynamic Boost, so 0 to " + max + " W here.";
             PlEntry e;
             if (PowerLimitStore.Draft.Entries.TryGetValue("98", out e) && e.Value > max) e.Value = max;
             if (PowerLimitStore.Data.Entries.TryGetValue("98", out e) && e.Value > max) { e.Value = max; PowerLimitStore.Save(); }
@@ -460,6 +475,8 @@ namespace RogControl
             {
                 if (!smu.Supports(proto.Smu.Value)) continue;
                 var r = Copy(proto);
+                r.Max = Math.Min(r.Max, smu.Ceiling.Of(r.Smu.Value));
+                r.Def = Math.Min(r.Def, r.Max);
                 if (_pm != null && !PowerLimitStore.Data.Entries.ContainsKey(r.Key))
                 {
                     double now = r.Smu == SmuLimit.Stapm ? _pm.Stapm : r.Smu == SmuLimit.Slow ? _pm.Slow : r.Smu == SmuLimit.Fast ? _pm.Fast : r.Smu == SmuLimit.Tctl ? _pm.Tctl : double.NaN;

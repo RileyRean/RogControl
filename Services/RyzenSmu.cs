@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics.X86;
 using System.Security.AccessControl;
@@ -413,6 +414,9 @@ namespace RogControl.Services
 
         static bool _layoutWarned;
 
+        // Why this processor takes only one value for all cores, or null.
+        public string PerCoreProblem { get { return CanCurve ? LayoutProblem(0, 0) : null; } }
+
         // Per-core values need the real CCD layout: the core mask holds the CCD in bits 28-31 and the core in bits 20-23
         // (Raphael: at most 8 cores per CCD), the other families number the cores straight through. A layout Windows did
         // not report (CpuTopology's estimate puts every core in CCD 0), or one that does not fit, could put a value on the
@@ -421,6 +425,8 @@ namespace RogControl.Services
         {
             if (!CpuTopology.LayoutKnown) return "the CPU core layout is not known (Windows did not report it), so the right core cannot be addressed";
             var ccds = CpuTopology.Ccds;
+            string off = CurveLayout.Problem(CodeName, ccds.Select(c => c.CoreCount).ToList());
+            if (off != null) return off;
             if (Family == SmuFamily.Raphael)
             {
                 if (ccd < 0 || ccd >= ccds.Count || ccd > 15) return "CCD " + ccd + " is not in the core layout (" + ccds.Count + " CCDs)";
@@ -487,6 +493,28 @@ namespace RogControl.Services
         {
             public uint Version;
             public double Stapm, Fast, Slow, Tctl;
+        }
+
+        // The highest power limits for this processor (SmuCeilings), raised once to what it already ran with when RogControl
+        // first looked, before RogControl sent any limit. G614PW: 125, 125, 145 W.
+        SmuCeiling? _ceiling;
+        public SmuCeiling Ceiling
+        {
+            get
+            {
+                lock (_lock)
+                {
+                    if (_ceiling.HasValue) return _ceiling.Value;
+                    var c = SmuCeilings.For(CodeName, CpuName);
+                    if (Family != SmuFamily.Raphael && CanLimits)
+                    {
+                        var pm = ReadPmLimits();
+                        if (pm != null) c = SmuCeilings.WithFactory(c, pm.Stapm, pm.Slow, pm.Fast);
+                    }
+                    _ceiling = c;
+                    return c;
+                }
+            }
         }
 
         public PmLimits ReadPmLimits()
@@ -557,6 +585,12 @@ namespace RogControl.Services
             if (!LimitAllowed(l, value))
             {
                 Log.Warn("Refused to send SMU limit " + l + " = " + value + ": outside the allowed range (power up to " + MaxPowerW + " W, Tctl " + MinTctlC + "-" + MaxTctlC + " C, current up to " + MaxCurrentA + " A).");
+                return SmuResult.OutOfRange;
+            }
+            // Other processors than the desktop-class ones take less than the general range.
+            if (Family != SmuFamily.Raphael && value > Ceiling.Of(l))
+            {
+                Log.Warn("Refused to send SMU limit " + l + " = " + value + ": the highest for this processor is " + Ceiling.Of(l) + " W.");
                 return SmuResult.OutOfRange;
             }
             uint milli = (uint)Math.Max(0, value) * 1000;

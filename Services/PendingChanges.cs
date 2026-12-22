@@ -87,7 +87,7 @@ namespace RogControl.Services
             P("Ignored programs", s => Count(s.IgnoredProcesses), "IgnoredProcesses"),
             P("Heavy work list", s => Count(s.HeavyProcesses), "HeavyProcesses"),
             P("Installation list", s => Count(s.InstallProcesses), "InstallProcesses"),
-            I("Read the NVIDIA GPU every", s => s.GpuPollSeconds + " s", "GpuPollSeconds"),
+            I("Read the GPU every", s => s.GpuPollSeconds + " s", "GpuPollSeconds"),
             I("Charge limit", s => OnOff(s.ChargeLimitEnabled), "ChargeLimitEnabled"),
             I("Charge up to", s => s.ChargeLimitPercent + " %", "ChargeLimitPercent"),
             I("Charge limit starts after", s => s.PluggedMinutesBeforeLimit + " min", "PluggedMinutesBeforeLimit"),

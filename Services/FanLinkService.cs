@@ -246,12 +246,12 @@ namespace RogControl.Services
                 _lastCpu = -100; _lastGpu = -100; _lastMid = -100;
                 if (!acpi.TryOpen()) return; // still taken over; tried again on the next call
                 // Read now, not at takeover: the power manager may have changed the mode since.
-                int read = acpi.DeviceGet(AsusAcpi.DEV_PERF_MODE);
+                int read = acpi.GetMode();
                 // Valid modes are 0..4 (G-Helper AsusACPI); an odd readback is not written back, Balanced is used instead.
                 int mode = read >= 0 && read <= 4 ? read : 0;
-                int r = acpi.DeviceSet(AsusAcpi.DEV_PERF_MODE, mode);
+                int r = acpi.SetMode(mode);
                 // Tried again at once, because at exit there is no next call.
-                if (r != 1) r = acpi.DeviceSet(AsusAcpi.DEV_PERF_MODE, mode);
+                if (r != 1) r = acpi.SetMode(mode);
                 if (r != 1 && ++_restoreFailures < 5)
                 {
                     Log.Warn("Handing the fans back to the firmware failed (mode " + mode + ", result " + r + ") attempt " + _restoreFailures + "; trying again on the next poll");

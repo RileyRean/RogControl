@@ -1,0 +1,182 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace RogControl.Services
+{
+    // Decisions that depend on which PC RogControl runs on, without Windows or hardware calls, so the tests can run them for
+    // hardware nobody here owns. The values for the ASUS ROG G614PW (Ryzen 9 9955HX) are fixed by Tests/HardwareRulesTests.cs.
+
+    // What kind of core a physical core is. Standard: every core of the processor is the same kind (or it is not known).
+    public enum CoreKind { Standard, Performance, Efficient, LowPower }
+
+    public static class CoreKinds
+    {
+        // AMD: CPUID 0x80000026, subleaf 0: EAX bit 30 = the cores differ, EBX bits 28-31 = the kind of this core
+        // (0 performance, 1 efficient, 2 low power), as in Linux arch/x86 (topology_common.c, enum amd_cpu_type).
+        public static CoreKind FromAmd(uint eax, uint ebx)
+        {
+            if ((eax & (1u << 30)) == 0) return CoreKind.Standard;
+            switch (ebx >> 28)
+            {
+                case 0: return CoreKind.Performance;
+                case 1: return CoreKind.Efficient;
+                case 2: return CoreKind.LowPower;
+                default: return CoreKind.Standard;
+            }
+        }
+
+        // Intel: CPUID 0x1A, EAX bits 24-31: 0x40 = Core (P-core), 0x20 = Atom (E-core). An E-core outside every L3 cache is a
+        // low-power one (Core Ultra).
+        public static CoreKind FromIntel(uint eax, bool hasL3)
+        {
+            switch (eax >> 24)
+            {
+                case 0x40: return CoreKind.Performance;
+                case 0x20: return hasL3 ? CoreKind.Efficient : CoreKind.LowPower;
+                default: return CoreKind.Standard;
+            }
+        }
+
+        // A processor whose cores are all of one kind has no kinds worth showing.
+        public static List<CoreKind> Clean(IList<CoreKind> kinds)
+        {
+            return kinds.Distinct().Count() < 2 ? kinds.Select(k => CoreKind.Standard).ToList() : kinds.ToList();
+        }
+
+        public static string Name(CoreKind k)
+        {
+            return k == CoreKind.Performance ? "P-core" : k == CoreKind.Efficient ? "E-core" : k == CoreKind.LowPower ? "low-power E-core" : "";
+        }
+
+        // '4 P-cores, 8 E-cores', or empty when all cores are the same.
+        public static string Summary(IEnumerable<CoreKind> kinds)
+        {
+            return string.Join(", ", kinds.Where(k => k != CoreKind.Standard).GroupBy(k => k).OrderBy(g => g.Key)
+                .Select(g => g.Count() + " " + Name(g.Key) + (g.Count() == 1 ? "" : "s")));
+        }
+    }
+
+    // The highest CPU power limits (watts) RogControl offers and sends: Universal x86 Tuning Utility's highest preset
+    // ('Extreme', Scripts/PremadePresets.cs) for the kind of processor.
+    public struct SmuCeiling
+    {
+        public int Stapm, Slow, Fast;
+        public SmuCeiling(int stapm, int slow, int fast) { Stapm = stapm; Slow = slow; Fast = fast; }
+
+        public int Of(SmuLimit l) { return l == SmuLimit.Stapm ? Stapm : l == SmuLimit.Slow ? Slow : l == SmuLimit.Fast ? Fast : int.MaxValue; }
+    }
+
+    public static class SmuCeilings
+    {
+        // Dragon Range and Fire Range (the G614PW), and what RogControl offered on every processor before.
+        public static readonly SmuCeiling Hx = new SmuCeiling(125, 125, 145);
+
+        // codeName: the PawnIO RyzenSMU module's number (RyzenSmu.CodeNameText). A name that is not recognised gets the lowest
+        // values of its group.
+        public static SmuCeiling For(uint codeName, string cpuName)
+        {
+            // Raphael, Granite Ridge / Fire Range, Dragon Range, Strix Halo (UXTU goes higher there; RogControl never above 145 W).
+            if (codeName == 16 || codeName == 17 || codeName == 28 || codeName == 32) return Hx;
+            if (codeName == 25) return new SmuCeiling(28, 28, 28); // Mendocino
+            string n = (cpuName ?? "").ToUpperInvariant();
+            if (Regex.IsMatch(n, @"\bHX\b|\d(HX|HX3D)\b")) return new SmuCeiling(85, 90, 95);
+            if (Regex.IsMatch(n, @"\dHS\b")) return new SmuCeiling(55, 65, 70);
+            if (Regex.IsMatch(n, @"\d(H|GE)\b")) return new SmuCeiling(65, 75, 80);
+            if (Regex.IsMatch(n, @"\dG\b")) return new SmuCeiling(85, 90, 95);
+            return new SmuCeiling(30, 32, 34);
+        }
+
+        // The laptop maker may run the processor above UXTU's preset: the limits it works with at the start (PM table) are
+        // allowed too, up to twice the preset, so a misread table cannot open the range.
+        public static SmuCeiling WithFactory(SmuCeiling c, double stapm, double slow, double fast)
+        {
+            return new SmuCeiling(Raise(c.Stapm, stapm), Raise(c.Slow, slow), Raise(c.Fast, fast));
+        }
+
+        static int Raise(int preset, double now)
+        {
+            if (double.IsNaN(now) || now <= preset || now > 2.0 * preset || now > SmuLimitRules.MaxPowerW) return preset;
+            return (int)Math.Round(now);
+        }
+    }
+
+    // Whether a per-core Curve Optimizer value can be addressed for certain. The SMU counts the cores of the full chip; on a
+    // processor sold with some of them switched off, Windows' core 5 may be the chip's core 6. Then only the value for all
+    // cores is sent. (Which cores are off would have to be read from the chip; RogControl does not do that.)
+    public static class CurveLayout
+    {
+        // Cores of the full chip per code name; for the chiplet processors (16, 17, 28) per CCD. 0 = not known.
+        public static int FullCores(uint codeName)
+        {
+            switch (codeName)
+            {
+                case 1: case 13: case 22: return 8;            // Renoir, Cezanne, Lucienne
+                case 10: case 23: case 30: return 8;           // Rembrandt, Phoenix, Hawk Point
+                case 12: case 25: return 4;                    // Van Gogh, Mendocino
+                case 24: return 6;                             // Phoenix 2
+                case 31: return 12;                            // Strix Point
+                case 32: return 16;                            // Strix Halo
+                case 33: return 8;                             // Krackan Point
+                case 16: case 17: case 28: return 8;           // Raphael, Granite Ridge / Fire Range, Dragon Range
+                default: return 0;
+            }
+        }
+
+        public static bool Chiplets(uint codeName) { return codeName == 16 || codeName == 17 || codeName == 28; }
+
+        // Null when per-core values are certain, otherwise the reason. ccdCores: the cores Windows reports per L3 group.
+        public static string Problem(uint codeName, IList<int> ccdCores)
+        {
+            int full = FullCores(codeName), n = ccdCores.Sum();
+            bool all = full > 0 && ccdCores.Count > 0 && (Chiplets(codeName) ? ccdCores.All(c => c == full) : n == full);
+            return all ? null : "this processor has some cores of its chip switched off, or its chip is not known (" + n + " cores), so a per-core value could reach the wrong core";
+        }
+    }
+
+    // Which temperature stands for the graphics in fan control.
+    public static class FanGpu
+    {
+        // nvidia No and at most one other adapter: the graphics are part of the processor, so its temperature counts for both
+        // when they report none. Two adapters without a reading: a separate GPU nobody watches, so no temperature (the firmware
+        // keeps the fans). With an NVIDIA GPU, or when it is not known, nothing changes.
+        public static double Temp(Support nvidia, bool dgpuOff, double gpu, double cpu, int otherAdapters)
+        {
+            if (dgpuOff) return cpu;
+            if (nvidia != Support.No || !double.IsNaN(gpu)) return gpu;
+            return otherAdapters <= 1 ? cpu : double.NaN;
+        }
+    }
+
+    // Power ranges of the ASUS firmware controls per model: G-Helper's AsusACPI.cs and AppConfig.cs. Only the models it gives
+    // LESS than the general values are here. G-Helper raises some others (its 'G614' rule means the Intel models); RogControl
+    // never does.
+    public static class AsusModelLimits
+    {
+        public sealed class Limits { public int Total = 150, CrossLoad = 40, GpuBoost = 25; }
+
+        public static Limits For(string model)
+        {
+            string m = model ?? "";
+            Func<string[], bool> any = l => l.Any(x => m.IndexOf(x, StringComparison.OrdinalIgnoreCase) >= 0);
+            var r = new Limits();
+            if (any(new[] { "GZ301ZE" })) r.GpuBoost = 5;
+            else if (any(new[] { "FX507ZC4", "GA403UM", "GA403UH", "GU605CP", "FX608J", "FX608L", "FA608U", "FA608P", "FA401K", "FA401UM", "FA401UH", "GA403GM", "GU405AM", "GU405AP", "GU606AM", "GU606AP" })) r.GpuBoost = 15;
+            else if (any(new[] { "GU605", "GA605", "GU405" })) r.GpuBoost = 20;
+            if (any(new[] { "X13" })) r.Total = 75;
+            if (any(new[] { "RC7" })) r.Total = 50;
+            if (any(new[] { "GA402X", "GA605", "GA403", "FA507N", "FA507X", "FA707N", "FA707X", "GZ302", "GU405", "GX651" })) r.Total = 90;
+            if (any(new[] { "GZ302E" })) r.Total = 93;
+            if (any(new[] { "H7607" })) r.Total = 95;
+            return r;
+        }
+    }
+
+    // ASUS performance modes on models with the Vivobook device (0x00110019), which counts Turbo and Silent the other way
+    // round (G-Helper AsusACPI.SetVivoMode).
+    public static class VivoMode
+    {
+        public static int Swap(int mode) { return mode == 1 ? 2 : mode == 2 ? 1 : mode; }
+    }
+}

@@ -188,8 +188,11 @@ namespace RogControl.Services
                 if (t < 10 || t > 105) return W(t.ToString("0") + " C looks implausible", "Sensor may be wrong");
                 return P(t.ToString("0") + " C");
             }));
-            l.Add(Check(SEN, "NVIDIA GPU load, temperature and power", () =>
+            l.Add(Check(SEN, "GPU load, temperature and power", () =>
             {
+                if (GpuAdapters.Now.Nvidia == Support.No)
+                    return _e.GpuOk ? P("Load " + _e.GpuUtil + "%, " + (double.IsNaN(_e.GpuTemp) ? "temperature not reported" : _e.GpuTemp.ToString("0") + " C") + " (no NVIDIA GPU)")
+                        : W("The graphics gave no reading (no NVIDIA GPU in this PC)", "Install the graphics driver of the PC or GPU maker");
                 if (_e.Power.DgpuOff) return S("The NVIDIA GPU is switched off (Eco mode), so it cannot be read");
                 if (!_e.GpuOk) return F("The NVIDIA driver gave no data (NVML and nvidia-smi)", "Install the NVIDIA driver / check that nvidia-smi works in a terminal");
                 string pw = double.IsNaN(_e.GpuPowerW) ? "power n/a" : _e.GpuPowerW.ToString("0") + " W" + (double.IsNaN(_e.GpuLimitW) ? "" : " of " + _e.GpuLimitW.ToString("0") + " W");
@@ -286,7 +289,7 @@ namespace RogControl.Services
                 return P("Health " + b.HealthPercent.ToString("0.0") + "%, " + b.FullMwh.ToString("0") + " / " + b.DesignMwh.ToString("0") + " mWh, cycles " + (b.CycleCount >= 0 ? b.CycleCount.ToString() : "n/a") + ", " + (b.OnAc ? "on AC" : "on battery"));
             }));
 
-            l.Add(Check(ASU, "ATKACPI driver", () => _e.Acpi.TryOpen() ? P("Opened") : F("Cannot open \\\\.\\ATKACPI", "Run as admin; install MyASUS / ASUS System Control Interface")));
+            l.Add(Check(ASU, "ATKACPI driver", () => _e.Acpi.TryOpen() ? P("Opened") : PcInfo.Asus == Support.No ? S("Not an ASUS PC") : F("Cannot open \\\\.\\ATKACPI", "Run as admin; install MyASUS / ASUS System Control Interface")));
             l.Add(Check(ASU, "Charge limit device readable", () =>
             {
                 if (!_e.Acpi.IsOpen) return S("ATKACPI not open");
@@ -298,7 +301,7 @@ namespace RogControl.Services
             l.Add(Check(ASU, "Performance mode device readable", () =>
             {
                 if (!_e.Acpi.IsOpen) return S("ATKACPI not open");
-                int v = _e.Acpi.DeviceGet(AsusAcpi.DEV_PERF_MODE);
+                int v = _e.Acpi.GetMode();
                 return v != int.MinValue && v >= 0 ? P("Mode value " + v) : W("No usable answer (" + v + ")", "Restoring fans after the fan test may not work");
             }));
             l.Add(Check(ASU, "Fan curve devices answer", () =>
@@ -314,7 +317,9 @@ namespace RogControl.Services
             {
                 if (double.IsNaN(_e.CpuTemp)) return F("CPU temperature missing", "Linked fans need it; install PawnIO and run as administrator");
                 if (_e.Power.DgpuOff) return P("CPU " + _e.CpuTemp.ToString("0") + " C; the NVIDIA GPU is off (Eco), so the CPU temperature is used for both fans");
-                return !double.IsNaN(_e.GpuTemp) ? P("CPU " + _e.CpuTemp.ToString("0") + " C, GPU " + _e.GpuTemp.ToString("0") + " C") : F("GPU temperature missing", "Linked fans need both while the NVIDIA GPU is on");
+                if (double.IsNaN(_e.GpuTemp) && !double.IsNaN(FanGpu.Temp(GpuAdapters.Now.Nvidia, false, double.NaN, _e.CpuTemp, GpuAdapters.Now.Others)))
+                    return P("CPU " + _e.CpuTemp.ToString("0") + " C; the graphics are part of the processor, so its temperature is used for both fans");
+                return !double.IsNaN(_e.GpuTemp) ? P("CPU " + _e.CpuTemp.ToString("0") + " C, GPU " + _e.GpuTemp.ToString("0") + " C") : F("GPU temperature missing", "Linked fans need both");
             }));
             l.Add(Check(FAN, "Safety and ramp settings", () =>
             {
@@ -408,7 +413,7 @@ namespace RogControl.Services
             var a = _e.Acpi;
             if (!a.TryOpen()) return new TestResult { Area = A, Name = N, Status = TestStatus.Fail, Detail = "ATKACPI not available", Hint = "Run as admin; install MyASUS / ASUS System Control Interface" };
             SelfTestGate.FanTestRunning = true;
-            _savedMode = a.DeviceGet(AsusAcpi.DEV_PERF_MODE);
+            _savedMode = a.GetMode();
             var d = new byte[16];
             byte[] temps = { 30, 40, 50, 60, 70, 80, 90, 100 };
             for (int i = 0; i < 8; i++) { d[i] = temps[i]; d[8 + i] = 100; }
@@ -430,7 +435,7 @@ namespace RogControl.Services
                 {
                     // Valid modes are 0 Balanced, 1 Turbo, 2 Silent, 3 Full speed, 4 Manual (G-Helper AsusACPI). Anything else becomes Balanced.
                     int mode = _savedMode >= 0 && _savedMode <= 4 ? _savedMode : 0;
-                    int r = _e.Acpi.DeviceSet(AsusAcpi.DEV_PERF_MODE, mode);
+                    int r = _e.Acpi.SetMode(mode);
                     restoreNote = "; firmware mode " + mode + (mode != _savedMode ? " (read " + _savedMode + ", not a valid mode)" : "") + " restored (result " + r + ")";
                     if (r != 1) restoreNote += " - check the fan mode in Armoury Crate";
                 }

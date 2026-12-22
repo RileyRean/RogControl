@@ -38,15 +38,15 @@ namespace RogControl
             CpuTestView cpu = null;
             Try("CPU tests", () => { cpu = new CpuTestView(w); return cpu; });
             Shell.AddPlace(w, "Tuning", TuneIcon, "Tuning", null,
-                Page("Fans", () => FanCard(w), () => new FanResponseCard(w)),
+                Page("Fans", () => Needs(FanCard(w), c => c.Asus), () => Needs(new FanResponseCard(w), c => c.Asus), () => Without("Fan control needs an ASUS laptop: every maker steers its fans in its own way, and RogControl knows only the ASUS one.", c => c.Asus)),
                 Page("Power limits", () => new PowerLimitsView(w)),
-                Page("Undervolt", () => new CurveOptimizerCard(e), () => new StartupSafetyCard(w), () => cpu));
+                Page("Undervolt", () => Needs(new CurveOptimizerCard(e), c => c.Undervolt), () => Without("RogControl cannot undervolt this processor. It supports AMD Ryzen processors whose SMU commands are known (Settings, App shows what was found).", c => c.Undervolt), () => new StartupSafetyCard(w), () => cpu));
 
             Shell.AddPlace(w, "Laptop", LaptopIcon, "Laptop", null, Pair("",
                 Column("Screen", () => new VrrCard(w), () => Needs(new BacklightCard(w), c => SupportRules.Any(c.LocalDimming, c.Overdrive)), () => new DisplayColorCard(w)),
-                Column("Graphics", () => Needs(new GpuModeCard(w), c => c.Mux), () => Needs(new GpuSensorCard(w), c => c.Nvidia)),
-                Column("Battery", () => Needs(Take(w.cardHealth), c => c.Battery), () => Needs(Take(w.cardCharge), c => c.Battery)),
-                Column("Keyboard", () => new FnKeysCard(w), () => Needs(KeyboardCard(w), c => c.Lighting))));
+                Column("Graphics", () => Needs(new GpuModeCard(w), c => c.Mux), () => new GpuSensorCard(w)),
+                Column("Battery", () => Needs(Take(w.cardHealth), c => c.Battery), () => Needs(Take(w.cardCharge), c => c.Asus == Support.No ? Support.No : c.Battery)),
+                Column("Keyboard", () => Needs(new FnKeysCard(w), c => c.Asus), () => Needs(KeyboardCard(w), c => c.Lighting))));
 
             Shell.AddPlace(w, "History", HistoryIcon, "History", null,
                 Page("Graphs", () => new StatsView(w)),
@@ -78,6 +78,14 @@ namespace RogControl
         static UIElement Needs(UIElement card, Func<SystemCheck, Support> part)
         {
             Rules.Add(() => card.Visibility = part(SystemCheck.Now) == Support.No ? Visibility.Collapsed : Visibility.Visible);
+            return card;
+        }
+
+        // The opposite: says why a page is empty, only while the part is missing.
+        static UIElement Without(string text, Func<SystemCheck, Support> part)
+        {
+            var card = Ui.Card(Ui.Note(text));
+            Rules.Add(() => card.Visibility = part(SystemCheck.Now) == Support.No ? Visibility.Visible : Visibility.Collapsed);
             return card;
         }
 

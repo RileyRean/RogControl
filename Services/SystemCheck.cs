@@ -23,8 +23,9 @@ namespace RogControl.Services
             public string Detail = "";
         }
 
-        public Support MidFan, LocalDimming, Overdrive, Mux, Eco, FirmwareMode, ChargerType, Nvidia, Battery, Lighting, RateSwitching, SaverOnAc;
+        public Support Asus, Nvidia, Undervolt, CpuLimits, MidFan, LocalDimming, Overdrive, Mux, Eco, FirmwareMode, ChargerType, Battery, Lighting, RateSwitching, SaverOnAc;
         public List<int> Rates = new List<int>();
+        public string Cpu = "", Gpus = "";
         public DateTime At = DateTime.MinValue;
 
         // The last finished check; before the first one everything is Unknown. A finished check is never changed.
@@ -92,16 +93,31 @@ namespace RogControl.Services
             {
                 var acpi = e.Acpi;
                 bool open = acpi.TryOpen();
-                Func<uint, Support> has = id => SupportRules.FromFirmware(open, open ? acpi.DeviceGet(id) : int.MinValue);
+                Asus = SupportRules.Asus(PcInfo.Maker, open);
+                Func<uint, Support> has = id => SupportRules.WithAsus(Asus, SupportRules.FromFirmware(open, open ? acpi.DeviceGet(id) : int.MinValue));
                 MidFan = has(AsusAcpi.DEV_MID_FAN_SPEED);
                 LocalDimming = SupportRules.Any(has(DevMiniLed1), has(DevMiniLed2));
-                Overdrive = SupportRules.FromFlag(open, open ? acpi.DeviceGet(DevOverdriveSupport) : int.MinValue);
+                Overdrive = SupportRules.WithAsus(Asus, SupportRules.FromFlag(open, open ? acpi.DeviceGet(DevOverdriveSupport) : int.MinValue));
                 Mux = has(AsusAcpi.DEV_GPU_MUX);
                 Eco = has(AsusAcpi.DEV_GPU_ECO);
-                FirmwareMode = has(AsusAcpi.DEV_PERF_MODE);
+                FirmwareMode = SupportRules.Any(has(AsusAcpi.DEV_PERF_MODE), has(AsusAcpi.DEV_VIVO_MODE));
                 ChargerType = has(AsusAcpi.DEV_CHARGER_MODE);
             });
-            Part("NVIDIA GPU", () => Nvidia = FindNvidia());
+            Part("graphics", () =>
+            {
+                var g = GpuAdapters.Refresh();
+                Nvidia = g.Nvidia;
+                Gpus = string.Join(", ", g.Names);
+            });
+            Part("processor", () =>
+            {
+                Cpu = CpuTopology.Describe();
+                var smu = RyzenSmu.Shared;
+                bool amd = RyzenSmu.IsAmd();
+                Undervolt = SupportRules.Smu(amd, smu.Ready, smu.CanCurve);
+                CpuLimits = SupportRules.Smu(amd, smu.Ready, smu.CanLimits);
+                if (smu.CpuName.Length > 0) Cpu = smu.CpuName + ", " + Cpu;
+            });
             Part("battery", () => Battery = e.Batt.Read().Present ? Support.Yes : Support.No);
             Part("keyboard", () =>
             {
@@ -129,22 +145,6 @@ namespace RogControl.Services
             catch (Exception ex) { Log.Debug("Hardware check, " + what + ": " + ex.Message); }
         }
 
-        // Looks for a display adapter of NVIDIA (PCI vendor 10DE) among the devices Windows knows. In Eco mode the GPU is switched
-        // off and Windows does not list it as present, but it stays in this list, so Eco never makes it look missing.
-        static Support FindNvidia()
-        {
-            using (var pci = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\PCI"))
-            {
-                if (pci == null) return Support.Unknown;
-                foreach (var id in pci.GetSubKeyNames().Where(n => n.StartsWith("VEN_10DE", StringComparison.OrdinalIgnoreCase)))
-                    using (var dev = pci.OpenSubKey(id))
-                        foreach (var inst in dev == null ? new string[0] : dev.GetSubKeyNames())
-                            using (var k = dev.OpenSubKey(inst))
-                                if (k != null && string.Equals(k.GetValue("ClassGUID") as string, "{4d36e968-e325-11ce-bfc1-08002be10318}", StringComparison.OrdinalIgnoreCase)) return Support.Yes;
-            }
-            return Support.No;
-        }
-
         public static string RatesText(List<int> rates)
         {
             return rates.Count == 0 ? "" : string.Join(", ", rates.OrderByDescending(r => r)) + " Hz";
@@ -155,6 +155,11 @@ namespace RogControl.Services
         {
             return new List<Row>
             {
+                R("Processor", Cpu.Length > 0 ? Support.Yes : Support.Unknown, Cpu),
+                R("Graphics", Gpus.Length > 0 ? Support.Yes : Support.Unknown, Gpus),
+                R("Undervolt (Curve Optimizer)", Undervolt),
+                R("AMD processor power limits", CpuLimits),
+                R("ASUS firmware", Asus),
                 R("Refresh rate switching", RateSwitching, RatesText(Rates)),
                 R("Energy saver while plugged in", SaverOnAc),
                 R("ASUS firmware mode", FirmwareMode),

@@ -117,7 +117,7 @@ namespace RogControl
             else
             {
                 string source = !e.ChargerNow.OnAc ? Loc.T("On battery") : e.ChargerNow.IsLow ? Loc.T("Weak charger") : Loc.T("Plugged in");
-                Set(3, b.Percent + " %", source, s.ChargeLimitEnabled ? Loc.F("Charges up to {0} %", s.ChargeLimitPercent) : "");
+                Set(3, b.Percent + " %", source, s.ChargeLimitEnabled && SystemCheck.Now.Asus != Support.No ? Loc.F("Charges up to {0} %", s.ChargeLimitPercent) : "");
             }
             Set(4, e.Display.CurrentHz > 0 ? e.Display.CurrentHz + " Hz" : "–", Loc.T(s.DisplayEnabled ? "Follows the situation" : "Not switched by RogControl"), "");
         }
