@@ -124,7 +124,7 @@ namespace RogControl
                 var hit = _list.Items.Cast<string>().FirstOrDefault(n => string.Equals(n, active, StringComparison.CurrentCultureIgnoreCase));
                 _list.SelectedItem = hit;
                 _list.IsEnabled = _list.Items.Count > 0;
-                _note = _list.Items.Count == 0 ? "No profiles saved yet (General section)." : hit == null ? "Current settings are not a saved profile." : _said;
+                _note = _list.Items.Count == 0 ? "No profiles saved yet (Profiles section)." : hit == null ? "Current settings are not a saved profile." : _said;
                 _status.Text = _note;
                 _status.Foreground = Ui.Muted;
                 _status.ToolTip = _note.Length > 0 ? _note : null;

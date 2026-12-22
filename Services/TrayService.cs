@@ -69,7 +69,7 @@ namespace RogControl.Services
             };
             Tr(menu.Items.Add("Re-apply settings", null, (s, e) => UI(() => _win.ReapplyNow())));
             Tr(menu.Items.Add("Reset CPU boost to Enabled", null, (s, e) => System.Threading.Tasks.Task.Run(() => BoostGuard.ResetToEnabled(_win.Engine.Settings.DryRun))));
-            Tr(menu.Items.Add("Run diagnostics (report goes to the Log section)", null, (s, e) => System.Threading.Tasks.Task.Run(() => Log.Info(DiagnosticsService.BuildReport(_win.Engine)))));
+            Tr(menu.Items.Add("Run diagnostics (report goes to the log)", null, (s, e) => System.Threading.Tasks.Task.Run(() => Log.Info(DiagnosticsService.BuildReport(_win.Engine)))));
             Tr(menu.Items.Add("Exit", null, (s, e) => UI(() => _win.ExitApp())));
             Loc.Changed += Translate;
             _ownIcon = AppIcon();
@@ -203,7 +203,7 @@ namespace RogControl.Services
         {
             parent.DropDownItems.Clear();
             var names = RogControl.ProfileStore.Names();
-            if (names.Count == 0) { parent.DropDownItems.Add(new WinForms.ToolStripMenuItem(Loc.T("No profiles saved (General section)")) { Enabled = false }); return; }
+            if (names.Count == 0) { parent.DropDownItems.Add(new WinForms.ToolStripMenuItem(Loc.T("No profiles saved (Profiles section)")) { Enabled = false }); return; }
             string active = _win.Engine.Settings.ActiveProfile ?? "";
             var areas = RogControl.ProfileStore.ChangedAreas(_win.Engine.Settings);
             bool changed = areas != null && areas.Count > 0;

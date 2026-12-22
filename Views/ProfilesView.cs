@@ -211,7 +211,9 @@ namespace RogControl
             if (n.StartsWith("Hz", StringComparison.Ordinal) || n.StartsWith("Display", StringComparison.Ordinal) || n.StartsWith("Vrr", StringComparison.Ordinal)) return "display";
             if (n.StartsWith("EnergySaver", StringComparison.Ordinal) || n.StartsWith("UseEnergySaver", StringComparison.Ordinal) || n == "SaverVisualEffects") return "energy saver";
             if (n == "SteamPath" || n == "ExtraGameFolders" || n == "ManualProcesses" || n == "IgnoredProcesses" || n.StartsWith("Heavy", StringComparison.Ordinal) || n.StartsWith("Install", StringComparison.Ordinal) || n == "GameDetectionEnabled") return "games and heavy work";
-            if (n == "PollSeconds" || n == "VerboseLog" || n == "CloseToTray" || n == "StartMinimized") return "general";
+            if (n == "PollSeconds" || n == "CloseToTray" || n == "StartMinimized") return "general";
+            if (n == "VerboseLog") return "log";
+            if (n == "SaverCpuCap" || n == "SaverMaxCpuPercent" || n == "SaverEpp" || n == "PerformanceMaxCpuPercent" || n == "PerformanceEpp") return "power limits";
             return "power";
         }
 
@@ -327,7 +329,7 @@ namespace RogControl
         }
     }
 
-    // Card at the top of the General section: choose and load (the shared ProfilePicker, the same control as the Dashboard's
+    // Card in the Profiles section: choose and load (the shared ProfilePicker, the same control as the Dashboard's
     // profile bar), save as a new profile, delete.
     public class ProfileCard : Border
     {

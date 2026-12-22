@@ -222,7 +222,7 @@ namespace RogControl
                 Ui.Note("In Standard mode the laptop screen is always connected to the AMD GPU (the NVIDIA GPU renders the game and its frames are copied over); for a laptop screen driven only by the NVIDIA GPU use Ultimate mode (restart needed)."),
                 _gamePrefState,
                 Ui.Advanced(Ui.Stack(
-                    Ui.Note("Each game RogControl detects (Power section, Games and heavy work) gets 'High performance' in Settings > System > Display > Graphics, the same per-app setting Windows writes. A game picks its GPU when it starts, so the setting counts from the game's next start. Other options in that Windows value are kept."),
+                    Ui.Note("Each game RogControl detects (Games section) gets 'High performance' in Settings > System > Display > Graphics, the same per-app setting Windows writes. A game picks its GPU when it starts, so the setting counts from the game's next start. Other options in that Windows value are kept."),
                     Ui.Note("RogControl writes each game once and only when the value differs; if you change a game's setting in Windows afterwards, your choice stays. Unticking this, or 'Hand control back to Windows', puts back the values from before. Nothing is written while dry run is on."),
                     Ui.Note("RogControl does not switch Eco or the MUX while a game runs, changes the refresh rate at most once when a game starts or ends, and waits 3 minutes after a game before Eco switches the NVIDIA GPU off.")), "How games get the NVIDIA GPU"),
                 Ui.Section("NVIDIA wake fallback"),
@@ -273,7 +273,7 @@ namespace RogControl
             _gamePref.IsChecked = s.GameGpuPreference;
             string st = GpuPreference.Status;
             _gamePrefState.Text = st.Length > 0 ? st
-                : s.GameGpuPreference ? (s.GameDetectionEnabled ? "Set when a detected game runs." : "Game detection is off (Power section), so no game is set.")
+                : s.GameGpuPreference ? (s.GameDetectionEnabled ? "Set when a detected game runs." : "Game detection is off (Power modes section), so no game is set.")
                 : "Off: Windows (or the NVIDIA app) decides which GPU a game uses.";
         }
 

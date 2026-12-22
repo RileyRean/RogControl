@@ -225,7 +225,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType='RadioButton'>
                         <Grid Margin='0,1'>
-                            <Border x:Name='B' Background='Transparent' CornerRadius='6' Padding='12,7'>
+                            <Border x:Name='B' Background='Transparent' CornerRadius='6' Padding='12,6'>
                                 <ContentPresenter x:Name='C' VerticalAlignment='Center'/>
                             </Border>
                             <Border x:Name='Bar' Width='3' HorizontalAlignment='Left' Margin='0,7' CornerRadius='2' Background='#E22E3A' Visibility='Collapsed'/>

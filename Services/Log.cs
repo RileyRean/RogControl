@@ -45,7 +45,7 @@ namespace RogControl.Services
         static void Write(string level, string m)
         {
             // Resolved before the lock: the first use of the folder may write log lines itself. Logging never throws: if the
-            // data folder cannot be prepared, lines stay in memory (Log section, Diagnostics) only.
+            // data folder cannot be prepared, lines stay in memory (Diagnostics and log section) only.
             string dir = null;
             try { dir = Dir; } catch { }
             string key = level + "|" + m;

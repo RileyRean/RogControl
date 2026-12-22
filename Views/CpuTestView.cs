@@ -140,6 +140,8 @@ namespace RogControl
         // A unit after a number box ("s", "min").
         static TextBlock Unit(string t) { return new TextBlock { Text = t, Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) }; }
 
+        public Border CoreStatsCard { get; private set; }
+
         public CpuTestView(MainWindow w)
         {
             _e = w.Engine;
@@ -148,7 +150,8 @@ namespace RogControl
             // ---- statistics ----
             var reset = new Button { Content = "Reset statistics" };
             reset.Click += (s, a) => { CpuStats.Reset(); UpdateStats(); };
-            Children.Add(Ui.Card(Ui.Stack(
+            // Shown in the Statistics section (Views/SectionPlan.cs).
+            CoreStatsCard = Ui.Card(Ui.Stack(
                 Ui.Title("Core statistics", reset),
                 Ui.Note("Collected from every sensor reading since RogControl started or since Reset. 'Min' is usually the idle clock, 'Max' the highest boost seen."),
                 _statHead,
@@ -156,7 +159,7 @@ namespace RogControl
                 Ui.Advanced(_threads, "Threads"),
                 Ui.Advanced(Ui.Note("Readings come once per poll, every few seconds. Temperatures are per CCD when the CPU has no per-core sensor. 'Preferred' is the order Windows uses to place work on the fastest cores (CPPC preferred cores, set by the firmware); Ryzen Master's 'best core' stars are a different, electrical ranking, so the two can differ."),
                     "About these numbers"),
-                _prefNote)));
+                _prefNote));
 
             // ---- chip quality ----
             Children.Add(Ui.Card(Ui.Stack(
@@ -251,7 +254,11 @@ namespace RogControl
             LoadChoices();
             SettingsEvents.Replaced += LoadChoices;
             CoreTuner.Changed += () => Dispatcher.BeginInvoke(new Action(() => { UpdateTests(); UpdateTune(); }));
-            _timer.Tick += (s, a) => { if (Shell.OnScreen(this)) { UpdateStats(); UpdateTests(); UpdateTune(); } };
+            _timer.Tick += (s, a) =>
+            {
+                if (Shell.OnScreen(this) || Shell.OnScreen(CoreStatsCard)) UpdateStats();
+                if (Shell.OnScreen(this)) { UpdateTests(); UpdateTune(); }
+            };
             _timer.Start();
             Task.Run(() => { string src; var r = PreferredCores.Ranking(out src); return Tuple.Create(r, src); })
                 .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>

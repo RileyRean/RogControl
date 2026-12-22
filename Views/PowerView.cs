@@ -13,7 +13,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Fills the Power tab (an empty TabItem in MainWindow.xaml) with the PowerView.
+    // Fills the Power tab, shown as Power modes (an empty TabItem in MainWindow.xaml) with the PowerView.
     public static class UiPatches
     {
         public static void Install(MainWindow w)
@@ -43,7 +43,9 @@ namespace RogControl
         readonly MainWindow _w;
         readonly Engine _e;
         readonly List<Action> _loads = new List<Action>();
+        // The cards the bar at the bottom applies and reverts: only those shown in this section.
         readonly List<Action> _saves = new List<Action>();
+        readonly List<Action> _barLoads = new List<Action>();
         readonly TextBlock _status = new TextBlock { Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0) };
         readonly TextBlock _live = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0) };
         readonly TextBlock _check = Ui.Status();
@@ -99,6 +101,10 @@ namespace RogControl
         readonly TextBox _tbInstall = new TextBox { Height = 110, AcceptsReturn = true, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
         readonly TextBox _tbInstalled = new TextBox { Height = 140, IsReadOnly = true, TextWrapping = TextWrapping.NoWrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
+        // Built here because they share the helpers and the settings; placed in Power limits and Games by SectionPlan.
+        public Border CpuLimitsCard { get; private set; }
+        public Border GamesCard { get; private set; }
+
         public PowerView(MainWindow w)
         {
             _w = w;
@@ -108,14 +114,15 @@ namespace RogControl
             root.Children.Add(BuildProfiles());
             root.Children.Add(BuildEnergySaver());
             root.Children.Add(BuildAuto());
-            root.Children.Add(BuildExtras());
-            root.Children.Add(BuildGames());
+            // Shown in other sections (Views/SectionPlan.cs), each with its own Apply; the bar below does not cover them.
+            CpuLimitsCard = BuildExtras();
+            GamesCard = BuildGames();
 
             var barRow = new StackPanel { Orientation = Orientation.Horizontal };
             var applyAll = new Button { Content = "Apply all power settings", Margin = new Thickness(0, 0, 8, 0) };
             applyAll.Click += (s, a) => { foreach (var f in _saves) f(); Commit("All power", _status); };
             var revert = new Button { Content = "Revert unsaved changes" };
-            revert.Click += (s, a) => { foreach (var f in _loads) f(); _status.Text = "Reverted to the saved values"; };
+            revert.Click += (s, a) => { foreach (var f in _barLoads) f(); _status.Text = "Reverted to the saved values"; };
             barRow.Children.Add(applyAll);
             barRow.Children.Add(revert);
             barRow.Children.Add(_status);
@@ -223,15 +230,15 @@ namespace RogControl
 
         // A settings card: title with Apply and Revert on the right, a short note, then the body (main settings first,
         // Advanced sections last) and the card's own status line last. The bar at the bottom has 'Apply all' and its status.
-        Border Card(string title, string hint, UIElement body, Action save, Action load)
+        Border Card(string title, string hint, UIElement body, Action save, Action load, bool inBar = true)
         {
             var apply = new Button { Content = "Apply" };
             var revert = new Button { Content = "Revert", ToolTip = "Put back the saved values of this card (unsaved changes are lost)" };
             var status = Ui.Status();
             apply.Click += (s, a) => { save(); Commit(title, status); };
             revert.Click += (s, a) => { load(); status.Text = "Reverted to the saved values " + DateTime.Now.ToString("HH:mm:ss"); };
-            _saves.Add(save);
             _loads.Add(load);
+            if (inBar) { _saves.Add(save); _barLoads.Add(load); }
             return Ui.Card(Ui.Stack(Ui.Title(title, apply, revert), string.IsNullOrEmpty(hint) ? null : Ui.Note(hint), body, status));
         }
 
@@ -330,7 +337,7 @@ namespace RogControl
                 s.UseOverlay = _chkOverlay.IsChecked == true; s.WriteBoostToOverlay = _chkBoostOv.IsChecked == true;
                 s.FirmwareModeEnabled = _chkFw.IsChecked == true;
             };
-            return Card("Power profiles", "What Silent, Balanced and Turbo set; 'Don't change' leaves the Windows value alone. Saved app profiles (all settings) are in the General section. Nothing is written while dry run is on.", body, save, load);
+            return Card("Power profiles", "What Silent, Balanced and Turbo set; 'Don't change' leaves the Windows value alone. Saved app profiles (all settings) are in the Profiles section. Nothing is written while dry run is on.", body, save, load);
         }
 
         // ---------- energy saver ----------
@@ -429,7 +436,7 @@ namespace RogControl
             return Card("Automatic switching", "Used in Auto mode. Battery and a low-wattage charger always win over the load triggers. Switching the power manager off goes back to Auto and puts boost, CPU limits, the power mode and the NVIDIA GPU back.", body, save, load);
         }
 
-        // ---------- Windows CPU limits (Eco mode is in the Graphics section) ----------
+        // ---------- Windows CPU limits (shown in Power limits; Eco mode is in Graphics) ----------
         Border BuildExtras()
         {
             var body = Ui.Stack(
@@ -454,10 +461,10 @@ namespace RogControl
                 s.SaverMaxCpuPercent = PI(_tbCapS, 60, 5, 100); s.SaverEpp = PI(_tbEppS, 100, 0, 100);
                 s.PerformanceMaxCpuPercent = PI(_tbCapP, 100, 5, 100); s.PerformanceEpp = PI(_tbEppP, 33, 0, 100);
             };
-            return Card("Windows CPU limits (optional)", "Off by default. A CPU cap slows the whole PC, so leave it off unless you need it.", body, save, load);
+            return Card("Windows CPU limits (optional)", "Off by default. A CPU cap slows the whole PC, so leave it off unless you need it.", body, save, load, false);
         }
 
-        // ---------- games ----------
+        // ---------- games (shown in the Games section) ----------
         Border BuildGames()
         {
             var resetHeavy = new Button { Content = "Default heavy-work list" };
@@ -538,7 +545,7 @@ namespace RogControl
                 s.InstallDetection = _chkInstall.IsChecked == true;
                 s.InstallProcesses = Lines(_tbInstall);
             };
-            return Card("Games and heavy work", "Where to look for games. A game in the manual list always counts as a game while its process runs.", body, save, load);
+            return Card("Games and heavy work", "Where to look for games. A game in the manual list always counts as a game while its process runs.", body, save, load, false);
         }
 
         void ShowInstalled(List<string> games = null)

@@ -13,26 +13,24 @@ namespace RogControl
 {
     // Puts the sections in their final order and the cards that belong together into one section. Runs after every other
     // installer and before Shell.Install (which turns the sections into the one-page layout with the grouped left menu).
-    //   Overview:    Dashboard, Statistics
-    //   Performance: Power, Power limits, CPU and undervolt, Graphics
-    //   Hardware:    Display, Battery, Fans, Keyboard
-    //   App:         General, Updates
-    //   Help:        Self-test and diagnostics, Log, Reset
+    //   Overview:    Dashboard, Profiles, Statistics
+    //   Performance: Power modes, Games, Power limits, CPU and undervolt, Graphics
+    //   Hardware:    Fans, Display, Keyboard, Battery
+    //   App:         General, Updates, Diagnostics and log, Reset
     public static class SectionPlan
     {
         public static readonly string[] Order =
         {
-            "Dashboard", "Statistics",
-            "Power", "Power limits", "CPU and undervolt", "Graphics",
-            "Display", "Battery", "Fans", "Keyboard",
-            "General", "Updates",
-            "Self-test and diagnostics", "Log", "Reset"
+            "Dashboard", "Profiles", "Statistics",
+            "Power modes", "Games", "Power limits", "CPU and undervolt", "Graphics",
+            "Fans", "Display", "Keyboard", "Battery",
+            "General", "Updates", "Diagnostics and log", "Reset"
         };
 
         // Menu group heading shown above the first section of each group.
         public static readonly Dictionary<string, string> GroupStart = new Dictionary<string, string>
         {
-            { "Dashboard", "Overview" }, { "Power", "Performance" }, { "Display", "Hardware" }, { "General", "App" }, { "Self-test and diagnostics", "Help" }
+            { "Dashboard", "Overview" }, { "Power modes", "Performance" }, { "Fans", "Hardware" }, { "General", "App" }
         };
 
         public static void Apply(MainWindow w)
@@ -42,8 +40,36 @@ namespace RogControl
                 var tabs = App.FindTabs(w);
                 if (tabs == null) return;
 
-                // CPU and undervolt: statistics, chip quality, the Curve Optimizer settings, start-up safety, the Curve
-                // Optimizer test, then the single-core and all-core tests.
+                Step("Profiles", () => tabs.Items.Add(new TabItem { Header = "Profiles", Content = Page(new ProfileCard(w)) }));
+
+                // Power modes: the Power tab without its CPU limits (they go to Power limits) and game lists (own section).
+                Step("Power modes", () =>
+                {
+                    var power = Tab(tabs, "Power");
+                    var view = power != null ? power.Content as PowerView : null;
+                    if (view == null) { Log.Warn("Sections: Power view not found; Games and Windows CPU limits not placed"); return; }
+                    power.Header = "Power modes";
+                    tabs.Items.Add(new TabItem { Header = "Games", Content = Page(view.GamesCard) });
+                    var limitsTab = Tab(tabs, "Power limits");
+                    var limits = limitsTab != null ? Find<PowerLimitsView>(limitsTab.Content as DependencyObject) : null;
+                    if (limits != null) limits.Children.Add(view.CpuLimitsCard);
+                    else tabs.Items.Add(new TabItem { Header = "Power limits", Content = Page(view.CpuLimitsCard) });
+                });
+
+                // Statistics: the recordings and graphs, then the per-core statistics of the CPU view.
+                Step("Statistics", () =>
+                {
+                    var cpu = Tab(tabs, "CPU");
+                    var view = cpu != null ? Find<CpuTestView>(cpu.Content as DependencyObject) : null;
+                    if (view == null) { Log.Warn("Sections: CPU view not found; Core statistics not placed"); return; }
+                    var statsTab = Tab(tabs, "Statistics");
+                    var stats = statsTab != null ? Find<StatsView>(statsTab.Content as DependencyObject) : null;
+                    if (stats != null) stats.Children.Add(view.CoreStatsCard);
+                    else tabs.Items.Add(new TabItem { Header = "Statistics", Content = Page(view.CoreStatsCard) });
+                });
+
+                // CPU and undervolt: chip quality, the Curve Optimizer settings, start-up safety, the Curve Optimizer test,
+                // then the single-core and all-core tests.
                 Step("CPU and undervolt", () =>
                 {
                     var cpu = Tab(tabs, "CPU");
@@ -51,7 +77,7 @@ namespace RogControl
                     cpu.Header = "CPU and undervolt";
                     var view = Find<CpuTestView>(cpu.Content as DependencyObject);
                     if (view == null) { Log.Warn("Sections: CPU view not found; Curve Optimizer and start-up safety cards not placed"); return; }
-                    int at = Math.Min(2, view.Children.Count);
+                    int at = Math.Min(1, view.Children.Count);
                     view.Children.Insert(at, new CurveOptimizerCard(w.Engine));
                     view.Children.Insert(at + 1, new StartupSafetyCard(w));
                     var tests = view.Children.OfType<FrameworkElement>().FirstOrDefault(c => TitleOf(c) == "Core tests");
@@ -62,14 +88,16 @@ namespace RogControl
                 Step("Updates", () => tabs.Items.Add(new TabItem { Header = "Updates", Content = Page(new UpdateCard(w), new PrerequisitesCard(w)) }));
                 Step("Reset", () => tabs.Items.Add(new TabItem { Header = "Reset", Content = Page(new ResetCard(w), new ResetAllCard(w)) }));
 
-                // General: the app's own settings; the verbose log joins them.
-                Step("General", () =>
+                // Diagnostics and log: self-test, diagnostics, then the log with its verbose switch (the old Log tab).
+                Step("Diagnostics and log", () =>
                 {
-                    var general = Tab(tabs, "General");
-                    var genPanel = general != null ? Find<ProfileCard>(general.Content as DependencyObject) : null;
-                    var genStack = genPanel != null ? genPanel.Parent as StackPanel : null;
-                    if (genStack != null) genStack.Children.Add(new LoggingCard(w));
-                    else Log.Warn("Sections: General section layout not recognised; log card not placed");
+                    var diagTab = Tab(tabs, "Diagnostics and log");
+                    var diag = diagTab != null ? diagTab.Content as Panel : null;
+                    var logTab = Tab(tabs, "Log");
+                    if (diag == null || logTab == null) { Log.Warn("Sections: Diagnostics or Log not found; the log keeps its own section"); return; }
+                    logTab.Content = null;
+                    tabs.Items.Remove(logTab);
+                    diag.Children.Add(new LoggingCard(w, w.tbLog));
                 });
 
                 // Dashboard: the Auto / Silent / Balanced / Turbo bar under the profile picker.
@@ -103,12 +131,12 @@ namespace RogControl
                 var t = items.FirstOrDefault(x => x.Header as string == name);
                 if (t != null) { tabs.Items.Add(t); items.Remove(t); }
             }
-            // Anything not in the plan goes before Help, so nothing is lost.
-            int help = tabs.Items.OfType<TabItem>().ToList().FindIndex(x => x.Header as string == "Self-test and diagnostics");
+            // Anything not in the plan goes before Diagnostics and log, so nothing is lost.
+            int before = tabs.Items.OfType<TabItem>().ToList().FindIndex(x => x.Header as string == "Diagnostics and log");
             foreach (var t in items)
             {
-                Log.Warn("Section '" + t.Header + "' is not in the section plan; placed before Help");
-                if (help >= 0) tabs.Items.Insert(help++, t); else tabs.Items.Add(t);
+                Log.Warn("Section '" + t.Header + "' is not in the section plan; placed before Diagnostics and log");
+                if (before >= 0) tabs.Items.Insert(before++, t); else tabs.Items.Add(t);
             }
         }
 
@@ -150,7 +178,7 @@ namespace RogControl
         }
     }
 
-    // Graphics: ASUS Eco mode (NVIDIA GPU off in Silent). Applied like the Power section's cards.
+    // Graphics: ASUS Eco mode (NVIDIA GPU off in Silent). Applied like the Power modes section's cards.
     public class EcoCard : Border
     {
         readonly MainWindow _w;
@@ -215,21 +243,24 @@ namespace RogControl
         void Load() { _poll.Text = _w.Engine.Settings.GpuPollSeconds.ToString(CultureInfo.InvariantCulture); }
     }
 
-    // General: log detail. Saved when ticked.
+    // Diagnostics and log: the log itself and its level of detail (saved when ticked).
     public class LoggingCard : Border
     {
         readonly MainWindow _w;
         readonly CheckBox _verbose = Ui.Check("Verbose log (adds debug detail such as sensor and powercfg readbacks)");
 
-        public LoggingCard(MainWindow w)
+        public LoggingCard(MainWindow w, TextBox log)
         {
             _w = w;
             GeneralExtras.Style(this);
+            log.Height = 460;
+            log.Margin = new Thickness(0, 8, 0, 0);
             _verbose.Click += (s, a) => { _w.Engine.Settings.VerboseLog = _verbose.IsChecked == true; _w.Engine.SettingsChanged(); };
             Child = Ui.Stack(
                 Ui.Title("Log"),
-                Ui.Note("The log is in the Log section and in %ProgramData%\\RogControl\\log.txt."),
-                _verbose);
+                Ui.Note("The log is also saved in %ProgramData%\\RogControl\\log.txt."),
+                _verbose,
+                log);
             SettingsEvents.Replaced += Load;
             Load();
         }
@@ -252,7 +283,7 @@ namespace RogControl
         }
     }
 
-    // Dashboard: Auto / Silent / Balanced / Turbo, the same control as the Power section's Mode card (Views/ModeSelector.cs).
+    // Dashboard: Auto / Silent / Balanced / Turbo, the same control as the Power modes section's Mode card (Views/ModeSelector.cs).
     public class ModeBar : Border
     {
         readonly MainWindow _w;

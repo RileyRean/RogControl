@@ -115,7 +115,7 @@ namespace RogControl.Services
             if (max != null && (max[0] < 100 || max[1] < 100) && !saver)
                 findings.Add("Maximum processor state is below 100% (" + Fmt(max) + ") although RogControl is not in saver. Another program or a stale setting is limiting the CPU. Re-apply settings or check the ASUS software below.");
             if (max != null && (max[0] < 100 || max[1] < 100) && saver && e.Game != null)
-                findings.Add("A game is running while a CPU cap is active (" + Fmt(max) + "). Tick 'Never limit the CPU in Silent while a game is running' in the Power section (Automatic switching).");
+                findings.Add("A game is running while a CPU cap is active (" + Fmt(max) + "). Tick 'Never limit the CPU in Silent while a game is running' in the Power modes section (Automatic switching).");
             if (saver && e.Game != null)
                 findings.Add("RogControl is in Silent while a game runs. Reason: " + e.Power.Reason + ". A wrongly detected low-wattage or USB-C charger can cause this.");
             if (boost != null && (boost[0] == 0 || boost[1] == 0) && !saver)
@@ -129,7 +129,7 @@ namespace RogControl.Services
             if (e.Power.DgpuOff)
                 findings.Add("The NVIDIA GPU is switched off (Eco mode).");
             if (esOn == true && (e.Game != null || e.Heavy != null))
-                findings.Add("Windows energy saver is on while " + (e.Game != null ? "a game" : "heavy work") + " runs. It slows the CPU; turn it off in Quick Settings" + (s.UseEnergySaver ? " (RogControl switches it off at the next change)." : " or tick 'Windows energy saver' in the Power section so RogControl manages it."));
+                findings.Add("Windows energy saver is on while " + (e.Game != null ? "a game" : "heavy work") + " runs. It slows the CPU; turn it off in Quick Settings" + (s.UseEnergySaver ? " (RogControl switches it off at the next change)." : " or tick 'Windows energy saver' in the Power modes section so RogControl manages it."));
             if (TuningGuard.SuspectedCrash)
                 findings.Add("The PC went down while undervolt or power limits were active. If it happens again, make the Curve Optimizer values less negative.");
             if (findings.Count == 0)

@@ -50,13 +50,14 @@ namespace RogControl
                 var tabs = App.FindTabs(w);
                 if (tabs == null) { Log.Warn("Extra tabs not added: tab control not found"); return; }
                 var engine = w.Engine;
-                InsertBeforeLast(tabs, "Self-test and diagnostics", SelfTestAndDiagnostics(tabs, engine));
+                InsertBeforeLast(tabs, "Diagnostics and log", SelfTestAndDiagnostics(tabs, engine));
                 DashboardLayout.Apply(w, tabs);
             }
             catch (Exception ex) { Log.Error("Installing the extra tabs failed: " + ex); }
         }
 
         // One section for both: the Self-test card (taken out of its own tab) above the Diagnostics card, report and warnings.
+        // SectionPlan adds the log at the end.
         static UIElement SelfTestAndDiagnostics(TabControl tabs, Engine engine)
         {
             var page = new StackPanel { Margin = new Thickness(18) };
@@ -174,7 +175,7 @@ namespace RogControl
         }
     }
 
-    // Diagnostics (in the Self-test and diagnostics section): one card with the main actions (run, copy report) and the rarely used log tools folded away,
+    // Diagnostics (in the Diagnostics and log section): one card with the main actions (run, copy report) and the rarely used log tools folded away,
     // then the report and the live list of warnings and errors filling the rest of the tab.
     public class DiagnosticsView : UserControl
     {
@@ -208,7 +209,7 @@ namespace RogControl
                 Ui.Title("Diagnostics", _run, copyReport),
                 Ui.Note("Press 'Run diagnostics' while the slowdown or stutter is happening, then copy the report."),
                 Ui.Advanced(Ui.Stack(
-                    Ui.Note("The log files are kept in the log folder. Turn on the verbose log (General section) for more detail."),
+                    Ui.Note("The log files are kept in the log folder. Turn on the verbose log (Log card below) for more detail."),
                     Ui.Buttons(copyLog, folder)), "More log tools"),
                 _status));
             card.Margin = new Thickness(0, 0, 0, 4);
@@ -282,7 +283,7 @@ namespace RogControl
                 string r = await Task.Run(() => DiagnosticsService.BuildReport(_e));
                 _report.Text = r;
                 _status.Text = "Done " + DateTime.Now.ToString("HH:mm:ss");
-                Log.Info("Diagnostics report generated from the Self-test and diagnostics section");
+                Log.Info("Diagnostics report generated from the Diagnostics and log section");
             }
             catch (Exception ex)
             {

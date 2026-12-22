@@ -101,7 +101,7 @@ namespace RogControl.Services
         }
 
         // Reads the Steam libraries under steam (libraryfolders.vdf) and the installed games (appmanifest_*.acf). No settings
-        // are read or changed, so the Power section can also scan a folder that is typed but not applied yet.
+        // are read or changed, so the Games section can also scan a folder that is typed but not applied yet.
         public static void ScanSteam(string steam, out List<string> roots, out List<string> installed)
         {
             roots = new List<string>();

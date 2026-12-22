@@ -221,7 +221,7 @@ namespace RogControl.Services
             l.Add(Check(PWR, "Windows power mode", () =>
             {
                 string pm = PowerNative.PowerModeName();
-                return pm != null ? P("In effect: " + pm) : W("Windows did not report the power mode", "Turn off 'Switch the Windows power mode' in the Power section");
+                return pm != null ? P("In effect: " + pm) : W("Windows did not report the power mode", "Turn off 'Switch the Windows power mode' in the Power modes section");
             }));
             l.Add(Check(PWR, "Energy saver control", () =>
             {
@@ -266,7 +266,7 @@ namespace RogControl.Services
 
             l.Add(Check(GAM, "Steam folder and libraries", () =>
             {
-                if (!Directory.Exists(s.SteamPath)) return W("Steam folder not found: " + s.SteamPath, "Fix the Steam folder in the Power section (Games and heavy work)");
+                if (!Directory.Exists(s.SteamPath)) return W("Steam folder not found: " + s.SteamPath, "Fix the Steam folder in the Games section");
                 string vdf = System.IO.Path.Combine(s.SteamPath, "steamapps", "libraryfolders.vdf");
                 if (!File.Exists(vdf)) return W("libraryfolders.vdf not found", "Check the Steam folder path");
                 return P(_e.Games.RootCount + " folders watched, " + _e.Games.Installed.Count + " Steam games installed");

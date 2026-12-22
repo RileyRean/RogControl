@@ -109,7 +109,7 @@ namespace RogControl.Services
             }
 
             if (target < 100 && !dry && !s.ChargeBypassTest && !SelfTestGate.ChargeOk(s))
-                return status + " - LOCKED: pass the battery write test (Self-test and diagnostics section) or tick the bypass box in the Battery section";
+                return status + " - LOCKED: pass the battery write test (Diagnostics and log section) or tick the bypass box in the Battery section";
 
             bool recheck = s.EnforceMinutes > 0 && _lastApplied >= 0 && (DateTime.Now - AppliedAt).TotalMinutes >= s.EnforceMinutes;
             if (target != _lastApplied || recheck || lift)
