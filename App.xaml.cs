@@ -28,6 +28,8 @@ namespace RogControl
             Places.Build(_win);
             // After the layout: translates every text of the window (cards built later are translated when they load).
             Loc.Apply(_win);
+            // What the laptop and the screen can do; the pages hide what is missing as soon as it is known.
+            SystemCheck.Start(_win.Engine);
             Updater.Start();
             PrerequisiteService.Start(_win.Engine);
             CoreTuner.Init(_win.Engine);
@@ -98,6 +100,7 @@ namespace RogControl
         {
             if (Updater != null) Updater.Dispose();
             PrerequisiteService.Stop();
+            SystemCheck.Stop();
             CoreTuner.Shutdown();
             Recorder.Shutdown();
             if (_tray != null) _tray.Dispose();

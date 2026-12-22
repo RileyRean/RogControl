@@ -103,6 +103,14 @@ namespace RogControl.Services
             catch (Exception ex) { return "FAIL: " + ex.Message; }
         }
 
+        // For the hardware check: how many ASUS HID devices there are and how many of them have the lighting report. Sends nothing.
+        public static void Count(out int all, out int lighting)
+        {
+            Forget();
+            all = DeviceList.Local.GetHidDevices(AsusVid).Count();
+            lighting = With(ReportType.Feature, AuraId).Count;
+        }
+
         public string Test()
         {
             try

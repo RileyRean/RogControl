@@ -13,19 +13,20 @@ namespace RogControl
     // Checks whether this laptop has an ASUS Mini-LED (local dimming) control and offers to switch it, plus panel overdrive.
     // Endpoints as in G-Helper (Display/ScreenControl.cs): Mini-LED 0x0005001E (two states) or 0x0005002E (three states, newer models),
     // overdrive 0x00050019 when 0x00050020 reports support. A laptop without Mini-LED answers neither Mini-LED endpoint.
+    // The whole card is hidden when the hardware check finds neither (Views/Places.cs); one missing part shows no line of its own.
     // While Windows HDR is on, the panel ignores the dimming switch (reported by G-Helper users).
     public class BacklightCard : Border
     {
-        const uint Miniled1 = 0x0005001E;
-        const uint Miniled2 = 0x0005002E;
+        const uint Miniled1 = SystemCheck.DevMiniLed1;
+        const uint Miniled2 = SystemCheck.DevMiniLed2;
         const uint Overdrive = 0x00050019;
-        const uint OverdriveSupport = 0x00050020;
+        const uint OverdriveSupport = SystemCheck.DevOverdriveSupport;
         readonly MainWindow _w;
-        readonly TextBlock _state = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
+        readonly TextBlock _state = Ui.HideEmpty(new TextBlock { Foreground = Ui.Text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) });
         readonly TextBlock _panel = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
         readonly TextBlock _note = Ui.Status();
         readonly WrapPanel _buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-        readonly TextBlock _odState = Ui.HideEmpty(new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
+        readonly TextBlock _odState = Ui.HideEmpty(new TextBlock { Foreground = Ui.Text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
         readonly WrapPanel _odButtons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         uint _endpoint;
 
@@ -93,7 +94,8 @@ namespace RogControl
             else
             {
                 _endpoint = 0;
-                _state.Text = "No local dimming on this laptop: the firmware answered neither Mini-LED control (" + Raw(m1) + ", " + Raw(m2) + "). The panel has no dimming zones.";
+                bool unknown = m1 == int.MinValue || m2 == int.MinValue;
+                _state.Text = unknown ? "The firmware did not answer whether this laptop has local dimming." : "";
             }
 
             if (acpi.DeviceGet(OverdriveSupport) == 1)
@@ -103,7 +105,6 @@ namespace RogControl
                 _odButtons.Children.Add(Btn("Overdrive on", () => SetOverdrive(1)));
                 _odButtons.Children.Add(Btn("Overdrive off", () => SetOverdrive(0)));
             }
-            else _odState.Text = "Panel overdrive: not offered by this laptop's firmware.";
         }
 
         static string Raw(int v) { return v == int.MinValue ? "no answer" : v.ToString(); }

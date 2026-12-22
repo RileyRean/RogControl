@@ -35,8 +35,12 @@ namespace RogControl
         readonly ComboBox _mBatt = Cell("Silent", "Same as plugged in"), _mLow = Cell("Silent", "Same as a strong charger"), _mIdle = Cell("Silent", "Balanced"),
             _mGame = Cell("Turbo", "Not detected"), _mHeavy = Cell("Turbo", "Not detected");
         readonly ComboBox[] _hz = { Cell(), Cell(), Cell(), Cell() };
-        readonly int[] _hzLoaded = new int[4];
+        // The saved or picked rate per situation (0 = highest). The boxes show only rates the screen offers, so a saved rate it
+        // does not have appears as the one used instead; the saved value stays until another one is picked.
+        readonly int[] _hzWant = new int[4];
         string _hzItems = "";
+        bool _hzFilling;
+        readonly TextBlock _hzNote = Ui.Status();
         readonly TextBlock _hzHeavy = CellText("Same as everyday");
         readonly TextBlock[] _es = { CellText(""), CellText(""), CellText(""), CellText(""), CellText("") };
         readonly TextBlock _state = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
@@ -51,6 +55,9 @@ namespace RogControl
         readonly CheckBox _chkCap = Ui.Check("Limit the processor through Windows: cap the maximum processor state and set the energy preference");
         readonly TextBox _tbCapS = Ui.Number(), _tbEppS = Ui.Number(), _tbCapP = Ui.Number(), _tbEppP = Ui.Number();
         readonly TextBlock _check = Ui.Status();
+        readonly Grid _modes = new Grid();
+        readonly TextBlock _fwNote = Ui.Note("The ASUS firmware mode is the same control G-Helper uses (experimental)."),
+            _ecoNote = Ui.Note("Eco switches the NVIDIA GPU off in Silent and on again when a game starts; a game that is already running stays on the AMD graphics until you restart it. Eco is not possible in Ultimate GPU mode.");
 
         // Energy saver
         readonly CheckBox _chkEsSilent = Ui.Check("Only in Silent (off in Balanced and Turbo)");
@@ -71,6 +78,7 @@ namespace RogControl
         readonly CheckBox _chkNoCap = Ui.Check("In Silent, use Turbo's settings while a game or heavy work is running");
         readonly CheckBox _gamePref = Ui.Check("Games use the NVIDIA GPU (Windows graphics preference). Saved at once.");
         readonly TextBlock _gamePrefState = Ui.Status();
+        StackPanel _gamePrefBox;
         readonly TextBox _tbSteam = new TextBox { VerticalContentAlignment = VerticalAlignment.Center };
         readonly TextBox _tbFolders = Lines(80), _tbManual = Lines(80), _tbIgnore = Lines(80), _tbHeavy = Lines(140), _tbInstall = Lines(140);
         readonly CheckBox _chkInstall = Ui.Check("Installations and updates count as heavy work while they work, so they do not lag");
@@ -89,6 +97,8 @@ namespace RogControl
             SettingsEvents.Reloading += Load;
             // The engine went back to Auto because the power manager was switched off.
             _e.ModeReset += () => Dispatcher.BeginInvoke(new Action(() => { _w.SetMode(_e.Mode); UpdateLive(); }));
+            SystemCheck.Changed += () => Dispatcher.BeginInvoke(new Action(() => { ShowSupported(); UpdateLive(); }));
+            ShowSupported();
             GpuPreference.Changed += () => Dispatcher.BeginInvoke(new Action(ShowGamePref));
             _timer.Tick += (s, a) => { if (Shell.OnScreen(this)) UpdateLive(); };
             _timer.Start();
@@ -223,11 +233,23 @@ namespace RogControl
             Put(_table, _hzHeavy, 2, 5);
             for (int i = 0; i < 5; i++) Put(_table, _es[i], 3, i + 1);
             foreach (var c in new[] { _mBatt, _mLow, _mIdle, _mGame, _mHeavy }) { c.VerticalAlignment = VerticalAlignment.Center; c.SelectionChanged += (s, a) => ShowCells(); }
-            foreach (var c in _hz) c.VerticalAlignment = VerticalAlignment.Center;
+            for (int i = 0; i < 4; i++)
+            {
+                int k = i;
+                _hz[i].VerticalAlignment = VerticalAlignment.Center;
+                _hz[i].SelectionChanged += (s, a) =>
+                {
+                    var item = _hz[k].SelectedItem as ComboBoxItem;
+                    if (_hzFilling || item == null) return;
+                    _hzWant[k] = (int)item.Tag;
+                    ShowHzNote();
+                };
+            }
             _chkEsSilent.Click += (s, a) => ShowCells();
 
             return Ui.Card(Ui.Stack(
                 _table,
+                _hzNote,
                 _state,
                 Ui.Note("A game on battery stays in Silent, but gets Turbo's settings and the gaming refresh rate. A weak charger keeps its own refresh rate."),
                 Ui.Advanced(Ui.Stack(
@@ -244,34 +266,75 @@ namespace RogControl
 
         static void Label(ComboBox c, string what, string where) { AutomationProperties.SetName(c, what + ", " + where); }
 
-        // The refresh rates the screen offers, plus the values in use (a typed or older value is never lost).
+        // Only the refresh rates the screen in use offers. While they are not known, the saved values.
         void FillHz()
         {
-            List<int> rates;
-            try { rates = _e.Display.Rates.ToList(); } catch { return; }
-            string key = string.Join(",", rates) + "/" + string.Join(",", _hzLoaded) + Loc.Language;
-            if (key == _hzItems) return;
-            _hzItems = key;
-            for (int i = 0; i < 4; i++)
+            // The service replaces its list, it never edits it.
+            var rates = _e.Display.Rates;
+            string key = (rates.Count > 0 ? string.Join(",", rates) : "saved " + string.Join(",", _hzWant)) + "/" + Loc.Language;
+            if (key != _hzItems)
             {
-                int keep = Hz(i);
-                var c = _hz[i];
-                c.Items.Clear();
-                c.Items.Add(new ComboBoxItem { Content = Loc.T("Highest"), Tag = 0 });
-                foreach (int r in rates.Concat(new[] { keep, _hzLoaded[i] }).Where(x => x > 0).Distinct().OrderByDescending(x => x)) c.Items.Add(new ComboBoxItem { Content = r + " Hz", Tag = r });
-                Pick(c, keep);
+                _hzItems = key;
+                _hzFilling = true;
+                try
+                {
+                    foreach (var c in _hz)
+                    {
+                        c.Items.Clear();
+                        c.Items.Add(new ComboBoxItem { Content = Loc.T("Highest"), Tag = 0 });
+                        foreach (int r in SupportRules.Choices(rates, _hzWant)) c.Items.Add(new ComboBoxItem { Content = r + " Hz", Tag = r });
+                    }
+                }
+                finally { _hzFilling = false; }
+                PickHz();
             }
         }
 
-        int Hz(int i)
+        // Selects what stands for the saved values.
+        void PickHz()
         {
-            var item = _hz[i].SelectedItem as ComboBoxItem;
-            return item == null ? _hzLoaded[i] : (int)item.Tag;
+            _hzFilling = true;
+            try
+            {
+                for (int i = 0; i < 4; i++)
+                {
+                    int shown = SupportRules.Shown(_e.Display.Rates, _hzWant[i]);
+                    _hz[i].SelectedItem = _hz[i].Items.OfType<ComboBoxItem>().FirstOrDefault(x => (int)x.Tag == shown);
+                }
+            }
+            finally { _hzFilling = false; }
+            ShowHzNote();
         }
 
-        static void Pick(ComboBox c, int hz)
+        void ShowHzNote()
         {
-            c.SelectedItem = c.Items.OfType<ComboBoxItem>().FirstOrDefault(x => (int)x.Tag == hz);
+            var rates = _e.Display.Rates;
+            var missing = rates.Count == 0 ? new List<int>() : _hzWant.Where(x => x > 0 && !rates.Contains(x)).Distinct().OrderByDescending(x => x).ToList();
+            _hzNote.Text = SupportRules.Switching(rates) == Support.No ? Loc.F("This screen has only one refresh rate ({0} Hz), so there is none to choose.", rates[0])
+                : missing.Count > 0 ? Loc.F("This screen does not offer {0} Hz, so the table shows the rate used instead. The saved choice is kept for a screen that has it.", string.Join(", ", missing))
+                : "";
+        }
+
+        // Hides the rows and settings for parts this laptop does not have (Services/SystemCheck.cs). Hidden controls keep their
+        // values, so Collect writes them back unchanged.
+        void ShowSupported()
+        {
+            var c = SystemCheck.Now;
+            RowShown(_table, 2, c.RateSwitching);
+            RowShown(_modes, 3, c.FirmwareMode);
+            RowShown(_modes, 4, c.Eco);
+            Shown(_fwNote, c.FirmwareMode);
+            Shown(_ecoNote, c.Eco);
+            Shown(_chkUsbC, c.ChargerType);
+            Shown(_gamePrefBox, c.Nvidia);
+        }
+
+        static void Shown(UIElement el, Support s) { el.Visibility = s == Support.No ? Visibility.Collapsed : Visibility.Visible; }
+
+        static void RowShown(Grid g, int row, Support s)
+        {
+            g.RowDefinitions[row].MinHeight = s == Support.No ? 0 : 52;
+            foreach (UIElement el in g.Children) if (Grid.GetRow(el) == row) Shown(el, s);
         }
 
         // The cells that follow from others: what energy saver does, and which cells count at all.
@@ -286,6 +349,8 @@ namespace RogControl
             bool silentOnly = _chkEsSilent.IsChecked == true;
             Func<ComboBox, bool> saves = c => !silentOnly || c.SelectedIndex == 0 || (c != _mIdle && _mIdle.SelectedIndex == 0);
             string[] t = { saves(_mBatt) ? "On" : "Off", saves(_mLow) ? "On" : "Off", saves(_mIdle) ? "On" : "Off", "Off", "Off" };
+            // Older Windows versions have energy saver only on battery.
+            if (SystemCheck.Now.SaverOnAc == Support.No) for (int i = 1; i < 3; i++) if (t[i] == "On") t[i] = "Needs Windows 11 24H2";
             for (int i = 0; i < 5; i++) { _es[i].Text = Loc.T(es ? t[i] : "Left to Windows"); _es[i].Foreground = es ? Ui.Text : Ui.Muted; }
         }
 
@@ -317,7 +382,7 @@ namespace RogControl
 
         Border BuildModes()
         {
-            var grid = new Grid();
+            var grid = _modes;
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
             for (int i = 0; i < 3; i++) grid.ColumnDefinitions.Add(new ColumnDefinition());
             for (int r = 0; r < 5; r++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = r == 0 ? 0 : 52 });
@@ -372,7 +437,9 @@ namespace RogControl
             return Ui.Card(Ui.Stack(
                 Ui.Title("What each mode does"),
                 grid,
-                Ui.Note("'Don't change' leaves the Windows value alone. The ASUS firmware mode is the same control G-Helper uses (experimental). Eco switches the NVIDIA GPU off in Silent and on again when a game starts; a game that is already running stays on the AMD graphics until you restart it. Eco is not possible in Ultimate GPU mode."),
+                Ui.Note("'Don't change' leaves the Windows value alone."),
+                _fwNote,
+                _ecoNote,
                 Ui.Advanced(Ui.Stack(
                     _chkBoostOv,
                     _chkCap,
@@ -428,6 +495,12 @@ namespace RogControl
                 ShowGamePref();
             };
 
+            _gamePrefBox = Ui.Stack(
+                Ui.Section("Games and the NVIDIA GPU"),
+                _gamePref,
+                _gamePrefState,
+                Ui.Note("Each detected game gets 'High performance' in the Windows graphics settings, the same setting Windows writes. It counts from the next start of the game. RogControl writes each game once; if you change a game's setting in Windows afterwards, your choice stays. Switching this off puts back the values from before."));
+
             return Ui.Card(Ui.Stack(
                 Ui.Title("How a situation is recognised"),
                 Ui.Advanced(Ui.Stack(
@@ -449,10 +522,7 @@ namespace RogControl
                     Label("Ignored programs (never count as a game, for example Wallpaper Engine)"),
                     _tbIgnore,
                     installedFold,
-                    Ui.Section("Games and the NVIDIA GPU"),
-                    _gamePref,
-                    _gamePrefState,
-                    Ui.Note("Each detected game gets 'High performance' in the Windows graphics settings, the same setting Windows writes. It counts from the next start of the game. RogControl writes each game once; if you change a game's setting in Windows afterwards, your choice stays. Switching this off puts back the values from before.")),
+                    _gamePrefBox),
                     "Games"),
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("Benchmarks, rendering, encoding and stress tests. While one of these runs, Auto uses Turbo and energy saver stays off, like for a game. One program per line, without .exe; a name ending in * matches every name that starts with it."),
@@ -502,9 +572,9 @@ namespace RogControl
             _mBatt.SelectedIndex = s.SaverOnBattery ? 0 : 1; _mLow.SelectedIndex = s.SaverOnLowCharger ? 0 : 1;
             _mIdle.SelectedIndex = string.Equals(s.AutoIdleProfile, "balanced", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
             _mGame.SelectedIndex = s.GameDetectionEnabled ? 0 : 1; _mHeavy.SelectedIndex = s.HeavyAppDetection ? 0 : 1;
-            _hzLoaded[0] = Math.Max(0, s.HzOnBattery); _hzLoaded[1] = Math.Max(0, s.HzLowCharger); _hzLoaded[2] = Math.Max(0, s.HzNormal); _hzLoaded[3] = Math.Max(0, s.HzGaming);
+            _hzWant[0] = Math.Max(0, s.HzOnBattery); _hzWant[1] = Math.Max(0, s.HzLowCharger); _hzWant[2] = Math.Max(0, s.HzNormal); _hzWant[3] = Math.Max(0, s.HzGaming);
             FillHz();
-            for (int i = 0; i < 4; i++) Pick(_hz[i], _hzLoaded[i]);
+            PickHz();
 
             SetBoost(_bSaver, s.SaverBoostWrite, s.SaverBoostMode);
             SetBoost(_bBal, s.BalancedBoostWrite, s.BalancedBoostMode);
@@ -547,7 +617,7 @@ namespace RogControl
             s.SaverOnBattery = _mBatt.SelectedIndex == 0; s.SaverOnLowCharger = _mLow.SelectedIndex == 0;
             s.AutoIdleProfile = _mIdle.SelectedIndex == 1 ? "balanced" : "silent";
             s.GameDetectionEnabled = _mGame.SelectedIndex == 0; s.HeavyAppDetection = _mHeavy.SelectedIndex == 0;
-            s.HzOnBattery = Hz(0); s.HzLowCharger = Hz(1); s.HzNormal = Hz(2); s.HzGaming = Hz(3);
+            s.HzOnBattery = _hzWant[0]; s.HzLowCharger = _hzWant[1]; s.HzNormal = _hzWant[2]; s.HzGaming = _hzWant[3];
 
             s.SaverBoostWrite = _bSaver.SelectedIndex > 0; if (_bSaver.SelectedIndex > 0) s.SaverBoostMode = _bSaver.SelectedIndex - 1;
             s.BalancedBoostWrite = _bBal.SelectedIndex > 0; if (_bBal.SelectedIndex > 0) s.BalancedBoostMode = _bBal.SelectedIndex - 1;

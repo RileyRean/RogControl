@@ -2,7 +2,18 @@
 
 What changed in each version, newest first. The text of a version can be copied into its GitHub release.
 
-## Next release (after 29.0.0)
+## 30.0.1
+
+RogControl now checks what the laptop and the screen can do, and shows only that. Not yet run on a real laptop.
+
+- **Hardware check at every start**, also the first one after setup: refresh rates of the main screen, energy saver while plugged in, ASUS firmware mode, NVIDIA GPU, Eco, GPU mode switch, third fan, local dimming, panel overdrive, battery, USB-C charger detection and keyboard lighting. It only reads, so it also runs in dry run.
+- **Refresh rates:** the table in Automation offers only rates the main screen has. Before, a saved rate such as 60 Hz stayed in the list even when the screen did not offer it. A saved rate the screen does not have shows as the rate used instead, with a line that says so. A screen with a single rate hides the row. Connecting another screen updates the list.
+- **Hidden when missing:** the third fan and its curve, local dimming and overdrive, the GPU mode switch, NVIDIA settings, Eco, the ASUS firmware mode, the USB-C charger rule, battery cards and keyboard lighting. Your saved values are not changed. A part that could not be checked, for example because the ASUS driver is not open, stays visible.
+- **What this laptop supports** is a new card in Settings, App, with the result and a **Check again** button. The Diagnostics report and the log have it too.
+- Before Windows 11 24H2, the energy saver row says that energy saver while plugged in needs 24H2.
+- Fixed: the state of panel overdrive was written in black on the dark card.
+
+## 30.0.0
 
 A completely new window. No setting was removed. Not yet run on a real laptop, so keep dry run on for the first start.
 

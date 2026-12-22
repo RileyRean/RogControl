@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using RogControl.Services;
@@ -42,21 +43,25 @@ namespace RogControl
                 Page("Undervolt", () => new CurveOptimizerCard(e), () => new StartupSafetyCard(w), () => cpu));
 
             Shell.AddPlace(w, "Laptop", LaptopIcon, "Laptop", null, Pair("",
-                Column("Screen", () => new VrrCard(w), () => new BacklightCard(w), () => new DisplayColorCard(w)),
-                Column("Graphics", () => new GpuModeCard(w), () => new GpuSensorCard(w)),
-                Column("Battery", () => Take(w.cardHealth), () => Take(w.cardCharge)),
-                Column("Keyboard", () => new FnKeysCard(w), () => KeyboardCard(w))));
+                Column("Screen", () => new VrrCard(w), () => Needs(new BacklightCard(w), c => SupportRules.Any(c.LocalDimming, c.Overdrive)), () => new DisplayColorCard(w)),
+                Column("Graphics", () => Needs(new GpuModeCard(w), c => c.Mux), () => Needs(new GpuSensorCard(w), c => c.Nvidia)),
+                Column("Battery", () => Needs(Take(w.cardHealth), c => c.Battery), () => Needs(Take(w.cardCharge), c => c.Battery)),
+                Column("Keyboard", () => new FnKeysCard(w), () => Needs(KeyboardCard(w), c => c.Lighting))));
 
             Shell.AddPlace(w, "History", HistoryIcon, "History", null,
                 Page("Graphs", () => new StatsView(w)),
                 Page("CPU cores", () => new CoresView(e), () => cpu == null ? null : cpu.CoreStatsCard));
 
             Shell.AddPlace(w, "Settings", SettingsIcon, "Settings", null,
-                Page("App", () => new LanguageCard(w), () => Take(w.cardGeneral)),
+                Page("App", () => new LanguageCard(w), () => Take(w.cardGeneral), () => new SupportCard()),
                 Page("Profiles", () => new ProfileCard(w)),
                 Page("Updates", () => new UpdateCard(w), () => new PrerequisitesCard(w)),
                 Page("When something is wrong", () => Ui.Card(new SelfTestView()), () => new DiagnosticsView(e), () => new LoggingCard(w, w.tbLog)),
                 Page("Undo", () => new ResetCard(w), () => new ResetAllCard(w)));
+
+            // After every card, so the groups see which of their cards are hidden.
+            SystemCheck.Changed += () => w.Dispatcher.BeginInvoke(new Action(ShowSupported));
+            ShowSupported();
 
             Shell.Finish(w);
             Try("rail", () => { w.RailHost.Children.Add(new RailStatus(w)); return null; });
@@ -64,6 +69,19 @@ namespace RogControl
             // Last: it reads every view's controls once to know what is not a change.
             Try("changes bar", () => { w.BarHost.Child = new PendingBar(w); return null; });
         }
+
+        // ---------- what the laptop has ----------
+
+        static readonly List<Action> Rules = new List<Action>();
+
+        // A card for a part this laptop may not have: hidden once the hardware check (Services/SystemCheck.cs) says so.
+        static UIElement Needs(UIElement card, Func<SystemCheck, Support> part)
+        {
+            Rules.Add(() => card.Visibility = part(SystemCheck.Now) == Support.No ? Visibility.Collapsed : Visibility.Visible);
+            return card;
+        }
+
+        static void ShowSupported() { foreach (var r in Rules) r(); }
 
         // Each card on its own, so one that fails to build does not take the page or the window down.
         static UIElement Try(string what, Func<UIElement> build)
@@ -96,7 +114,10 @@ namespace RogControl
         {
             var p = new StackPanel();
             p.Children.Add(new TextBlock { Text = name, FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 10) });
-            return Fill(p, name, cards);
+            Fill(p, name, cards);
+            // A group without a card left loses its heading too.
+            Rules.Add(() => p.Visibility = p.Children.Cast<UIElement>().Skip(1).Any(c => c.Visibility == Visibility.Visible) ? Visibility.Visible : Visibility.Collapsed);
+            return p;
         }
 
         // Groups side by side in two columns while there is room for them, otherwise below each other.
@@ -139,7 +160,14 @@ namespace RogControl
         static UIElement FanCard(MainWindow w)
         {
             var safetyRow = (FrameworkElement)w.tbSafety.Parent;
-            w.spFanCard.Children.Insert(w.spFanCard.Children.IndexOf(safetyRow) + 1, new FanCurveEditor(w));
+            var graph = new FanCurveEditor(w);
+            w.spFanCard.Children.Insert(w.spFanCard.Children.IndexOf(safetyRow) + 1, graph);
+            Rules.Add(() =>
+            {
+                bool mid = SystemCheck.Now.MidFan != Support.No;
+                w.spMid.Visibility = mid ? Visibility.Visible : Visibility.Collapsed;
+                graph.ShowMid(mid);
+            });
             return Take(w.cardFans);
         }
 

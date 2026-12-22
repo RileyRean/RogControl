@@ -348,7 +348,12 @@ namespace RogControl
             var s = t.HasValue ? At(t.Value) : Data.LastOrDefault();
             foreach (var c in _charts)
                 foreach (var se in c.Series)
+                {
                     se.Label.Text = se.Name + "  " + (s == null ? "–" : c.Format(se.Get(s)));
+                    // No third fan here: its entry shows only for a recording that has values for it.
+                    if (se.Name == "Mid fan")
+                        ((UIElement)se.Label.Parent).Visibility = SystemCheck.Now.MidFan == Support.No && (s == null || double.IsNaN(se.Get(s))) ? Visibility.Collapsed : Visibility.Visible;
+                }
             if (s == null)
             {
                 _atHead.Text = "No samples yet.";
