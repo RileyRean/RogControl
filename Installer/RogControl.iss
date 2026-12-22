@@ -154,18 +154,24 @@ procedure DeleteTask;
 var
   Output: TExecOutput;
   Code, I: Integer;
-  Schtasks: String;
+  Schtasks, Line: String;
 begin
   Schtasks := ExpandConstant('{sys}\schtasks.exe');
   try
     if not ExecAndCaptureOutput(Schtasks, '/Query /TN RogControl /XML', '', SW_HIDE, ewWaitUntilTerminated, Code, Output) or (Code <> 0) then Exit;
     for I := 0 to GetArrayLength(Output.StdOut) - 1 do
-      if Pos(Lowercase(ExpandConstant('<Command>{app}\')), Lowercase(Output.StdOut[I])) > 0 then
+    begin
+      { The app writes the path without quotes; a task made with schtasks /TR has them. }
+      Line := Output.StdOut[I];
+      StringChangeEx(Line, '&quot;', '', True);
+      StringChangeEx(Line, '"', '', True);
+      if Pos(Lowercase(ExpandConstant('<Command>{app}\')), Lowercase(Line)) > 0 then
       begin
         Exec(Schtasks, '/Delete /TN RogControl /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
         Log('Autostart task removed, exit code ' + IntToStr(Code));
         Exit;
       end;
+    end;
   except
     Log('Autostart task not checked: ' + GetExceptionMessage);
   end;
