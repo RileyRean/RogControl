@@ -13,28 +13,6 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Adds the Statistics section after the CPU section.
-    public static class StatsExtras
-    {
-        public static void Install(MainWindow w)
-        {
-            try
-            {
-                var tabs = App.FindTabs(w);
-                if (tabs == null) return;
-                int at = -1;
-                for (int i = 0; i < tabs.Items.Count; i++)
-                {
-                    var ti = tabs.Items[i] as TabItem;
-                    if (ti != null && ti.Header as string == "CPU") at = i;
-                }
-                var item = new TabItem { Header = "Statistics", Content = new StatsView(w) };
-                tabs.Items.Insert(at >= 0 ? at + 1 : Math.Max(0, tabs.Items.Count - 1), item);
-            }
-            catch (Exception ex) { Log.Error("Installing the Statistics section failed: " + ex); }
-        }
-    }
-
     // Graphs of the measured values: live (the last hour, kept in memory) or a saved recording, with a cursor that shows
     // every value at one moment, and playback of recordings.
     public class StatsView : StackPanel
@@ -83,7 +61,6 @@ namespace RogControl
         public StatsView(MainWindow w)
         {
             _w = w;
-            Margin = new Thickness(18);
             foreach (var r in RangeNames) _range.Items.Add(r);
             foreach (var s in Speeds) _speed.Items.Add(s + "×");
             _speed.SelectedIndex = 1;
@@ -91,7 +68,7 @@ namespace RogControl
             var folder = new Button { Content = "Open recordings folder" };
             var delete = new Button { Content = "Delete this recording" };
             Children.Add(Ui.Card(Ui.Stack(
-                Ui.Title("Statistics", _record, _saveRecent),
+                Ui.Title("Recording", _record, _saveRecent),
                 Ui.Note("At every poll RogControl measures temperatures, clocks, load, power and fan speeds. The last hour is kept in memory. A recording saves every sample to a CSV file that also opens in Excel."),
                 Ui.Row("Show", _source, _range),
                 _replayRow = Ui.Row(null, _play, _speed, _seek, _posText),
@@ -412,11 +389,11 @@ namespace RogControl
     // One line chart with a single y axis. Lines break where samples are missing or more than 20 s apart.
     internal sealed class Chart : FrameworkElement
     {
-        static readonly Brush GridBrush = UiExtras.Br("#34353C");
-        static readonly Brush Surface = UiExtras.Br("#242424");
+        static readonly Brush GridBrush = UiExtras.Br("#434953");
+        static readonly Brush Surface = UiExtras.Br("#2D3137");
         static readonly Pen GridPen = Freeze(new Pen(GridBrush, 1));
-        static readonly Pen CursorPen = Freeze(new Pen(UiExtras.Br("#9C9C9C"), 1));
-        static readonly Typeface Face = new Typeface("Segoe UI");
+        static readonly Pen CursorPen = Freeze(new Pen(UiExtras.Br("#98A2B0"), 1));
+        static readonly Typeface Face = new Typeface(Ui.Font, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         const double Left = 52, Right = 8, Top = 6, Bottom = 20;
         static readonly TimeSpan Gap = TimeSpan.FromSeconds(20);
 
@@ -520,7 +497,7 @@ namespace RogControl
         }
 
         static readonly Brush TipBack = Freeze(new SolidColorBrush(Color.FromArgb(0xF2, 0x1F, 0x1F, 0x23)));
-        static readonly Pen TipEdge = Freeze(new Pen(UiExtras.Br("#3A3D48"), 1));
+        static readonly Pen TipEdge = Freeze(new Pen(UiExtras.Br("#6B7380"), 1));
 
         static Brush Freeze(Brush b) { b.Freeze(); return b; }
 

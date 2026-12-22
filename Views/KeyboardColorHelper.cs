@@ -15,8 +15,8 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Colour picker for the Keyboard section (Lighting card): hue/saturation wheel, brightness slider, presets, recent colours and favourites.
-    // It writes into the existing hex box, so Apply lighting and Save all keep working, and it sends the colour live
+    // Colour picker for Laptop, Keyboard: hue/saturation wheel, brightness slider, presets, recent colours and favourites.
+    // It writes into the existing hex box, so the bar at the bottom applies it, and it sends the colour live
     // while you drag (not in dry run, and only when lighting controls are ticked).
     public class KeyboardColorHelper : Border
     {
@@ -30,8 +30,8 @@ namespace RogControl
         readonly Canvas _marks = new Canvas { Width = Size, Height = Size, IsHitTestVisible = false };
         readonly Ellipse _marker = new Ellipse { Width = 14, Height = 14, Stroke = Brushes.White, StrokeThickness = 2, Fill = Brushes.Transparent };
         readonly Slider _val = new Slider { Minimum = 0, Maximum = 100, Width = Size, Value = 100, Margin = new Thickness(0, 8, 0, 0) };
-        readonly Border _preview = new Border { Width = 54, Height = 54, CornerRadius = new CornerRadius(6), BorderBrush = UiExtras.Br("#555555"), BorderThickness = new Thickness(1) };
-        readonly TextBlock _hexText = new TextBlock { FontFamily = new FontFamily("Consolas"), FontSize = 18, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        readonly Border _preview = new Border { Width = 54, Height = 54, CornerRadius = new CornerRadius(6), BorderBrush = UiExtras.Br("#6B7380"), BorderThickness = new Thickness(1) };
+        readonly TextBlock _hexText = new TextBlock { FontFamily = Ui.Font, FontSize = 18, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         readonly WrapPanel _recent = new WrapPanel { MaxWidth = 260 };
         readonly WrapPanel _favs = new WrapPanel { MaxWidth = 260 };
         // Status line at the bottom of the card; MaxWidth keeps a long message from widening the left-aligned card.
@@ -41,27 +41,13 @@ namespace RogControl
         double _h, _s, _v = 1;
         bool _sync, _dragging, _applying, _again;
 
-        public static void Install(MainWindow w)
-        {
-            try
-            {
-                // Inside the Lighting card, right under the hex box it writes into (above Effect), so 'Apply lighting' below
-                // it saves what it picks.
-                var row = w.tbKbColor.Parent as StackPanel;
-                var card = row != null ? row.Parent as StackPanel : null;
-                if (card == null) { Log.Warn("Keyboard lighting layout not recognised: colour picker not added"); return; }
-                card.Children.Insert(card.Children.IndexOf(row) + 1, new KeyboardColorHelper(w));
-            }
-            catch (Exception ex) { Log.Error("Installing the keyboard colour picker failed: " + ex); }
-        }
-
         public KeyboardColorHelper(MainWindow w)
         {
             _w = w;
             GeneralExtras.Style(this);
             // Placed inside the Lighting card between its controls: an inset panel (a shade darker than the card) with space
             // above and below.
-            Background = UiExtras.Br("#1E1E1E");
+            Background = UiExtras.Br("#24272C");
             Margin = new Thickness(0, 12, 0, 4);
             HorizontalAlignment = HorizontalAlignment.Left;
             _note.MaxWidth = 460;
@@ -99,9 +85,9 @@ namespace RogControl
             right.Children.Add(_recent);
             right.Children.Add(favHead);
             right.Children.Add(_favs);
-            right.Children.Add(new TextBlock { Text = "Click a favourite to use it, right-click to remove it. Up to " + MaxFavourites + " are kept.", Foreground = Ui.Muted, FontSize = 11, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 });
+            right.Children.Add(new TextBlock { Text = "Click a favourite to use it, right-click to remove it. Up to " + MaxFavourites + " are kept.", Foreground = Ui.Muted, FontSize = 14, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 });
 
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            var row = new WrapPanel();
             row.Children.Add(left);
             row.Children.Add(right);
             var intro = Ui.Note("Pick a colour on the wheel or below. It goes into the colour box and is sent live while lighting controls are ticked (not in dry run).");
@@ -252,7 +238,7 @@ namespace RogControl
             var b = new Border
             {
                 Width = 26, Height = 26, CornerRadius = new CornerRadius(5), Margin = new Thickness(0, 0, 6, 6), Cursor = Cursors.Hand,
-                BorderBrush = UiExtras.Br("#555555"), BorderThickness = new Thickness(1), Background = UiExtras.Br("#" + hex), ToolTip = "#" + hex
+                BorderBrush = UiExtras.Br("#6B7380"), BorderThickness = new Thickness(1), Background = UiExtras.Br("#" + hex), ToolTip = "#" + hex
             };
             Action pick = () =>
             {
@@ -351,7 +337,7 @@ namespace RogControl
         async void ApplyLive()
         {
             if (_w.chkKb.IsChecked != true) { _note.Text = "Tick 'Enable keyboard lighting controls' to send colours live."; return; }
-            if (_w.Engine.Settings.DryRun) { _note.Text = "DRY RUN is on - nothing is sent to the keyboard. The colour is saved with Apply lighting and sent when dry run is turned off."; return; }
+            if (_w.Engine.Settings.DryRun) { _note.Text = "Dry run is on: nothing is sent to the keyboard. Apply at the bottom saves the colour; it is sent when dry run is turned off."; return; }
             if (_applying) { _again = true; return; }
             _applying = true;
             try
@@ -362,7 +348,7 @@ namespace RogControl
                     var t = BuildSettings();
                     string result = await Task.Run(() => _w.Kb.Apply(t));
                     _w.txKbStatus.Text = result;
-                    _note.Text = "Sent " + DateTime.Now.ToString("HH:mm:ss") + " - not saved yet: press Apply lighting (or Save all in the title bar, which also saves the other sections) to keep this colour after a restart.";
+                    _note.Text = "Sent " + DateTime.Now.ToString("HH:mm:ss") + " to try it. Press Apply at the bottom to keep this colour after a restart.";
                 } while (_again);
             }
             catch (Exception ex) { _note.Text = "Live send failed: " + ex.Message; }

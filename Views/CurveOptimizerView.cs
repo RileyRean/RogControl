@@ -72,7 +72,7 @@ namespace RogControl
         }
     }
 
-    // CPU and undervolt section: Curve Optimizer undervolt sent straight to the AMD SMU, for all cores or per core.
+    // Tuning, Undervolt: Curve Optimizer undervolt sent straight to the AMD SMU, for all cores or per core.
     public class CurveOptimizerCard : Border
     {
         readonly Engine _e;
@@ -82,9 +82,9 @@ namespace RogControl
         readonly RadioButton _modeCore = new RadioButton { Content = "One offset per core", GroupName = "CoMode", Margin = new Thickness(0, 8, 0, 0) };
         readonly TextBox _all;
         readonly TextBox _min;
-        readonly StackPanel _allRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        readonly WrapPanel _allRow = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
         readonly StackPanel _coreBox = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
-        readonly UniformGrid _grid = new UniformGrid { Columns = 4, Margin = new Thickness(-3, 4, -3, 0) };
+        readonly StackPanel _grid = new StackPanel();
         readonly List<TextBox> _cores = new List<TextBox>();
         readonly TextBlock _warn = new TextBlock { Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
         readonly CheckBox _extended = Ui.Check("Allow offsets below -50, down to -100 (beyond the usual Curve Optimizer range)");
@@ -98,14 +98,13 @@ namespace RogControl
         {
             _e = e;
             // Same look as Ui.Card (the card is a Border itself so a section can hold it directly).
-            UiExtras.CardStyle(this, new Thickness(0, 0, 0, 12));
-            Padding = new Thickness(14, 10, 14, 12);
+            GeneralExtras.Style(this);
             Action<string> warn = m => { _warn.Text = m; _warn.Foreground = Ui.Bad; };
             _all = NegativeBox.Make(64, warn);
             _min = NegativeBox.Make(64, warn);
 
-            var save = new Button { Content = "Save" };
-            var apply = new Button { Content = "Save and apply now" };
+            var save = new Button { Content = "Save only" };
+            var apply = new Button { Content = "Save and send to the CPU" };
             var reset = new Button { Content = "Send 0 to all cores now", ToolTip = "Sends offset 0 (stock voltage curve) to every core at once; the saved settings are not changed" };
             save.Click += (s, a) => { Save(); _status.Text = "Saved " + DateTime.Now.ToString("HH:mm:ss") + ". Nothing was sent."; };
             apply.Click += async (s, a) => { Save(); await Run(false); };
@@ -130,13 +129,17 @@ namespace RogControl
                 _allRow.Children.Add(b);
             }
 
-            _coreBox.Children.Add(Ui.Note("Each tile is one physical core, numbered like the Dashboard. CCD = the core complex (chiplet) the core is on; on X3D processors the one marked 'V-Cache' has the large cache. The CPU numbers are the core's two threads as Windows numbers them."));
+            _coreBox.Children.Add(Ui.Note("Each tile is one physical core, numbered as in History, CPU cores. CCD = the core complex (chiplet) the core is on; on X3D processors the one marked 'V-Cache' has the large cache. The CPU numbers are the core's two threads as Windows numbers them."));
             _coreBox.Children.Add(_grid);
             var copy = new Button { Content = "Copy the all-core value to every core" };
             var zero = new Button { Content = "Fill every box with 0", ToolTip = "Only fills the boxes below; nothing is saved or sent" };
             copy.Click += (s, a) => { int v = NegativeBox.Parse(_all.Text, 0); foreach (var t in _cores) t.Text = v.ToString(CultureInfo.InvariantCulture); };
             zero.Click += (s, a) => { foreach (var t in _cores) t.Text = "0"; };
-            _coreBox.Children.Add(Ui.Buttons(copy, zero));
+            var down = new Button { Content = "All cores -5", ToolTip = "Lowers every box by 5; nothing is saved or sent" };
+            var up = new Button { Content = "All cores +5", ToolTip = "Raises every box by 5, never above 0; nothing is saved or sent" };
+            down.Click += (s, a) => Shift(-5);
+            up.Click += (s, a) => Shift(5);
+            _coreBox.Children.Add(Ui.Buttons(down, up, copy, zero));
 
             _limits = Ui.Advanced(Ui.Stack(
                 Ui.Row("Lowest allowed offset (every value is clamped to it; default -30)", _min),
@@ -186,7 +189,7 @@ namespace RogControl
             _modeCore.Checked += (s, a) => ShowMode();
             BuildGrid(warn);
             // Typed values are kept when the section is scrolled away and back; they are reloaded only when the saved
-            // values changed elsewhere (for example the CPU and undervolt section's 'Use these results') or all settings were replaced.
+            // values changed elsewhere (for example 'Use these results' of the core test) or all settings were replaced.
             Shell.WhenShown(this, () => { if (Saved(_e.Settings) != _loaded) Load(); else ShowStatus(); });
             SettingsEvents.Replaced += Load;
             Load();
@@ -214,9 +217,18 @@ namespace RogControl
 
         void BuildGrid(Action<string> warn)
         {
-            int big = CpuTopology.BigCacheCcd;
+            int big = CpuTopology.BigCacheCcd, shown = -1;
+            bool several = CpuTopology.Ccds.Count > 1;
+            UniformGrid tiles = null;
             foreach (var c in CpuTopology.Cores)
             {
+                // The cores of one chiplet stand together under its name.
+                if (tiles == null || (several && c.Ccd != shown))
+                {
+                    shown = c.Ccd;
+                    if (several) _grid.Children.Add(Ui.Section("CCD " + (c.Ccd + 1) + (c.Ccd == big ? " (V-Cache)" : "")));
+                    _grid.Children.Add(tiles = new UniformGrid { Columns = 4, Margin = new Thickness(-3, 0, -3, 0) });
+                }
                 var box = NegativeBox.Make(64, warn);
                 _cores.Add(box);
                 var head = new Grid();
@@ -227,14 +239,20 @@ namespace RogControl
                 head.Children.Add(box);
                 var st = new StackPanel();
                 st.Children.Add(head);
-                string ccd = CpuTopology.Ccds.Count > 1 ? "CCD " + (c.Ccd + 1) + (c.Ccd == big ? " (V-Cache)" : "") + " \u00B7 " : "";
-                st.Children.Add(new TextBlock { Text = ccd + CpuTopology.ThreadsText(c), Foreground = Ui.Muted, FontSize = 11, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
-                _grid.Children.Add(new Border
+                st.Children.Add(new TextBlock { Text = CpuTopology.ThreadsText(c), Foreground = Ui.Muted, FontSize = 14, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
+                tiles.Children.Add(new Border
                 {
-                    Background = UiExtras.Br("#1E1E1E"), BorderBrush = UiExtras.Br("#303030"), BorderThickness = new Thickness(1),
+                    Background = UiExtras.Br("#24272C"), BorderBrush = UiExtras.Br("#434953"), BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(5), Padding = new Thickness(8, 6, 8, 6), Margin = new Thickness(3), Child = st
                 });
             }
+        }
+
+        // Moves every core's box by the same step. The result stays between the lowest accepted value and 0: never positive.
+        void Shift(int by)
+        {
+            foreach (var t in _cores)
+                t.Text = Math.Max(NegativeBox.Floor, Math.Min(0, NegativeBox.Parse(t.Text, 0) + by)).ToString(CultureInfo.InvariantCulture);
         }
 
         void ShowMode()

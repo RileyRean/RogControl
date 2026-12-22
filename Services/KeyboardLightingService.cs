@@ -17,7 +17,7 @@ namespace RogControl.Services
         // Read and written only under SendGate.
         bool _init;
         // One packet sequence at a time (colour, set and apply, then the backlight level): the timer, the colour picker and
-        // the 'Apply lighting' button may run Apply on different threads, and interleaved packets mix two colours.
+        // applying and trying a colour may run Apply on different threads, and interleaved packets mix two colours.
         static readonly object SendGate = new object();
 
         static readonly byte[] Init1 = { 0x5D, 0x41, 0x53, 0x55, 0x53, 0x20, 0x54, 0x65, 0x63, 0x68, 0x2E, 0x49, 0x6E, 0x63, 0x2E, 0x00 };

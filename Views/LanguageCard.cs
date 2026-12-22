@@ -4,7 +4,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Language of the interface (General section): English or Slovak, through Services/Loc.cs. A switch: saved and
+    // Language of the interface (Settings, App): English or Slovak, through Services/Loc.cs. A switch: saved and
     // applied at once, no Apply button. The title and the note are in both languages on purpose (they are not in the
     // dictionary), so the card can be found whichever language is shown.
     public class LanguageCard : Border

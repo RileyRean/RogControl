@@ -4,48 +4,71 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using RogControl.Services;
 
 namespace RogControl
 {
-    // One look for every card RogControl adds: the same colours, spacing, titles, notes, rows and a fold-out
-    // 'Advanced' section, so the tabs read the same and the main settings stay short. Views should build their
-    // cards from these helpers instead of their own copies.
+    // One look for the whole window: the same colours, spacing, titles, notes, rows and a fold-out 'Advanced' section.
+    // Views build their cards from these helpers instead of their own copies.
     //
-    // One Apply model for the whole app:
-    //   - Typed values (text boxes, sliders, lists of numbers) are saved by the Apply button in the same card, directly
-    //     under the controls it saves (PowerView cards: Apply and Revert in the title). The XAML sections Display,
-    //     Battery, Fans, Keyboard and General follow this too: their own controls are one card (MainWindow.xaml,
-    //     styles SectionCard and ApplyBar) with the section's Apply button at the bottom of that card; 'Save all' in the
-    //     title bar saves these and the Power modes, Games, CPU limit and Graphics cards at once (SettingsEvents.SavingAll). Cards that installers add go before or after that card, never inside it,
-    //     unless they only edit its controls (the fan curve graph, the keyboard colour picker).
-    //   - Switches (check boxes, mode and preset buttons, radio choices that act at once) save at once; their card says
-    //     so in its note and has no Apply button.
+    // One way to apply for the whole window:
+    //   - Settings a view collects (SettingsEvents.Collecting) and power limits wait for the bar at the bottom
+    //     (Views/PendingBar.cs): it lists what differs from the settings in use, with Discard and Apply. Their cards have
+    //     no Apply button of their own.
+    //   - Switches and buttons that act at once save at once; their card says so.
+    //   - The undervolt has its own 'send' button, because a wrong value can crash the PC.
+    //
+    // Colour: greys, plus the colour of the power mode (Silent blue, Balanced green, Turbo orange). Nothing else is coloured
+    // except states (good, warning, problem) and the lines in graphs.
     public static class Ui
     {
-        public static readonly Brush Text = UiExtras.Br("#E6E6E6");
-        public static readonly Brush Muted = UiExtras.Br("#A8A8A8");
-        public static readonly Brush Good = UiExtras.Br("#7BD88F");
-        public static readonly Brush Warn = UiExtras.Br("#FFB74D");
-        public static readonly Brush Bad = UiExtras.Br("#FF6E6E");
-        public static readonly Brush Accent = UiExtras.Br("#3A5FCD");
+        public static readonly Brush Text = UiExtras.Br("#F0F1F3");
+        public static readonly Brush Muted = UiExtras.Br("#B2B9C3");
+        public static readonly Brush Good = UiExtras.Br("#5CC49C");
+        public static readonly Brush Warn = UiExtras.Br("#F0C064");
+        public static readonly Brush Bad = UiExtras.Br("#F6A599");
+        // The chosen one of several buttons: a light fill with dark text.
+        public static readonly Brush Accent = UiExtras.Br("#F0F1F3");
+        public static readonly Brush OnAccent = UiExtras.Br("#16181B");
+        // Dark text on a surface in the colour of the power mode.
+        public static readonly Brush OnMode = UiExtras.Br("#111315");
+        // Mono-spaced text in reports and logs; everything else uses the window's Barlow.
+        public static readonly FontFamily Mono = new FontFamily("Consolas");
 
-        // A card: dark panel, 1 px edge, 6 px corners, 12 px gap below.
+        static FontFamily _font;
+        // The window's font (App.xaml AppFont), for text drawn in graphs.
+        public static FontFamily Font
+        {
+            get { return _font ?? (_font = (Application.Current == null ? null : Application.Current.TryFindResource("AppFont") as FontFamily) ?? new FontFamily("Segoe UI")); }
+        }
+
+        // The colour of a power mode: for surfaces and marks, and the lighter one for text on the dark cards.
+        public static Brush ModeFill(PState p) { return UiExtras.Br(p == PState.Saver ? "#5B9BD9" : p == PState.Balanced ? "#3FAE86" : p == PState.Performance ? "#E0912A" : "#98A2B0"); }
+        public static Brush ModeText(PState p) { return UiExtras.Br(p == PState.Saver ? "#7DB4EA" : p == PState.Balanced ? "#5CC49C" : p == PState.Performance ? "#EBA548" : "#B2B9C3"); }
+        public static string ModeName(PState p) { return p == PState.Saver ? "Silent" : p == PState.Balanced ? "Balanced" : p == PState.Performance ? "Turbo" : ""; }
+
+        // A square in the colour of a power mode, in front of its name.
+        public static FrameworkElement ModeMark(PState p, double size = 12)
+        {
+            return new Border { Width = size, Height = size, CornerRadius = new CornerRadius(3), Background = ModeFill(p), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
+        }
+
+        // A card: a panel a little lighter than the page, round corners, a gap below.
         public static Border Card(UIElement child)
         {
             var b = new Border { Child = child };
-            UiExtras.CardStyle(b, new Thickness(0, 0, 0, 12));
-            b.Padding = new Thickness(14, 10, 14, 12);
+            UiExtras.CardStyle(b, new Thickness(0, 0, 0, 14));
             return b;
         }
 
-        // Card title (15 pt semibold) with optional buttons on the right.
+        // Card title (17 px semibold) with optional buttons on the right.
         public static UIElement Title(string text, params UIElement[] right)
         {
-            var t = new TextBlock { Text = text, FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+            var t = new TextBlock { Text = text, FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
             if (right == null || right.Length == 0) return t;
             var dock = new DockPanel { LastChildFill = true };
-            var bar = new StackPanel { Orientation = Orientation.Horizontal };
-            foreach (var r in right) { if (r is FrameworkElement fe) fe.Margin = new Thickness(6, 0, 0, 0); bar.Children.Add(r); }
+            var bar = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+            foreach (var r in right) { if (r is FrameworkElement fe) fe.Margin = new Thickness(8, 0, 0, 0); bar.Children.Add(r); }
             DockPanel.SetDock(bar, Dock.Right);
             dock.Children.Add(bar);
             dock.Children.Add(t);
@@ -55,7 +78,7 @@ namespace RogControl
         // A sub-heading inside a card.
         public static TextBlock Section(string text)
         {
-            return new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 2) };
+            return new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 14, 0, 4) };
         }
 
         // Grey explanation text.
@@ -64,15 +87,25 @@ namespace RogControl
             return new TextBlock { Text = text, Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 6) };
         }
 
-        // A status line that buttons and timers write to.
+        // A status line that buttons and timers write to. It takes no room while it is empty.
         public static TextBlock Status()
         {
-            return new TextBlock { Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+            return HideEmpty(new TextBlock { Foreground = Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) });
+        }
+
+        public static TextBlock HideEmpty(TextBlock t)
+        {
+            var style = new Style(typeof(TextBlock));
+            var empty = new Trigger { Property = TextBlock.TextProperty, Value = "" };
+            empty.Setters.Add(new Setter(UIElement.VisibilityProperty, Visibility.Collapsed));
+            style.Triggers.Add(empty);
+            t.Style = style;
+            return t;
         }
 
         public static CheckBox Check(string text, double indent = 0)
         {
-            return new CheckBox { Content = text, Margin = new Thickness(indent, 4, 0, 4) };
+            return new CheckBox { Content = text, Margin = new Thickness(indent, 6, 0, 6) };
         }
 
         public static TextBox Number(double width = 64)
@@ -81,15 +114,15 @@ namespace RogControl
         }
 
         // A label followed by controls on one line.
-        public static StackPanel Row(string label, params UIElement[] items)
+        public static Panel Row(string label, params UIElement[] items)
         {
-            var r = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 3, 0, 3) };
+            var r = new WrapPanel { Margin = new Thickness(0, 3, 0, 3) };
             if (!string.IsNullOrEmpty(label)) r.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
             foreach (var i in items) r.Children.Add(i);
             return r;
         }
 
-        // The button that applies a card: blue accent (App.xaml PrimaryButton).
+        // The button that applies a card: light fill (App.xaml PrimaryButton).
         public static Button Primary(Button b) { return Styled(b, "PrimaryButton"); }
 
         // A button that resets, deletes or gives something up: red outline (App.xaml DangerButton).

@@ -2,185 +2,82 @@
         xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
         xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'
         xmlns:shell='clr-namespace:System.Windows.Shell;assembly=PresentationFramework'
-        Title='RogControl' Height='740' Width='920' MinHeight='480' MinWidth='720' Background='#1C1C1C' WindowStartupLocation='CenterScreen'>
+        Title='RogControl' Height='780' Width='1160' MinHeight='520' MinWidth='1060' Background='#24272C' WindowStartupLocation='CenterScreen'
+        FontFamily='{StaticResource AppFont}' FontSize='15' TextOptions.TextFormattingMode='Ideal' UseLayoutRounding='True'>
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight='44' ResizeBorderThickness='6' GlassFrameThickness='0' CornerRadius='0' UseAeroCaptionButtons='False'/>
+        <shell:WindowChrome CaptionHeight='60' ResizeBorderThickness='6' GlassFrameThickness='0' CornerRadius='0' UseAeroCaptionButtons='False'/>
     </shell:WindowChrome.WindowChrome>
     <Window.Resources>
-        <Style x:Key='Card' TargetType='Border'>
-            <Setter Property='Background' Value='#242424'/>
-            <Setter Property='BorderBrush' Value='#373737'/>
-            <Setter Property='BorderThickness' Value='1'/>
-            <Setter Property='CornerRadius' Value='6'/>
-            <Setter Property='Padding' Value='14,10'/>
-            <Setter Property='Margin' Value='0,0,8,8'/>
-        </Style>
-        <Style x:Key='CardLabel' TargetType='TextBlock'>
-            <Setter Property='Foreground' Value='#A8A8A8'/>
-            <Setter Property='FontSize' Value='12'/>
-        </Style>
-        <Style x:Key='CardValue' TargetType='TextBlock'>
-            <Setter Property='Foreground' Value='#F0F0F0'/>
-            <Setter Property='FontSize' Value='22'/>
-            <Setter Property='FontWeight' Value='SemiBold'/>
-        </Style>
         <!-- The card around a XAML section's own controls: the Ui.Card look (Views/UiKit.cs). -->
         <Style x:Key='SectionCard' TargetType='Border'>
-            <Setter Property='Background' Value='#242424'/>
-            <Setter Property='BorderBrush' Value='#373737'/>
-            <Setter Property='BorderThickness' Value='1'/>
-            <Setter Property='CornerRadius' Value='6'/>
-            <Setter Property='Padding' Value='14,10,14,12'/>
-            <Setter Property='Margin' Value='0,0,0,12'/>
+            <Setter Property='Background' Value='#2D3137'/>
+            <Setter Property='CornerRadius' Value='10'/>
+            <Setter Property='Padding' Value='20,16,20,18'/>
+            <Setter Property='Margin' Value='0,0,0,14'/>
         </Style>
         <Style x:Key='SectionCardTitle' TargetType='TextBlock'>
-            <Setter Property='Foreground' Value='#E6E6E6'/>
-            <Setter Property='FontSize' Value='15'/>
+            <Setter Property='Foreground' Value='#F0F1F3'/>
+            <Setter Property='FontSize' Value='17'/>
             <Setter Property='FontWeight' Value='SemiBold'/>
             <Setter Property='Margin' Value='0,0,0,6'/>
         </Style>
-        <!-- The Apply row at the bottom of a section card, under a thin line. -->
-        <Style x:Key='ApplyBar' TargetType='Border'>
-            <Setter Property='BorderBrush' Value='#373737'/>
-            <Setter Property='BorderThickness' Value='0,1,0,0'/>
-            <Setter Property='Margin' Value='0,14,0,0'/>
-            <Setter Property='Padding' Value='0,10,0,0'/>
-        </Style>
-        <Style x:Key='CaptionBtn' TargetType='Button'>
+        <Style x:Key='WindowButton' TargetType='Button'>
             <Setter Property='Width' Value='46'/>
-            <Setter Property='Height' Value='44'/>
-            <Setter Property='Margin' Value='0'/>
-            <Setter Property='Padding' Value='0'/>
-            <Setter Property='Foreground' Value='#F0F0F0'/>
-            <Setter Property='FontFamily' Value='Segoe MDL2 Assets'/>
-            <Setter Property='FontSize' Value='10'/>
+            <Setter Property='Height' Value='34'/>
+            <Setter Property='Focusable' Value='False'/>
+            <Setter Property='shell:WindowChrome.IsHitTestVisibleInChrome' Value='True'/>
             <Setter Property='Template'>
                 <Setter.Value>
                     <ControlTemplate TargetType='Button'>
-                        <Border x:Name='Bg' Background='Transparent'>
-                            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                        <Border x:Name='B' Background='Transparent'>
+                            <Path x:Name='I' Data='{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}' Stroke='#F0F1F3' StrokeThickness='1' Width='10' Height='10' SnapsToDevicePixels='True'/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Bg' Property='Background' Value='#33FFFFFF'/></Trigger>
-                            <Trigger Property='IsPressed' Value='True'><Setter TargetName='Bg' Property='Background' Value='#22FFFFFF'/></Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-        <Style x:Key='CaptionClose' TargetType='Button'>
-            <Setter Property='Width' Value='46'/>
-            <Setter Property='Height' Value='44'/>
-            <Setter Property='Margin' Value='0'/>
-            <Setter Property='Padding' Value='0'/>
-            <Setter Property='Foreground' Value='#F0F0F0'/>
-            <Setter Property='FontFamily' Value='Segoe MDL2 Assets'/>
-            <Setter Property='FontSize' Value='10'/>
-            <Setter Property='Template'>
-                <Setter.Value>
-                    <ControlTemplate TargetType='Button'>
-                        <Border x:Name='Bg' Background='Transparent'>
-                            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='Bg' Property='Background' Value='#E81123'/></Trigger>
-                            <Trigger Property='IsPressed' Value='True'><Setter TargetName='Bg' Property='Background' Value='#B50E1C'/></Trigger>
+                            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#3A4049'/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
     </Window.Resources>
+    <!-- The frame. Views/Places.cs fills it: the six places on the left, their pages on the right, the bar for changes that are
+         not applied yet at the bottom. -->
     <Grid x:Name='Root'>
-        <Grid.RowDefinitions><RowDefinition Height='44'/><RowDefinition Height='*'/></Grid.RowDefinitions>
-        <Grid Grid.Row='0' Background='#141414'>
-            <Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>
-            <TextBlock Text='RogControl' FontSize='15' FontWeight='SemiBold' VerticalAlignment='Center' Margin='16,0,0,0'/>
-            <StackPanel Grid.Column='1' Orientation='Horizontal'>
-                <CheckBox x:Name='chkDry' Content='DRY RUN (log only)' Margin='0,0,12,0' VerticalAlignment='Center' Click='ChkDry_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
-                <Button x:Name='btnSave' Style='{StaticResource PrimaryButton}' Content='Save all' Margin='0,0,10,0' VerticalAlignment='Center' Click='BtnSave_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'
-                        ToolTip='Saves and applies every section, except the Curve Optimizer, function keys and update settings: those have their own buttons.'/>
-                <Button x:Name='btnMin' Style='{StaticResource CaptionBtn}' Content='&#xE921;' ToolTip='Minimize' AutomationProperties.Name='Minimize' Click='BtnMin_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
-                <Button x:Name='btnMax' Style='{StaticResource CaptionBtn}' Content='&#xE922;' ToolTip='Maximize' AutomationProperties.Name='Maximize or restore' Click='BtnMax_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
-                <Button x:Name='btnClose' Style='{StaticResource CaptionClose}' Content='&#xE8BB;' ToolTip='Close' AutomationProperties.Name='Close' Click='BtnClose_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
-            </StackPanel>
-        </Grid>
-        <TabControl Grid.Row='1' Margin='12,6,12,12' Background='#1C1C1C' BorderBrush='#373737'>
-            <TabItem Header='Dashboard'>
-                <ScrollViewer VerticalScrollBarVisibility='Auto'><StackPanel Margin='18'>
-                    <UniformGrid Columns='3'>
-                        <Border Style='{StaticResource Card}'><StackPanel><TextBlock Text='CPU temperature' Style='{StaticResource CardLabel}'/><TextBlock x:Name='tvCpuTemp' Style='{StaticResource CardValue}'/></StackPanel></Border>
-                        <Border Style='{StaticResource Card}'><StackPanel><TextBlock Text='GPU temperature' Style='{StaticResource CardLabel}'/><TextBlock x:Name='tvGpuTemp' Style='{StaticResource CardValue}'/></StackPanel></Border>
-                        <Border Style='{StaticResource Card}'><StackPanel><TextBlock Text='Effective temperature (fans)' Style='{StaticResource CardLabel}'/><TextBlock x:Name='tvEffTemp' Style='{StaticResource CardValue}'/></StackPanel></Border>
-                        <Border Style='{StaticResource Card}'><StackPanel><TextBlock Text='GPU load' Style='{StaticResource CardLabel}'/><TextBlock x:Name='tvGpuLoad' Style='{StaticResource CardValue}'/></StackPanel></Border>
-                        <Border Style='{StaticResource Card}'><StackPanel><TextBlock Text='CPU fan' Style='{StaticResource CardLabel}'/><TextBlock x:Name='tvCpuFan' Style='{StaticResource CardValue}'/></StackPanel></Border>
-                        <Border Style='{StaticResource Card}'><StackPanel><TextBlock Text='GPU fan' Style='{StaticResource CardLabel}'/><TextBlock x:Name='tvGpuFan' Style='{StaticResource CardValue}'/></StackPanel></Border>
-                        <Border Style='{StaticResource Card}'><StackPanel><TextBlock Text='Mid fan' Style='{StaticResource CardLabel}'/><TextBlock x:Name='tvMidFan' Style='{StaticResource CardValue}'/></StackPanel></Border>
-                        <Border Style='{StaticResource Card}'><StackPanel><TextBlock Text='Refresh rate' Style='{StaticResource CardLabel}'/><TextBlock x:Name='tvHz' Style='{StaticResource CardValue}'/></StackPanel></Border>
-                        <Border Style='{StaticResource Card}'><StackPanel><TextBlock Text='Charger' Style='{StaticResource CardLabel}'/><TextBlock x:Name='tvCharger' Style='{StaticResource CardValue}'/></StackPanel></Border>
-                        <Border Style='{StaticResource Card}'><StackPanel><TextBlock Text='Battery' Style='{StaticResource CardLabel}'/><TextBlock x:Name='tvBatt' Style='{StaticResource CardValue}'/></StackPanel></Border>
-                        <Border Style='{StaticResource Card}'><StackPanel><TextBlock Text='Battery health' Style='{StaticResource CardLabel}'/><TextBlock x:Name='tvBattHealth' Style='{StaticResource CardValue}'/></StackPanel></Border>
-                        <Border Style='{StaticResource Card}'><StackPanel><TextBlock Text='Power state' Style='{StaticResource CardLabel}'/><TextBlock x:Name='tvPState' Style='{StaticResource CardValue}'/></StackPanel></Border>
-                    </UniformGrid>
-                    <TextBlock x:Name='txChargerInfo' FontSize='15' Margin='0,10,0,6' TextWrapping='Wrap'/>
-                    <TextBlock x:Name='txGame' FontSize='15' Margin='0,0,0,6' TextWrapping='Wrap'/>
-                    <TextBlock x:Name='txPower' FontSize='15' Margin='0,0,0,2' TextWrapping='Wrap'/>
-                    <TextBlock x:Name='txPowerWhy' Foreground='#A8A8A8' Margin='0,0,0,12' TextWrapping='Wrap'/>
-                    <!-- Old mode buttons: hidden, kept because MainWindow.SetMode updates them. The Dashboard mode bar (Views/SectionPlan.cs) replaces them. -->
-                    <TextBlock Text='Power mode' FontWeight='SemiBold' Margin='0,6,0,4' Visibility='Collapsed'/>
-                    <StackPanel Orientation='Horizontal' Visibility='Collapsed'>
-                        <RadioButton x:Name='rbAuto' Content='Auto' IsChecked='True' Checked='Mode_Checked'/>
-                        <RadioButton x:Name='rbPerf' Content='Force performance' Checked='Mode_Checked'/>
-                        <RadioButton x:Name='rbSaver' Content='Force saver' Checked='Mode_Checked'/>
-                    </StackPanel>
-                    <TextBlock x:Name='txCharge' Foreground='#A8A8A8' Margin='0,18,0,6' TextWrapping='Wrap'/>
-                    <TextBlock x:Name='txFan' Foreground='#A8A8A8' TextWrapping='Wrap'/>
-                </StackPanel></ScrollViewer>
-            </TabItem>
-            <!-- Filled at startup with Views/PowerView.cs (UiPatches). -->
-            <TabItem Header='Power'/>
-            <!-- Display, Battery, Fans, Keyboard and General: the section's own controls are one card with its Apply bar
-                 at the bottom of that card, right under the controls it saves (Views/UiKit.cs: typed values Apply in the card,
-                 switches save at once). Cards that installers add (Views/*Extras.cs, FnKeysCard, ProfileCard) go before or after
-                 this card in the outer StackPanel, which stays DockPanel > ScrollViewer > StackPanel for them. -->
-            <TabItem Header='Display'>
-                <DockPanel>
-                    <ScrollViewer VerticalScrollBarVisibility='Auto'><StackPanel Margin='18'>
-                        <Border Style='{StaticResource SectionCard}'><StackPanel>
-                            <TextBlock Text='Refresh rate' Style='{StaticResource SectionCardTitle}'/>
-                            <CheckBox x:Name='chkDisplay' Content='Switch the screen refresh rate automatically'/>
-                            <TextBlock Text='Enter the Hz you want in each situation. 0 means the highest rate the screen supports. A value your screen does not offer uses the nearest lower rate.' Foreground='#A8A8A8' Margin='0,4,0,10' TextWrapping='Wrap'/>
-                            <Grid>
-                                <Grid.ColumnDefinitions><ColumnDefinition Width='300'/><ColumnDefinition Width='90'/></Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
-                                <TextBlock Text='Normal use, plugged in (Hz)' Margin='0,5'/><TextBox x:Name='tbHzNormal' Grid.Column='1' Margin='0,3'/>
-                                <TextBlock Grid.Row='1' Text='While gaming (Hz)' Margin='0,5'/><TextBox x:Name='tbHzGaming' Grid.Row='1' Grid.Column='1' Margin='0,3'/>
-                                <TextBlock Grid.Row='2' Text='On battery (Hz)' Margin='0,5'/><TextBox x:Name='tbHzBattery' Grid.Row='2' Grid.Column='1' Margin='0,3'/>
-                                <TextBlock Grid.Row='3' Text='On a low-wattage charger (Hz)' Margin='0,5'/><TextBox x:Name='tbHzLow' Grid.Row='3' Grid.Column='1' Margin='0,3'/>
-                            </Grid>
-                            <TextBlock Text='Order of priority: low-wattage charger, then gaming, then battery, then normal use. Variable refresh rate: see the card below.' Foreground='#A8A8A8' Margin='0,10,0,0' TextWrapping='Wrap'/>
-                            <TextBlock x:Name='txDisplayLive' Foreground='#A8A8A8' Margin='0,12,0,0' TextWrapping='Wrap'/>
-                            <Border Style='{StaticResource ApplyBar}'>
-                                <WrapPanel>
-                                    <Button Style='{StaticResource PrimaryButton}' Content='Apply display settings' Click='BtnApplyDisplay_Click'/>
-                                    <TextBlock x:Name='txDisplaySaved' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0' TextWrapping='Wrap'/>
-                                </WrapPanel>
-                            </Border>
-                        </StackPanel></Border>
-                    </StackPanel></ScrollViewer>
-                </DockPanel>
-            </TabItem>
-            <TabItem Header='Battery'>
-                <DockPanel>
-                    <ScrollViewer VerticalScrollBarVisibility='Auto'><StackPanel Margin='18'>
-                        <Border Style='{StaticResource SectionCard}'><StackPanel>
-                            <TextBlock x:Name='txHealth' FontSize='20' Margin='0,0,0,6'/>
+        <Grid.ColumnDefinitions><ColumnDefinition Width='196'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>
+        <Border Background='#1D2024'>
+            <DockPanel Margin='12,0,12,14'>
+                <StackPanel DockPanel.Dock='Top' Orientation='Horizontal' Height='64' Margin='10,0,0,0'>
+                    <TextBlock Text='RogControl' FontSize='19' FontWeight='Bold' VerticalAlignment='Center'/>
+                </StackPanel>
+                <StackPanel DockPanel.Dock='Bottom' x:Name='RailHost'/>
+                <ScrollViewer VerticalScrollBarVisibility='Auto' Focusable='False'><StackPanel x:Name='NavHost'/></ScrollViewer>
+            </DockPanel>
+        </Border>
+        <Grid Grid.Column='1'>
+            <Grid.RowDefinitions><RowDefinition Height='64'/><RowDefinition Height='*'/><RowDefinition Height='Auto'/></Grid.RowDefinitions>
+            <Grid Margin='28,0,0,0'>
+                <Grid.ColumnDefinitions><ColumnDefinition Width='*' MaxWidth='340'/><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>
+                <Grid x:Name='SearchHost' VerticalAlignment='Center' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
+                <Border x:Name='ProfileHost' Grid.Column='1' HorizontalAlignment='Right' VerticalAlignment='Center' Margin='16,0,12,0' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
+                <StackPanel Grid.Column='2' Orientation='Horizontal' VerticalAlignment='Top'>
+                    <Button x:Name='btnMin' Style='{StaticResource WindowButton}' Tag='M0,5 H10' AutomationProperties.Name='Minimize' Click='BtnMin_Click'/>
+                    <Button x:Name='btnMax' Style='{StaticResource WindowButton}' AutomationProperties.Name='Maximize' Click='BtnMax_Click'/>
+                    <Button Style='{StaticResource WindowButton}' Tag='M0,0 L10,10 M10,0 L0,10' ToolTip='Close' AutomationProperties.Name='Close' Click='BtnClose_Click'/>
+                </StackPanel>
+            </Grid>
+            <Grid x:Name='PagesHost' Grid.Row='1'/>
+            <Border x:Name='BarHost' Grid.Row='2'/>
+            <!-- Cards whose controls MainWindow loads and collects itself. Never shown here: Views/Places.cs moves each card to its page. -->
+            <StackPanel x:Name='Parts' Visibility='Collapsed'>
+                <Border x:Name='cardHealth' Style='{StaticResource SectionCard}'><StackPanel>
+                            <TextBlock Text='Battery health' Style='{StaticResource SectionCardTitle}'/>
+                            <TextBlock x:Name='txHealth' FontSize='16' Margin='0,0,0,6'/>
                             <TextBlock x:Name='txCap' Margin='0,0,0,3'/>
                             <TextBlock x:Name='txCap2' Margin='0,0,0,3'/>
                             <TextBlock x:Name='txCycles' Margin='0,0,0,3'/>
-                            <TextBlock x:Name='txCalib' Foreground='Orange' Margin='0,6,0,0' TextWrapping='Wrap'/>
+                            <TextBlock x:Name='txCalib' Foreground='#F0C064' Margin='0,6,0,0' TextWrapping='Wrap'/>
                         </StackPanel></Border>
-                        <Border Style='{StaticResource SectionCard}'><StackPanel>
+                <Border x:Name='cardCharge' Style='{StaticResource SectionCard}'><StackPanel>
                             <TextBlock Text='Charge limit' Style='{StaticResource SectionCardTitle}'/>
                             <CheckBox x:Name='chkLimit' Content='Enable charge limit' Margin='0,4,0,4'/>
                             <StackPanel Orientation='Horizontal'>
@@ -188,51 +85,39 @@
                                 <TextBlock x:Name='txLimitVal' Margin='12,0,0,0' VerticalAlignment='Center'/>
                             </StackPanel>
                             <StackPanel Orientation='Horizontal' Margin='0,10,0,0'>
-                                <TextBlock Text='Apply limit after plugged in for (minutes)' Margin='0,5,10,0'/><TextBox x:Name='tbPlug' Width='80'/>
+                                <TextBlock Text='Apply limit after plugged in for (minutes)' Margin='0,0,10,0' VerticalAlignment='Center'/><TextBox x:Name='tbPlug' Width='80'/>
                             </StackPanel>
                             <StackPanel Orientation='Horizontal' Margin='0,6,0,0'>
-                                <TextBlock Text='Calibration reminder every (days)' Margin='0,5,10,0'/><TextBox x:Name='tbCalDays' Width='80'/>
+                                <TextBlock Text='Calibration reminder every (days)' Margin='0,0,10,0' VerticalAlignment='Center'/><TextBox x:Name='tbCalDays' Width='80'/>
                             </StackPanel>
-                            <TextBlock Text='The limit is written the same way G-Helper does it: ASUS battery limit device 0x00120057 plus the ASUS ChargingRate registry value. Turn off Armoury Crate / MyASUS charge control so it does not overwrite it.' Foreground='#A8A8A8' Margin='0,10,0,0' TextWrapping='Wrap'/>
+                            <TextBlock Text='The limit is written the same way G-Helper does it: ASUS battery limit device 0x00120057 plus the ASUS ChargingRate registry value. Turn off Armoury Crate / MyASUS charge control so it does not overwrite it.' Foreground='#B2B9C3' Margin='0,10,0,0' TextWrapping='Wrap'/>
                             <WrapPanel Margin='0,6,0,0'>
-                                <Button Content='Apply limit now' Click='BtnApplyLimit_Click'/>
+                                <Button Content='Apply the limit now' Click='BtnApplyLimit_Click'/>
                                 <Button Content='Full charge 100% (until unplugged)' Click='BtnFull_Click'/>
                                 <Button Content='Start calibration charge' Click='BtnCal_Click'/>
                             </WrapPanel>
-                            <TextBlock x:Name='txApplyStatus' Foreground='#A8A8A8' Margin='0,6,0,0' TextWrapping='Wrap'/>
+                            <TextBlock x:Name='txApplyStatus' Foreground='#B2B9C3' Margin='0,6,0,0' TextWrapping='Wrap'/>
                             <!-- Same look as Ui.Advanced; opened by LoadBattery while the bypass is on. -->
                             <Expander x:Name='exBattAdvanced' Margin='0,10,0,0' AutomationProperties.Name='Advanced settings'>
-                                <Expander.Header><TextBlock Text='Advanced settings' FontWeight='SemiBold' Foreground='#A8A8A8'/></Expander.Header>
+                                <Expander.Header><TextBlock Text='Advanced settings' FontWeight='SemiBold' Foreground='#B2B9C3'/></Expander.Header>
                                 <CheckBox x:Name='chkChargeBypass' Content='Bypass the battery write test (apply the limit without passing the self-test)'/>
                             </Expander>
-                            <Border Style='{StaticResource ApplyBar}'>
-                                <WrapPanel>
-                                    <Button Style='{StaticResource PrimaryButton}' Content='Apply battery settings' Click='BtnApplyBatt_Click'/>
-                                    <TextBlock x:Name='txBattSaved' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0' TextWrapping='Wrap'/>
-                                </WrapPanel>
-                            </Border>
                         </StackPanel></Border>
-                    </StackPanel></ScrollViewer>
-                </DockPanel>
-            </TabItem>
-            <TabItem Header='Fans'>
-                <DockPanel>
-                    <ScrollViewer VerticalScrollBarVisibility='Auto'><StackPanel Margin='18'>
-                        <Border Style='{StaticResource SectionCard}'><StackPanel x:Name='spFanCard'>
+                <Border x:Name='cardFans' Style='{StaticResource SectionCard}'><StackPanel x:Name='spFanCard'>
                             <TextBlock Text='Fan curves' Style='{StaticResource SectionCardTitle}'/>
                             <CheckBox x:Name='chkFan' Content='Linked fans: CPU and GPU fans use max(CPU temp, GPU temp)'/>
                             <CheckBox x:Name='chkFanWrite' Content='Allow writing fan curves to firmware (EXPERIMENTAL - unverified on G614PW)'/>
                             <StackPanel Orientation='Horizontal' Margin='0,8'>
-                                <TextBlock Text='Safety: force 100% at (&#176;C)' Margin='0,5,10,0'/><TextBox x:Name='tbSafety' Width='70'/>
+                                <TextBlock Text='Safety: force 100% at (&#176;C)' Margin='0,0,10,0' VerticalAlignment='Center'/><TextBox x:Name='tbSafety' Width='70'/>
                             </StackPanel>
                             <!-- The graph editor (Views/FanCurveEditor.cs, installed by FanExtras) goes here, above the text boxes. -->
                             <TextBlock Text='CPU fan curve - one temp,percent per line' Margin='0,10,0,3'/>
-                            <TextBox x:Name='tbCpuCurve' Height='120' AcceptsReturn='True'/>
+                            <TextBox x:Name='tbCpuCurve' Height='140' AcceptsReturn='True'/>
                             <TextBlock Text='GPU fan curve - one temp,percent per line' Margin='0,10,0,3'/>
-                            <TextBox x:Name='tbGpuCurve' Height='120' AcceptsReturn='True'/>
+                            <TextBox x:Name='tbGpuCurve' Height='140' AcceptsReturn='True'/>
                             <CheckBox x:Name='chkMid' Content='Third (mid) fan: own curve, only if this laptop has one' Margin='0,16,0,4'/>
                             <StackPanel Orientation='Horizontal' Margin='24,0,0,4'>
-                                <TextBlock Text='Mid fan follows' Margin='0,5,10,0'/>
+                                <TextBlock Text='Mid fan follows' Margin='0,0,10,0' VerticalAlignment='Center'/>
                                 <ComboBox x:Name='cbMidSource' Width='220'>
                                     <ComboBoxItem Content='CPU temperature'/>
                                     <ComboBoxItem Content='GPU temperature'/>
@@ -240,29 +125,17 @@
                                 </ComboBox>
                             </StackPanel>
                             <TextBlock Text='Mid fan curve - one temp,percent per line' Margin='24,6,0,3'/>
-                            <TextBox x:Name='tbMidCurve' Height='120' AcceptsReturn='True' Margin='24,0,0,0'/>
-                            <TextBlock x:Name='txMidInfo' Foreground='#A8A8A8' Margin='24,4,0,0' TextWrapping='Wrap'/>
-                            <TextBlock x:Name='txFanLive' Foreground='#A8A8A8' Margin='0,12,0,0' TextWrapping='Wrap'/>
-                            <Border Style='{StaticResource ApplyBar}'>
-                                <WrapPanel>
-                                    <Button Style='{StaticResource PrimaryButton}' Content='Apply fan settings' Click='BtnApplyFans_Click'/>
-                                    <TextBlock x:Name='txFansSaved' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0' TextWrapping='Wrap'/>
-                                </WrapPanel>
-                            </Border>
+                            <TextBox x:Name='tbMidCurve' Height='140' AcceptsReturn='True' Margin='24,0,0,0'/>
+                            <TextBlock x:Name='txMidInfo' Foreground='#B2B9C3' Margin='24,4,0,0' TextWrapping='Wrap'/>
+                            <TextBlock x:Name='txFanLive' Foreground='#B2B9C3' Margin='0,12,0,0' TextWrapping='Wrap'/>
                         </StackPanel></Border>
-                    </StackPanel></ScrollViewer>
-                </DockPanel>
-            </TabItem>
-            <TabItem Header='Keyboard'>
-                <DockPanel>
-                    <ScrollViewer VerticalScrollBarVisibility='Auto'><StackPanel Margin='18'>
-                        <Border Style='{StaticResource SectionCard}'><StackPanel>
+                <Border x:Name='cardKeyboard' Style='{StaticResource SectionCard}'><StackPanel>
                             <TextBlock Text='Lighting' Style='{StaticResource SectionCardTitle}'/>
                             <CheckBox x:Name='chkKb' Content='Enable keyboard lighting controls'/>
                             <TextBlock Text='Colour (hex, e.g. FF2244)' Margin='0,14,0,3'/>
                             <StackPanel Orientation='Horizontal'>
                                 <TextBox x:Name='tbKbColor' Width='120' TextChanged='TbKbColor_Changed'/>
-                                <Border x:Name='bdKbSwatch' Width='36' Height='26' Margin='10,0,0,0' CornerRadius='4' BorderBrush='#373737' BorderThickness='1' Background='#FF0000' VerticalAlignment='Center'/>
+                                <Border x:Name='bdKbSwatch' Width='36' Height='26' Margin='10,0,0,0' CornerRadius='4' BorderBrush='#434953' BorderThickness='1' Background='#FF0000' VerticalAlignment='Center'/>
                             </StackPanel>
                             <!-- The colour picker (Views/KeyboardColorHelper.cs) goes here, under the hex box it writes into. -->
                             <TextBlock Text='Effect' FontWeight='SemiBold' Margin='0,16,0,4'/>
@@ -278,51 +151,33 @@
                                 <Slider x:Name='slKbBright' Minimum='0' Maximum='3' Width='240' TickFrequency='1' IsSnapToTickEnabled='True' TickPlacement='BottomRight' ValueChanged='SlKbBright_Changed'/>
                                 <TextBlock x:Name='txKbBrightVal' Margin='12,0,0,0' VerticalAlignment='Center'/>
                             </StackPanel>
-                            <TextBlock Text='If the box is off, brightness stays with the keyboard keys. The level is sent the same way G-Helper sends it; test it with Apply lighting.' Foreground='#A8A8A8' Margin='0,10,0,0' TextWrapping='Wrap'/>
+                            <TextBlock Text='If the box is off, brightness stays with the keyboard keys. The level is sent the same way G-Helper sends it.' Foreground='#B2B9C3' Margin='0,10,0,0' TextWrapping='Wrap'/>
                             <CheckBox x:Name='chkKbStart' Content='Re-apply the keyboard colour at startup and after sleep' Margin='0,14,0,0'/>
-                            <Border Style='{StaticResource ApplyBar}'>
-                                <WrapPanel>
-                                    <Button Style='{StaticResource PrimaryButton}' Content='Apply lighting' Click='BtnKbApply_Click'/>
-                                    <Button Content='Test lighting (read-only)' Click='BtnKbTest_Click'/>
-                                    <TextBlock x:Name='txKbStatus' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0' TextWrapping='Wrap'/>
-                                </WrapPanel>
-                            </Border>
+                            <WrapPanel Margin='0,12,0,0'>
+                                <Button Content='Send the saved colour again' Click='BtnKbApply_Click'/>
+                                <Button Content='Test the keyboard' ToolTip='Looks for the keyboard; changes nothing' Click='BtnKbTest_Click'/>
+                            </WrapPanel>
+                            <TextBlock x:Name='txKbStatus' Foreground='#B2B9C3' Margin='0,6,0,0' TextWrapping='Wrap'/>
                         </StackPanel></Border>
-                    </StackPanel></ScrollViewer>
-                </DockPanel>
-            </TabItem>
-            <TabItem Header='General'>
-                <DockPanel>
-                    <ScrollViewer VerticalScrollBarVisibility='Auto'><StackPanel Margin='18'>
-                        <Border Style='{StaticResource SectionCard}'><StackPanel>
-                            <TextBlock Text='Start-up and checks' Style='{StaticResource SectionCardTitle}'/>
+                <Border x:Name='cardGeneral' Style='{StaticResource SectionCard}'><StackPanel>
+                            <TextBlock Text='Start and background' Style='{StaticResource SectionCardTitle}'/>
                             <CheckBox x:Name='chkStartWin' Content='Start with Windows (scheduled task, runs elevated)'/>
                             <CheckBox x:Name='chkStartMin' Content='Start hidden in tray'/>
                             <CheckBox x:Name='chkCloseTray' Content='Close (X) and minimize hide RogControl to the tray instead of exiting or using the taskbar'/>
                             <StackPanel Orientation='Horizontal' Margin='0,10'>
-                                <TextBlock Text='Polling interval (seconds)' Margin='0,5,10,0'/><TextBox x:Name='tbPoll' Width='70'/>
+                                <TextBlock Text='Polling interval (seconds)' Margin='0,0,10,0' VerticalAlignment='Center'/><TextBox x:Name='tbPoll' Width='70'/>
                             </StackPanel>
                             <StackPanel Orientation='Horizontal' Margin='0,0,0,6'>
-                                <TextBlock Text='Re-check and re-apply settings every (minutes, 0 = off)' Margin='0,5,10,0'/><TextBox x:Name='tbEnforce' Width='70'/>
+                                <TextBlock Text='Re-check and re-apply settings every (minutes, 0 = off)' Margin='0,0,10,0' VerticalAlignment='Center'/><TextBox x:Name='tbEnforce' Width='70'/>
                             </StackPanel>
-                            <TextBlock x:Name='txEnforce' Foreground='#A8A8A8' Margin='0,6,0,6' TextWrapping='Wrap'/>
+                            <TextBlock x:Name='txEnforce' Foreground='#B2B9C3' Margin='0,6,0,6' TextWrapping='Wrap'/>
                             <WrapPanel>
                                 <Button Content='Re-apply all settings now' Click='BtnReapply_Click'/>
                                 <Button Content='Exit RogControl' Click='BtnExit_Click'/>
                             </WrapPanel>
-                            <Border Style='{StaticResource ApplyBar}'>
-                                <WrapPanel>
-                                    <Button Style='{StaticResource PrimaryButton}' Content='Apply general settings' Click='BtnApplyGeneral_Click'/>
-                                    <TextBlock x:Name='txGeneralSaved' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0' TextWrapping='Wrap'/>
-                                </WrapPanel>
-                            </Border>
                         </StackPanel></Border>
-                    </StackPanel></ScrollViewer>
-                </DockPanel>
-            </TabItem>
-            <TabItem Header='Log'>
-                <TextBox x:Name='tbLog' IsReadOnly='True' Background='#0E0E12' Foreground='#6EE7A0' FontFamily='Consolas' TextWrapping='Wrap' VerticalScrollBarVisibility='Auto'/>
-            </TabItem>
-        </TabControl>
+                <TextBox x:Name='tbLog' IsReadOnly='True' FontFamily='Consolas' FontSize='13' Background='#16181B' TextWrapping='Wrap' VerticalScrollBarVisibility='Auto'/>
+            </StackPanel>
+        </Grid>
     </Grid>
 </Window>

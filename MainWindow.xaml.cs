@@ -33,8 +33,12 @@ namespace RogControl
             _timer.Interval = TimeSpan.FromSeconds(Math.Max(1, Engine.Settings.PollSeconds));
             _timer.Start();
             StateChanged += (s, e) => UpdateMaxState();
+            UpdateMaxState();
+            // The bar at the bottom (Views/PendingBar.cs) asks for the controls' values and reloads them.
+            SettingsEvents.Collecting += Collect;
+            SettingsEvents.Reloading += LoadToUi;
             Engine.Resumed += () => Dispatcher.BeginInvoke(new Action(() => ApplyKeyboardLater("after wake")));
-            // The fan service switched fan or mid-fan writes off after failures: untick them so 'Save all' does not switch them on again.
+            // The fan service switched fan or mid-fan writes off after failures: untick them so 'Apply' does not switch them on again.
             // Only the two checkboxes, so curve edits not yet applied are kept.
             Engine.Fans.SafetyDisabled += () => Dispatcher.BeginInvoke(new Action(() =>
             {
@@ -59,9 +63,6 @@ namespace RogControl
         public void SetMode(UserMode m)
         {
             Engine.Mode = m;
-            rbAuto.IsChecked = m == UserMode.Auto;
-            rbPerf.IsChecked = m == UserMode.ForcePerformance;
-            rbSaver.IsChecked = m == UserMode.ForceSaver;
             Log.Info("Mode set to " + m);
             var _ = TickAsync();
         }
@@ -83,7 +84,7 @@ namespace RogControl
             bool max = WindowState == WindowState.Maximized;
             var t = SystemParameters.WindowResizeBorderThickness;
             Root.Margin = max ? new Thickness(t.Left, t.Top, t.Right, t.Bottom) : new Thickness(0);
-            btnMax.Content = max ? "\uE923" : "\uE922";
+            btnMax.Tag = System.Windows.Media.Geometry.Parse(max ? "M0,2 H8 V10 H0 Z M2,2 V0 H10 V8 H8" : "M0,0 H10 V10 H0 Z");
             btnMax.ToolTip = max ? "Restore" : "Maximize";
         }
 
@@ -131,27 +132,7 @@ namespace RogControl
             finally { _busy = false; }
         }
 
-        static string T(double v) { return double.IsNaN(v) ? "n/a" : v.ToString("0") + " \u00B0C"; }
-
         static string At(DateTime t) { return t == DateTime.MinValue ? "not yet" : t.ToString("HH:mm:ss"); }
-
-        string FanText(int pct, int rpm)
-        {
-            var s = Engine.Settings;
-            string r = rpm >= 0 ? rpm + " RPM" : null;
-            if (!s.FanLinkEnabled || double.IsNaN(Engine.Fans.EffectiveTemp)) return r ?? "firmware";
-            bool live = s.FanWritesEnabled && !s.DryRun && SelfTestGate.FanOk();
-            return pct + "%" + (live ? "" : " (preview)") + (r != null ? " / " + r : "");
-        }
-
-        string MidText()
-        {
-            var e = Engine;
-            if (!e.MidSupported) return "none";
-            string r = e.MidFanRpm >= 0 ? e.MidFanRpm + " RPM" : "n/a";
-            if (e.Settings.MidFanEnabled && e.Settings.FanLinkEnabled && e.Fans.MidPct > 0) r = e.Fans.MidPct + "% / " + r;
-            return r;
-        }
 
         void ApplyKeyboardLater(string why)
         {
@@ -177,24 +158,6 @@ namespace RogControl
         void Refresh()
         {
             var e = Engine; var b = e.Battery;
-            tvCpuTemp.Text = T(e.CpuTemp);
-            tvGpuTemp.Text = e.Power.DgpuOff ? "off (Eco)" : e.GpuOk ? T(e.GpuTemp) : "n/a";
-            tvEffTemp.Text = T(e.Fans.EffectiveTemp);
-            tvGpuLoad.Text = e.Power.DgpuOff ? "off (Eco)" : e.GpuOk ? e.GpuUtil + "%" : "n/a";
-            tvCpuFan.Text = FanText(e.Fans.CpuPct, e.CpuFanRpm);
-            tvGpuFan.Text = FanText(e.Fans.GpuPct, e.GpuFanRpm);
-            tvMidFan.Text = MidText();
-            tvHz.Text = e.Settings.DisplayEnabled && e.Display.CurrentHz > 0 ? e.Display.CurrentHz + " Hz" : "n/a";
-            tvCharger.Text = !e.ChargerNow.OnAc ? "battery" : e.ChargerNow.UsbC ? "USB-C" : e.ChargerNow.ChargerMode == 1 ? "barrel" : "AC";
-            tvBatt.Text = b.Present ? b.Percent + "%  " + (b.OnAc ? "AC" : "battery") : "none";
-            tvBattHealth.Text = b.Present && b.DesignMwh > 0 ? b.HealthPercent.ToString("0.0") + "%" : "n/a";
-            tvPState.Text = e.Power.Current == PState.Unknown ? "..." : ModeName(e.Power.Current);
-            txChargerInfo.Text = "Charger: " + e.ChargerNow.Text + (e.ChargerNow.IsLow && e.Settings.SaverOnLowCharger ? "  -> LOW-WATTAGE, saver mode" : "");
-            txGame.Text = "Running games: " + (e.Game ?? "none detected") + "   (watching " + e.Games.RootCount + " folders, " + e.Games.Installed.Count + " Steam games installed)";
-            txPower.Text = "Power state: " + (e.Power.Current == PState.Unknown ? "starting..." : ModeName(e.Power.Current)) + (e.Settings.DryRun ? "  (dry run - not applied)" : "");
-            txPowerWhy.Text = e.PowerReason;
-            txCharge.Text = e.ChargeStatus;
-            txFan.Text = "Fans: " + e.FanStatus;
             txEnforce.Text = "Last applied: power settings " + At(e.Power.AppliedAt) + ", charge limit " + At(e.Charge.AppliedAt)
                 + (e.Settings.EnforceMinutes > 0 ? "   (re-check every " + e.Settings.EnforceMinutes + " min)" : "   (re-check off)");
             // Without a design capacity the health cannot be worked out (HealthPercent is then 0).
@@ -209,27 +172,11 @@ namespace RogControl
                 : "";
             txFanLive.Text = e.FanStatus;
             txMidInfo.Text = e.MidSupported ? "This laptop has a third fan (reads " + (e.MidFanRpm >= 0 ? e.MidFanRpm + " RPM" : "n/a") + ")." : "No third fan answered on this laptop, so these settings are ignored.";
-            txDisplayLive.Text = e.Settings.DisplayEnabled ? "Screen: " + e.Display.Status : "Refresh-rate switching is off.";
-        }
-
-        // The profile names used everywhere else (mode bar, tray): Silent, Balanced, Turbo.
-        static string ModeName(PState p)
-        {
-            return p == PState.Saver ? "Silent" : p == PState.Balanced ? "Balanced" : p == PState.Performance ? "Turbo" : "n/a";
         }
 
         void LoadToUi()
         {
-            chkDry.IsChecked = Engine.Settings.DryRun;
-            LoadDisplay(); LoadBattery(); LoadFans(); LoadKb(); LoadGeneral();
-        }
-
-        void LoadDisplay()
-        {
-            var s = Engine.Settings;
-            chkDisplay.IsChecked = s.DisplayEnabled;
-            tbHzNormal.Text = s.HzNormal.ToString(); tbHzGaming.Text = s.HzGaming.ToString();
-            tbHzBattery.Text = s.HzOnBattery.ToString(); tbHzLow.Text = s.HzLowCharger.ToString();
+            LoadBattery(); LoadFans(); LoadKb(); LoadGeneral();
         }
 
         void LoadBattery()
@@ -339,12 +286,8 @@ namespace RogControl
             if (txKbBrightVal != null) txKbBrightVal.Text = ((int)slKbBright.Value).ToString();
         }
 
-        void SaveDisplay(AppSettings s)
-        {
-            s.DisplayEnabled = chkDisplay.IsChecked == true;
-            s.HzNormal = I(tbHzNormal, 0, 0, 1000); s.HzGaming = I(tbHzGaming, 0, 0, 1000);
-            s.HzOnBattery = I(tbHzBattery, 60, 0, 1000); s.HzLowCharger = I(tbHzLow, 60, 0, 1000);
-        }
+        // Writes the controls of this window's own cards into the given settings (never into the live ones, see SettingsEvents).
+        void Collect(AppSettings s) { SaveBattery(s); SaveFans(s); SaveKb(s); SaveGeneral(s); }
 
         void SaveBattery(AppSettings s)
         {
@@ -377,66 +320,30 @@ namespace RogControl
 
         void SaveGeneral(AppSettings s)
         {
-            bool oldStart = s.StartWithWindows;
             s.StartWithWindows = chkStartWin.IsChecked == true; s.StartMinimized = chkStartMin.IsChecked == true;
             s.CloseToTray = chkCloseTray.IsChecked == true;
             s.PollSeconds = I(tbPoll, 3, 1, 60);
             s.EnforceMinutes = I(tbEnforce, 10, 0, 1440);
-            _timer.Interval = TimeSpan.FromSeconds(s.PollSeconds);
-            if (oldStart != s.StartWithWindows) StartupService.Set(s.StartWithWindows);
         }
 
-        void FinishSave(string what, TextBlock status, Action reload)
+        // What the bar's Apply does after the changed settings were written into the live ones: saves them, puts them to use and
+        // sends what the engine does not send by itself.
+        public void ApplySettings(HashSet<string> changed, bool power)
         {
+            var s = Engine.Settings;
+            if (changed.Contains(nameof(AppSettings.PollSeconds))) _timer.Interval = TimeSpan.FromSeconds(Math.Max(1, s.PollSeconds));
+            if (changed.Contains(nameof(AppSettings.StartWithWindows))) StartupService.Set(s.StartWithWindows);
             Engine.SettingsChanged();
-            reload();
-            if (status != null) status.Text = what + " applied " + DateTime.Now.ToString("HH:mm:ss");
-            Log.Info(what + " settings saved and applied");
+            if (power) Engine.ReapplyPower();
+            if (changed.Any(p => p.StartsWith("Keyboard", StringComparison.Ordinal))) { var k = SendKeyboard(); }
             var _ = TickAsync();
         }
 
-        // Saves the Display, Battery, Fans, Keyboard and General sections and, through SettingsEvents.SavingAll, the Power modes,
-        // Games, Windows CPU limits and Graphics cards. Not the Curve Optimizer, function keys or update settings: they keep
-        // their own buttons (power limits save as they are changed).
-        void BtnSave_Click(object sender, RoutedEventArgs ev)
+        // A fan curve that cannot be used (fewer than two lines that parse), or null. The bar does not apply while there is one.
+        public string FanCurveProblem()
         {
-            var s = Engine.Settings;
-            SaveDisplay(s); SaveBattery(s); SaveFans(s); SaveKb(s); SaveGeneral(s);
-            SettingsEvents.RaiseSavingAll();
-            Engine.ReapplyPower();
-            FinishSave("All", null, LoadToUi);
-            string at = "Saved with 'Save all' " + DateTime.Now.ToString("HH:mm:ss");
-            foreach (var t in new[] { txDisplaySaved, txBattSaved, txFansSaved, txGeneralSaved }) t.Text = at;
-            SettingsEvents.RaiseSavedAll(at);
-            // A short confirmation on the button itself.
-            btnSave.Content = "Saved \u2713";
-            var back = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-            back.Tick += (o, a) => { back.Stop(); btnSave.Content = "Save all"; };
-            back.Start();
-        }
-
-        void BtnApplyDisplay_Click(object sender, RoutedEventArgs e)
-        {
-            SaveDisplay(Engine.Settings);
-            FinishSave("Display", txDisplaySaved, LoadDisplay);
-        }
-
-        void BtnApplyBatt_Click(object sender, RoutedEventArgs e)
-        {
-            SaveBattery(Engine.Settings);
-            FinishSave("Battery", txBattSaved, LoadBattery);
-        }
-
-        void BtnApplyFans_Click(object sender, RoutedEventArgs e)
-        {
-            SaveFans(Engine.Settings);
-            FinishSave("Fan", txFansSaved, LoadFans);
-        }
-
-        void BtnApplyGeneral_Click(object sender, RoutedEventArgs e)
-        {
-            SaveGeneral(Engine.Settings);
-            FinishSave("General", txGeneralSaved, LoadGeneral);
+            string bad = ParseCurve(tbCpuCurve.Text) == null ? "CPU fan" : ParseCurve(tbGpuCurve.Text) == null ? "GPU fan" : ParseCurve(tbMidCurve.Text) == null ? "Mid fan" : null;
+            return bad == null ? null : Loc.F("The {0} curve needs at least two lines like 60,40.", Loc.T(bad));
         }
 
         void BtnReapply_Click(object sender, RoutedEventArgs e)
@@ -457,7 +364,7 @@ namespace RogControl
             ConfigService.Save(s);
             if (!s.ChargeBypassTest && !SelfTestGate.ChargeOk(s))
             {
-                txApplyStatus.Text = "Locked: run the battery write test in the Diagnostics and log section, or tick the bypass box in the advanced settings below.";
+                txApplyStatus.Text = "Locked: run the battery write test (Settings, When something is wrong), or tick the bypass box in the advanced settings below.";
                 return;
             }
             Engine.Charge.ApplyOverride = true;
@@ -514,12 +421,12 @@ namespace RogControl
             ReloadAllSettings("after reset");
         }
 
-        // Turning dry run off asks first, because RogControl then writes to the laptop.
-        void ChkDry_Click(object sender, RoutedEventArgs e)
+        // Turning dry run off asks first, because RogControl then writes to the laptop. Returns the state it has now.
+        public bool ToggleDryRun()
         {
-            bool on = chkDry.IsChecked == true;
-            if (!on && !ConfirmDryRunOff()) { chkDry.IsChecked = true; return; }
-            SetDryRun(on);
+            bool on = !Engine.Settings.DryRun;
+            if (on || ConfirmDryRunOff()) SetDryRun(on);
+            return Engine.Settings.DryRun;
         }
 
         // Also used by the tray menu, so both places ask the same question once.
@@ -532,7 +439,6 @@ namespace RogControl
 
         public void SetDryRun(bool on)
         {
-            chkDry.IsChecked = on;
             Engine.Settings.DryRun = on;
             ConfigService.Save(Engine.Settings);
             Engine.Charge.Reset();
@@ -548,16 +454,6 @@ namespace RogControl
                     Log.Info("Keyboard lighting sent after dry run was turned off: " + txKbStatus.Text);
                 })));
             }
-        }
-
-        void Mode_Checked(object sender, RoutedEventArgs e)
-        {
-            if (Engine == null) return;
-            UserMode m = rbPerf.IsChecked == true ? UserMode.ForcePerformance : rbSaver.IsChecked == true ? UserMode.ForceSaver : UserMode.Auto;
-            if (m == Engine.Mode) return;
-            Engine.Mode = m;
-            Log.Info("Mode set to " + m);
-            var _ = TickAsync();
         }
 
         void SlLimit_Changed(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -583,10 +479,11 @@ namespace RogControl
             Log.Info("Keyboard lighting test: " + txKbStatus.Text);
         }
 
-        async void BtnKbApply_Click(object sender, RoutedEventArgs e)
+        void BtnKbApply_Click(object sender, RoutedEventArgs e) { var _ = SendKeyboard(); }
+
+        // Sends the saved lighting to the keyboard.
+        async Task SendKeyboard()
         {
-            SaveKb(Engine.Settings);
-            ConfigService.Save(Engine.Settings);
             if (!Engine.Settings.KeyboardLightingEnabled) { txKbStatus.Text = "Keyboard lighting controls are disabled."; return; }
             // Like every other write: nothing goes to the keyboard while dry run is on. The colour is saved and sent when dry run is turned off.
             if (Engine.Settings.DryRun)

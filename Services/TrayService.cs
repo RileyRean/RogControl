@@ -87,6 +87,8 @@ namespace RogControl.Services
             Loc.Changed += Translate;
             _ownIcon = AppIcon();
             _icon = new WinForms.NotifyIcon { Icon = _ownIcon ?? SystemIcons.Application, Text = "RogControl", Visible = true, ContextMenuStrip = menu };
+            // Left click: the small panel; right click: the menu; double click: the window.
+            _icon.MouseClick += (s, e) => { if (e.Button == WinForms.MouseButtons.Left) UI(() => TrayPanel.Toggle(_win, this)); };
             _icon.DoubleClick += (s, e) => UI(() => _win.ShowFromTray());
             // F5 of the software Fn keys (FnKeyHook, used when the firmware has no Fn lock) cycles the mode like the tray items.
             // BeginInvoke: the key worker thread must not wait for a busy UI thread.
@@ -125,10 +127,10 @@ namespace RogControl.Services
             }
         }
 
-        // Same as the Function keys card's Apply: save, then send (or remove the software remapping) on a pool thread.
+        // Same as a choice in the Function keys card: save, then send (or remove the software remapping) on a pool thread.
         // Only the Function keys card reloads (FnKeyService.Changed): nothing else shows this setting, and the general
         // SettingsEvents.Replaced would also make other cards send their values again.
-        void SetFnKeys(string mode)
+        internal void SetFnKeys(string mode)
         {
             var e = _win.Engine;
             var st = e.Settings;
@@ -148,8 +150,8 @@ namespace RogControl.Services
             FnKeyService.NotifyModeChanged();
         }
 
-        // Same as the Energy saver card's Apply (PowerView.Commit), for the one switch the tray shows.
-        void ToggleEnergySaver()
+        // The Energy saver switch of Automation, applied at once.
+        internal void ToggleEnergySaver()
         {
             var e = _win.Engine;
             e.Settings.UseEnergySaver = !e.Settings.UseEnergySaver;
@@ -159,15 +161,13 @@ namespace RogControl.Services
             Reload();
         }
 
-        // Same as the DRY RUN checkbox in the title bar (MainWindow.SetDryRun). Turning dry run off asks first, because
-        // RogControl then writes to the laptop; the Engine re-applies everything on its next tick.
+        // The switch in the window's left menu (MainWindow.ToggleDryRun): turning dry run off asks first.
         void ToggleDryRun()
         {
-            bool on = !_win.Engine.Settings.DryRun;
-            if (!on && !MainWindow.ConfirmDryRunOff()) return;
-            _win.SetDryRun(on);
-            Log.Info("Dry run turned " + (on ? "ON" : "OFF") + " from the tray");
+            Log.Info("Dry run is " + (_win.ToggleDryRun() ? "ON" : "OFF") + " (tray)");
         }
+
+        internal void LoadProfile(string name) { Log.Info(RogControl.ProfileStore.Load(name, _win)); }
 
         // Cards copy settings into their controls; after a change from the tray they load them again, so a later Apply in the
         // window does not save a stale value back. SettingsEvents.Replaced, not MainWindow.ReloadAllSettings (which also
@@ -212,7 +212,7 @@ namespace RogControl.Services
         {
             parent.DropDownItems.Clear();
             var names = RogControl.ProfileStore.Names();
-            if (names.Count == 0) { parent.DropDownItems.Add(new WinForms.ToolStripMenuItem(Loc.T("No profiles saved (Profiles section)")) { Enabled = false }); return; }
+            if (names.Count == 0) { parent.DropDownItems.Add(new WinForms.ToolStripMenuItem(Loc.T("No profiles saved (Settings, Profiles)")) { Enabled = false }); return; }
             string active = _win.Engine.Settings.ActiveProfile ?? "";
             var areas = RogControl.ProfileStore.ChangedAreas(_win.Engine.Settings);
             bool changed = areas != null && areas.Count > 0;
@@ -221,7 +221,7 @@ namespace RogControl.Services
                 string name = n;
                 bool isActive = string.Equals(name, active, StringComparison.CurrentCultureIgnoreCase);
                 var item = new WinForms.ToolStripMenuItem(name + (isActive && changed ? Loc.T(" (changed, not saved)") : "")) { Checked = isActive };
-                item.Click += (s, e) => UI(() => Log.Info(RogControl.ProfileStore.Load(name, _win)));
+                item.Click += (s, e) => UI(() => LoadProfile(name));
                 parent.DropDownItems.Add(item);
             }
         }

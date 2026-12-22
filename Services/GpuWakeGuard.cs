@@ -279,7 +279,7 @@ namespace RogControl.Services
                 rec.Switched = r == 1;
                 Log.Warn("GPU wake guard: " + reason + ". GPU mode set to Standard for the next start (firmware answered " + r + ").");
                 text = rec.Switched
-                    ? "Switched to Standard: " + reason + ". From the next start the AMD graphics drive the screen; switch back to Ultimate in the Graphics section."
+                    ? "Switched to Standard: " + reason + ". From the next start the AMD graphics drive the screen; switch back to Ultimate in Laptop, Graphics."
                     : "Could not switch to Standard (firmware answered " + r + "): " + reason + ".";
                 if (rec.Switched && afterWake && s.GpuWakeGuardRestart)
                 {

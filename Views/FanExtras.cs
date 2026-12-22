@@ -10,34 +10,6 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Fans section: puts the curve graph editor (Views/FanCurveEditor.cs) into the Fan curves card, under the safety
-    // temperature row and above the curve text boxes it edits, and adds the 'Fan response' card after the Fan curves card
-    // (its buttons save at once, so it is not part of the card that 'Apply fan settings' saves).
-    public static class FanExtras
-    {
-        public static void Install(MainWindow w)
-        {
-            // Linked fans read the GPU temperature at least every 5 s, whatever the GPU poll interval.
-            var e = w.Engine;
-            e.Sensors.FansLinked = () => e.Settings.FanLinkEnabled;
-            try
-            {
-                var safetyRow = w.tbSafety.Parent as StackPanel;
-                var card = safetyRow != null ? safetyRow.Parent as StackPanel : null;
-                if (card == null) { Log.Warn("Fans tab layout not recognised: fan curve graph not added"); }
-                else
-                {
-                    try { card.Children.Insert(card.Children.IndexOf(safetyRow) + 1, new FanCurveEditor(w)); }
-                    catch (Exception ex) { Log.Error("Installing the fan curve graph failed: " + ex); }
-                }
-                var panel = GeneralExtras.FindPanel(w.tbSafety);
-                if (panel == null) { Log.Warn("Fans tab layout not recognised: fan response card not added"); return; }
-                panel.Children.Add(new FanResponseCard(w));
-            }
-            catch (Exception ex) { Log.Error("Installing the fan response card failed: " + ex); }
-        }
-    }
-
     // Fan response as rows of buttons. A click saves at once; the active choice is highlighted.
     // The presets are the main control; the four separate values are under 'Fine tuning'.
     public class FanResponseCard : Border
@@ -50,8 +22,8 @@ namespace RogControl
             public TextBlock Custom;
         }
 
-        static readonly Brush Idle = UiExtras.Br("#33363F");
-        static readonly Brush Hover = UiExtras.Br("#454A5A");
+        static readonly Brush Idle = UiExtras.Br("#3A4049");
+        static readonly Brush Hover = UiExtras.Br("#4A515C");
         static readonly Brush Active = Ui.Accent;
         static readonly Brush Grey = Ui.Muted;
 
@@ -77,7 +49,7 @@ namespace RogControl
             GeneralExtras.Style(this);
             var stack = new StackPanel();
             stack.Children.Add(Ui.Title("Fan response"));
-            stack.Children.Add(Ui.Note("How quickly the fans follow the temperature while linked fans are on. A click is saved at once and used at the next poll (no Apply needed); the safety temperature in the Fan curves card always forces 100% at once."));
+            stack.Children.Add(Ui.Note("How quickly the fans follow the temperature while linked fans are on. A click is saved at once and used at the next poll; the safety temperature in the Fan curves card always forces 100% at once."));
 
             var presetWrap = new WrapPanel { Margin = new Thickness(0, 4, 0, 0) };
             for (int p = 0; p < PresetNames.Length; p++)
@@ -114,6 +86,8 @@ namespace RogControl
         static void Paint(Border b, bool selected, bool hover)
         {
             b.Background = selected ? Active : hover ? Hover : Idle;
+            var t = b.Child as TextBlock;
+            if (t != null) t.Foreground = selected ? Ui.OnAccent : Ui.Text;
         }
 
         static Border MakeButton(string text, Action click)

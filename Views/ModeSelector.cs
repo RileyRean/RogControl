@@ -1,75 +1,63 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
 using System.Windows.Threading;
 using RogControl.Services;
 
 namespace RogControl
 {
-    // The Auto / Silent / Balanced / Turbo choice. One control with one look, used by the Dashboard mode bar (ModeBar,
-    // Views/SectionPlan.cs) and the Power modes section's Mode card (Views/PowerView.cs): the chosen mode has the accent fill, the
-    // profile running now has a light outline. Each button is a Tab stop (Ui.Clickable: Enter or Space picks it).
-    // A click calls MainWindow.SetMode, the same as before in both places, then 'picked' so the host can refresh its own text.
-    public class ModeSelector : WrapPanel
+    // The Auto / Silent / Balanced / Turbo choice, on Home and in the tray panel. The chosen one has a light fill. A click calls
+    // MainWindow.SetMode, then 'picked' so the host can refresh its own text. Arrow keys move inside the row.
+    public class ModeSelector : Border
     {
-        static readonly Brush Idle = UiExtras.Br("#33363F");
-        static readonly Brush Hover = UiExtras.Br("#454A5A");
-
+        static int _count;
         readonly MainWindow _w;
-        readonly Action _picked;
-        readonly List<Tuple<UserMode, PState, Border>> _items = new List<Tuple<UserMode, PState, Border>>();
+        readonly List<KeyValuePair<UserMode, RadioButton>> _items = new List<KeyValuePair<UserMode, RadioButton>>();
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        bool _setting;
 
-        public ModeSelector(MainWindow w, Action picked = null)
+        public ModeSelector(MainWindow w, Action picked = null, bool small = false)
         {
             _w = w;
-            _picked = picked;
-            VerticalAlignment = VerticalAlignment.Center;
-            Add(UserMode.Auto, PState.Unknown, "Auto");
-            Add(UserMode.ForceSaver, PState.Saver, "Silent");
-            Add(UserMode.ForceBalanced, PState.Balanced, "Balanced");
-            Add(UserMode.ForcePerformance, PState.Performance, "Turbo");
+            Background = UiExtras.Br("#16181B");
+            CornerRadius = new CornerRadius(10);
+            Padding = new Thickness(4);
+            HorizontalAlignment = small ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+            var row = new System.Windows.Controls.Primitives.UniformGrid { Rows = 1 };
+            string group = "ModeSelector" + _count++;
+            foreach (var m in new[] { UserMode.Auto, UserMode.ForceSaver, UserMode.ForceBalanced, UserMode.ForcePerformance })
+            {
+                var mode = m;
+                string text = m == UserMode.Auto ? "Auto" : m == UserMode.ForceSaver ? "Silent" : m == UserMode.ForceBalanced ? "Balanced" : "Turbo";
+                var b = new RadioButton
+                {
+                    Content = text, GroupName = group, Style = Application.Current.TryFindResource("SegmentStrong") as Style,
+                    MinWidth = small ? 0 : 104, MinHeight = small ? 36 : 44, Padding = new Thickness(small ? 6 : 14, 0, small ? 6 : 14, 0), FontSize = small ? 14 : 16
+                };
+                AutomationProperties.SetName(b, "Mode " + text);
+                b.Checked += (s, a) =>
+                {
+                    if (_setting) return;
+                    _w.SetMode(mode);
+                    if (picked != null) picked();
+                };
+                _items.Add(new KeyValuePair<UserMode, RadioButton>(mode, b));
+                row.Children.Add(b);
+            }
+            Child = row;
+            // The mode can also change in the tray menu, with F5 or when the power manager is switched off.
             _timer.Tick += (s, a) => { if (Shell.OnScreen(this)) Refresh(); };
             _timer.Start();
             Refresh();
         }
 
-        void Add(UserMode mode, PState runs, string text)
-        {
-            var b = new Border
-            {
-                CornerRadius = new CornerRadius(6), Padding = new Thickness(18, 7, 18, 7), Margin = new Thickness(0, 2, 6, 2),
-                Cursor = Cursors.Hand, BorderThickness = new Thickness(2), BorderBrush = Brushes.Transparent, Background = Idle,
-                Child = new TextBlock { Text = text, FontSize = 13.5, FontWeight = FontWeights.SemiBold, Foreground = Ui.Text }
-            };
-            Action pick = () => { _w.SetMode(mode); Refresh(); if (_picked != null) _picked(); };
-            b.MouseEnter += (s, a) => { if (_w.Engine.Mode != mode) b.Background = Hover; };
-            b.MouseLeave += (s, a) => Refresh();
-            b.MouseLeftButtonUp += (s, a) => pick();
-            Ui.Clickable(b, "Mode " + text, pick);
-            _items.Add(Tuple.Create(mode, runs, b));
-            Children.Add(b);
-        }
-
-        // Chosen mode: accent fill. Profile running now (Silent, Balanced or Turbo; Auto itself never runs): outline.
         public void Refresh()
         {
-            var e = _w.Engine;
-            if (e == null) return;
-            foreach (var t in _items)
-            {
-                bool chosen = e.Mode == t.Item1;
-                bool running = t.Item2 != PState.Unknown && e.Power.Current == t.Item2;
-                var b = t.Item3;
-                b.Background = chosen ? Ui.Accent : b.IsMouseOver ? Hover : Idle;
-                b.BorderBrush = running ? Ui.Text : Brushes.Transparent;
-                b.ToolTip = (chosen ? "Chosen" : "") + (chosen && running ? ", " : "") + (running ? "running now" : "");
-                if (b.ToolTip as string == "") b.ToolTip = null;
-                System.Windows.Automation.AutomationProperties.SetItemStatus(b, (chosen ? "chosen" : "") + (running ? (chosen ? ", running" : "running") : ""));
-            }
+            _setting = true;
+            foreach (var i in _items) i.Value.IsChecked = _w.Engine.Mode == i.Key;
+            _setting = false;
         }
     }
 }
