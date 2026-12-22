@@ -160,7 +160,7 @@ namespace RogControl.Models
         // Favourite colours saved in the colour picker (hex RRGGBB, at most 10).
         public List<string> SavedColors { get; set; } = new List<string>();
 
-        // CPU and undervolt section: the last choices for the tests.
+        // Tuning, Undervolt: the last choices for the tests.
         public double CpuScanSecondsPerCore { get; set; } = 30;
         public double CpuAllCoreSeconds { get; set; } = 120;
         public double CpuTuneMinutes { get; set; } = 6;
@@ -179,9 +179,9 @@ namespace RogControl.Models
         public bool PrereqAutoUpdate { get; set; } = true;
         // Name of the profile loaded or saved last (shown in the profile selectors). Never copied from a profile.
         public string ActiveProfile { get; set; } = "";
-        // Dashboard: threads grouped under their core (true) or listed by Windows CPU number (false).
+        // History, CPU cores: threads grouped under their core (true) or listed by Windows CPU number (false).
         public bool DashThreadsByCore { get; set; } = true;
-        // Statistics section: record automatically while a game or heavy work runs; minutes shown in the charts (0 = all).
+        // History, Graphs: record automatically while a game or heavy work runs; minutes shown in the charts (0 = all).
         public bool StatsAutoRecord { get; set; } = false;
         // Ultimate mode: when the NVIDIA GPU does not wake up from sleep, set the GPU mode to Standard so the AMD graphics drive
         // the screen from the next start (GpuWakeGuard); optionally restart Windows at once.

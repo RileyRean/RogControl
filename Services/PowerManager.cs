@@ -44,6 +44,9 @@ namespace RogControl.Services
         PState _pendingState;
         DateTime _since;
         public string Reason = "";
+        // The mode Auto is about to switch to and how many minutes are left, while a delay runs (shown on Home).
+        public PState PendingState { get { return _pending ? _pendingState : PState.Unknown; } }
+        public double PendingMinutes { get; private set; }
         // Apply wrote to Windows in this session and nothing was put back since (ReapplyPower does not reset it).
         public bool Applied;
         // Raised by Engine.ReapplyPower: an Apply already running when the count changed must not commit its state.
@@ -147,6 +150,7 @@ namespace RogControl.Services
             if (want == Current) { _pending = false; return false; }
             if (!_pending || _pendingState != want) { _pending = true; _pendingState = want; _since = DateTime.UtcNow; }
             double elapsed = (DateTime.UtcNow - _since).TotalMinutes;
+            PendingMinutes = Math.Max(0, delayMin - elapsed);
             if (elapsed >= delayMin) return true;
             Reason = why + " - switching to " + Label(want) + " in " + (delayMin - elapsed).ToString("0.0") + " min";
             return false;

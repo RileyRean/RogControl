@@ -7,7 +7,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Keyboard section, first card: F1-F12 as plain F keys (for games) or as the laptop's functions (FnKeyService).
+    // Laptop, Keyboard: F1-F12 as plain F keys (for games) or as the laptop's functions (FnKeyService).
     public class FnKeysCard : Border
     {
         readonly MainWindow _w;
@@ -20,36 +20,20 @@ namespace RogControl
         bool _sending;
         DateTime _ownTextUntil;
 
-        public static void Install(MainWindow w)
-        {
-            try
-            {
-                var tabs = App.FindTabs(w);
-                if (tabs == null) return;
-                foreach (object o in tabs.Items)
-                {
-                    var ti = o as TabItem;
-                    if (ti == null || !(ti.Header is string) || (string)ti.Header != "Keyboard") continue;
-                    var dock = ti.Content as DockPanel;
-                    var sv = dock == null ? null : dock.Children.OfType<ScrollViewer>().FirstOrDefault();
-                    var panel = sv != null ? sv.Content as StackPanel : null;
-                    if (panel == null) { Log.Warn("Function keys card not installed: the Keyboard section has an unexpected layout"); return; }
-                    panel.Children.Insert(0, new FnKeysCard(w));
-                    return;
-                }
-            }
-            catch (Exception ex) { Log.Error("Installing the function keys card failed: " + ex); }
-        }
-
         public FnKeysCard(MainWindow w)
         {
             _w = w;
             GeneralExtras.Style(this);
-            var apply = new Button { Content = "Apply", ToolTip = "Saves the choice and sends it to the keyboard now" };
-            apply.Click += async (s, a) => await Apply();
+            // A click saves the choice and sends it to the keyboard at once.
+            foreach (var b in new[] { _keep, _plain, _system }) b.Click += async (s, a) =>
+            {
+                if (_sending) return;
+                // A choice made while the first one was still being sent goes next.
+                do await Apply(); while (Chosen() != _applied);
+            };
             Child = Ui.Stack(
-                Ui.Title("Function keys (F1-F12)", Ui.Primary(apply)),
-                Ui.Note("Choose what the top row does without Fn. RogControl sets it again at start, after sleep and after a profile is loaded, because Fn+Esc can switch it. If the firmware has no Fn lock, RogControl remaps F1-F11 itself for the laptop functions (not in dry run); the status line says which way is used."),
+                Ui.Title("Function keys (F1-F12)"),
+                Ui.Note("Choose what the top row does without Fn. A choice is used at once. RogControl sets it again at start, after sleep and after a profile is loaded, because Fn+Esc can switch it. If the firmware has no Fn lock, RogControl remaps F1-F11 itself for the laptop functions (not in dry run); the status line says which way is used."),
                 _keep, _plain, _system,
                 _status);
             SettingsEvents.Replaced += Reload;
@@ -87,6 +71,7 @@ namespace RogControl
         {
             var st = _w.Engine.Settings;
             string mode = Chosen();
+            if (mode == _applied) return;
             st.FnKeysMode = mode;
             _w.Engine.SettingsChanged();
             if (mode == FnKeyService.Unchanged)

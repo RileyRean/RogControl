@@ -4,23 +4,21 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Next release (after 29.0.0)
 
-New order in the left menu, and fixes from the UI review. No setting was removed. Not yet run on a real laptop.
+A completely new window. No setting was removed. Not yet run on a real laptop, so keep dry run on for the first start.
 
-- **Four menu groups instead of five:** Overview (Dashboard, Profiles, Statistics), Performance (Power modes, Games, Power limits, CPU and undervolt, Graphics), Hardware (Fans, Display, Keyboard, Battery) and App (General, Updates, Diagnostics and log, Reset).
-- **Profiles** has its own section under the Dashboard. It was a card in General.
-- **Power** is now called **Power modes**. Its Games and heavy work card is now the **Games** section, and Windows CPU limits moved to **Power limits**. Both keep their own Apply and Revert; **Apply all power settings** covers only the cards still in Power modes.
-- **Core statistics** moved from CPU and undervolt to **Statistics**.
-- **Self-test, diagnostics and the log** are one section, **Diagnostics and log**. The verbose log switch moved there from General.
-- **Menu:** the rows are slightly tighter, and in a low window the menu scrolls along so the marked section stays visible.
-- **Dry run:** switching it off in the title bar asks first, like the tray menu already did.
-- **Save all** now also saves Power modes, Games, Windows CPU limits, Eco mode and GPU sensors. The Curve Optimizer, function keys and update settings are left out on purpose and keep their own buttons.
-- **Dashboard:** the running mode, the reason, the game, the charger and the charge limit are in a card right under the mode buttons. They were at the bottom of the page. The effective temperature is shown once, in the fan control card.
-- **Buttons:** the button that applies a card is blue. Buttons that reset or delete have a red outline.
-- **Display:** the variable refresh rate card comes right after the refresh rate card.
-- **Battery:** the box that bypasses the write test is in an Advanced fold-out. The fold-out is open while the bypass is on.
-- **Log:** the log is folded and closed by default, so it no longer catches the mouse wheel while you scroll the page.
+- **Six places instead of one long page:** Home, Automation, Tuning, Laptop, History and Settings. Tuning, History and Settings have tabs. The search box (Ctrl+F) finds a setting in any of them and opens it.
+- **Home** shows the running mode in its own colour (Silent blue, Balanced green, Turbo orange), why it runs and what comes next, the four mode buttons, the temperatures of the last 30 minutes and the CPU, GPU, fans, battery and screen. A warning appears here when the crash guard suspects a crash.
+- **Automation** is one table: what the laptop does on battery, on a weak charger, every day, in games and during heavy work. The column that applies now is marked. Below it: what each mode does, and how games, heavy work and a weak charger are recognised. It replaces Power modes, Games, the refresh rate card, the Eco mode card and Windows CPU limits.
+- **One bar for changes:** when you change a setting that waits for you, a bar at the bottom lists every change with the old and the new value, with **Apply** and **Discard**. It replaces Save all and the Apply and Revert buttons of the cards. Only what you changed is written. The Curve Optimizer is not part of it: it keeps its own button, now called **Save and send to the CPU**.
+- **Power limits** wait for that bar too. Before, a tick or a moved slider counted at once. **Send now** sends the limits in use without waiting for the start delay.
+- **Tray panel:** a left click on the tray icon opens a small panel with the mode, temperatures, profile, function keys, energy saver and dry run. A right click opens the menu as before, a double click the window.
+- **Dry run** is a switch at the bottom left, on every page, next to the running mode. Switching it off asks first.
+- **Undervolt:** the cores are grouped by CCD, and **All cores -5** and **All cores +5** move every box. A value never goes above 0.
+- **Function keys:** a choice is used at once; there is no Apply button any more.
+- **Buttons:** the main button of a page is light, buttons that reset or delete have a red outline. Check boxes are switches.
+- **Look:** larger text, more contrast, and the Barlow font, which comes with the app.
 - **Tray menu:** the chosen mode is ticked, separators group the items, and Re-apply settings, Reset CPU boost and Run diagnostics are in a **Tools** submenu.
-- "Changed since saved" names Windows CPU limits as power limits and the verbose log as log, to match the new places.
+- The window is at least 1060 pixels wide (it was 900).
 
 ## 29.0.0
 

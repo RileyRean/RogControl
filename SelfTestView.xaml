@@ -4,7 +4,7 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
         <StackPanel>
             <TextBlock Text="Self-test" FontSize="15" FontWeight="SemiBold"/>
-            <TextBlock Text="Checks that every subsystem is available and working. Fan writes and the charge limit stay locked until their tests pass." Foreground="#9AA0B0" TextWrapping="Wrap" Margin="0,4,0,10"/>
+            <TextBlock Text="Checks that every subsystem is available and working. Fan writes and the charge limit stay locked until their tests pass." Foreground="#98A2B0" TextWrapping="Wrap" Margin="0,4,0,10"/>
             <WrapPanel>
                 <Button x:Name="btnRun" Content="Run self-test (read-only)" Click="BtnRun_Click"/>
                 <Button x:Name="btnCharge" Content="Battery write test (98%)" Click="BtnCharge_Click"/>
@@ -26,7 +26,7 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="{Binding Icon}" Foreground="{Binding Tint}" FontWeight="Bold"/>
-                            <TextBlock Grid.Column="1" Text="{Binding Area}" Foreground="#9AA0B0"/>
+                            <TextBlock Grid.Column="1" Text="{Binding Area}" Foreground="#98A2B0"/>
                             <TextBlock Grid.Column="2" Text="{Binding Name}" TextWrapping="Wrap"/>
                             <TextBlock Grid.Column="3" Text="{Binding Message}" TextWrapping="Wrap"/>
                         </Grid>

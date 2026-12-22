@@ -46,7 +46,7 @@ namespace RogControl.Services
             if (!exe.StartsWith(old, StringComparison.OrdinalIgnoreCase)) return exe;
             string moved = Path.Combine(Dir, exe.Substring(old.Length));
             if (File.Exists(moved)) return moved;
-            Log.Info("y-cruncher from an older RogControl (" + exe + ") is no longer started from that folder: press 'Download y-cruncher' once (CPU and undervolt section, Curve Optimizer test, Test load).");
+            Log.Info("y-cruncher from an older RogControl (" + exe + ") is no longer started from that folder: press 'Download y-cruncher' once (Tuning, Undervolt, Curve Optimizer test, Test load).");
             return "";
         }
 

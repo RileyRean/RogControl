@@ -8,8 +8,8 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // The profile choice. One control with one look and one behaviour, used by the Dashboard's ProfileBar and the General
-    // section's ProfileCard (Views/ProfilesView.cs): 'Profile', the list (the active profile is selected), a status that
+    // The profile choice. One control with one look and one behaviour, used in the header (compact) and in Settings, Profiles
+    // (ProfileCard, Views/ProfilesView.cs): 'Profile', the list (the active profile is selected), a status that
     // says 'changed since saved' with a 'Save changes' button while the settings differ from the active profile.
     // A profile is loaded (after the usual confirmation) only when the list is closed with a different profile chosen, or
     // with Enter. Arrow keys on the closed list only move the selection; leaving the list without loading shows the active
@@ -24,7 +24,8 @@ namespace RogControl
         List<string> _areas;
         bool _filling, _asking;
 
-        public ProfilePicker(MainWindow w)
+        // compact: for the header, without the status text (it is the tooltip of the button then).
+        public ProfilePicker(MainWindow w, bool compact = false)
         {
             _w = w;
             LastChildFill = true;
@@ -37,6 +38,7 @@ namespace RogControl
             Children.Add(_list);
             Children.Add(_saveChanges);
             Children.Add(_status);
+            if (compact) { _status.Visibility = Visibility.Collapsed; _list.MinWidth = 150; }
 
             // After the popup has closed, so the confirmation dialog does not open over a closing list.
             _list.DropDownClosed += (s, a) => Dispatcher.BeginInvoke(new Action(LoadChosen));
@@ -103,6 +105,7 @@ namespace RogControl
                 _status.Text = "Changed since saved: " + string.Join(", ", _areas);
                 _status.Foreground = Ui.Warn;
                 _status.ToolTip = ProfileStore.ChangedText(s, _areas);
+                _saveChanges.ToolTip = _status.ToolTip;
             }
             else if (_status.Foreground == Ui.Warn)
             {
@@ -124,7 +127,7 @@ namespace RogControl
                 var hit = _list.Items.Cast<string>().FirstOrDefault(n => string.Equals(n, active, StringComparison.CurrentCultureIgnoreCase));
                 _list.SelectedItem = hit;
                 _list.IsEnabled = _list.Items.Count > 0;
-                _note = _list.Items.Count == 0 ? "No profiles saved yet (Profiles section)." : hit == null ? "Current settings are not a saved profile." : _said;
+                _note = _list.Items.Count == 0 ? "No profiles saved yet (Settings, Profiles)." : hit == null ? "Current settings are not a saved profile." : _said;
                 _status.Text = _note;
                 _status.Foreground = Ui.Muted;
                 _status.ToolTip = _note.Length > 0 ? _note : null;

@@ -142,37 +142,7 @@ namespace RogControl
         }
     }
 
-    // Adds the display colour card to the end of the Display section and keeps the colours applied.
-    public static class DisplayColorExtras
-    {
-        public static void Install(MainWindow w)
-        {
-            try
-            {
-                var panel = GeneralExtras.FindPanel(w.txDisplayLive);
-                if (panel == null) { Log.Warn("Display tab layout not recognised: display colour card not added"); return; }
-                DisplayColorService.Load();
-                panel.Children.Add(new DisplayColorCard(w));
-
-                var v = DisplayColorService.Values;
-                if (v.Enabled && !w.Engine.Settings.DryRun) Log.Info("Display colour at startup: " + DisplayColorService.Apply(v));
-
-                var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
-                timer.Tick += (s, a) =>
-                {
-                    if (DisplayColorService.Values.Enabled && !w.Engine.Settings.DryRun) DisplayColorService.Apply(DisplayColorService.Values);
-                };
-                timer.Start();
-
-                System.Windows.Application.Current.Exit += (s, a) =>
-                {
-                    if (DisplayColorService.Applied) DisplayColorService.ResetFor("exit", w.Engine.Settings.DryRun);
-                };
-            }
-            catch (Exception ex) { Log.Error("Installing the display colour card failed: " + ex); }
-        }
-    }
-
+    // Laptop, Screen: the display colours; keeps the colours applied.
     public class DisplayColorCard : Border
     {
         readonly MainWindow _w;
@@ -201,9 +171,8 @@ namespace RogControl
 
             // All colours together is the usual control; the separate red, green and blue values are folded away.
             var all = Group("All colours", Ui.Text, 0);
-            all.MaxWidth = 460;
-            all.HorizontalAlignment = HorizontalAlignment.Left;
-            var grid = new UniformGrid { Columns = 2, Margin = new Thickness(0, 2, 0, 0) };
+            all.MaxWidth = 520;
+            var grid = new StackPanel { Margin = new Thickness(0, 2, 0, 0) };
             grid.Children.Add(Group("Red", UiExtras.Br("#FF7A7A"), 1));
             grid.Children.Add(Group("Green", UiExtras.Br("#7AE08A"), 2));
             grid.Children.Add(Group("Blue", UiExtras.Br("#7AA8FF"), 3));
@@ -241,7 +210,7 @@ namespace RogControl
 
         StackPanel Group(string title, Brush color, int idx)
         {
-            var p = new StackPanel { Margin = new Thickness(0, 6, 16, 6) };
+            var p = new StackPanel { Margin = new Thickness(0, 6, 0, 6) };
             p.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Foreground = color });
             bool all = idx == 0;
             AddSlider(p, "Brightness", all ? -30 : -20, all ? 30 : 20, 1, 0, V.Brightness, idx);
@@ -254,12 +223,12 @@ namespace RogControl
         void AddSlider(Panel host, string title, double min, double max, double tick, int decimals, double[] arr, int idx)
         {
             var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(78) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(84) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(66) });
             var label = new TextBlock { Text = title, VerticalAlignment = VerticalAlignment.Center };
             var slider = new Slider { Minimum = min, Maximum = max, Value = Math.Max(min, Math.Min(max, arr[idx])), VerticalAlignment = VerticalAlignment.Center };
-            var value = new TextBox { Width = 54, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(2, 1, 4, 1) };
+            var value = new TextBox { Width = 58, HorizontalAlignment = HorizontalAlignment.Right, TextAlignment = TextAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Padding = new Thickness(2, 1, 4, 1) };
             value.ToolTip = "Type a value from " + min.ToString(CultureInfo.InvariantCulture) + " to " + max.ToString(CultureInfo.InvariantCulture) + " and press Enter";
             string format = decimals == 0 ? "0" : "0.00";
             Action show = () => value.Text = arr[idx].ToString(format, CultureInfo.InvariantCulture);

@@ -11,74 +11,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Second pass over the Dashboard: adds a CPU load card to the first row and replaces the old text table of cores with tiles.
-    public static class DashboardExtras
-    {
-        public static void Install(MainWindow w)
-        {
-            try
-            {
-                var tabs = App.FindTabs(w);
-                var dash = tabs != null && tabs.Items.Count > 0 ? tabs.Items[0] as TabItem : null;
-                var sv = dash != null ? dash.Content as ScrollViewer : null;
-                var panel = sv != null ? sv.Content as StackPanel : null;
-                if (panel == null) { Log.Warn("Dashboard not recognised: CPU load card and core tiles not added"); return; }
-
-                panel.Children.Insert(0, new ProfileBar(w));
-                var top = panel.Children.OfType<UniformGrid>().FirstOrDefault();
-                if (top != null)
-                {
-                    top.Columns = 4;
-                    top.Children.Insert(0, new LiveCard("CPU load", () =>
-                    {
-                        var c = w.Engine.Cpu;
-                        return c == null || double.IsNaN(c.TotalLoad) ? "n/a" : c.TotalLoad.ToString("0", CultureInfo.InvariantCulture) + "%";
-                    }));
-                }
-            }
-            catch (Exception ex) { Log.Error("Installing the dashboard extras failed: " + ex); }
-        }
-    }
-
-    // A small card with a label, one big value and an optional small line under it; refreshes every two seconds while it is visible.
-    public class LiveCard : Border
-    {
-        readonly Func<string> _text, _subText;
-        readonly TextBlock _value = new TextBlock { FontSize = 22, FontWeight = FontWeights.SemiBold, Foreground = UiExtras.Br("#F0F0F0") };
-        readonly TextBlock _sub = new TextBlock { FontSize = 11, Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap };
-        readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-
-        public LiveCard(string label, Func<string> text, Func<string> sub = null)
-        {
-            _text = text;
-            _subText = sub;
-            UiExtras.CardStyle(this, new Thickness(0, 0, 8, 8));
-            var stack = new StackPanel();
-            stack.Children.Add(new TextBlock { Text = label, FontSize = 12, Foreground = Ui.Muted });
-            stack.Children.Add(_value);
-            if (sub != null) stack.Children.Add(_sub);
-            Child = stack;
-            _timer.Tick += (s, a) => Refresh(false);
-            _timer.Start();
-            Refresh(true);
-        }
-
-        void Refresh(bool force)
-        {
-            if (!force && !Shell.OnScreen(this)) return;
-            try
-            {
-                _value.Text = _text();
-                if (_subText != null) _sub.Text = _subText();
-            }
-            catch (Exception ex) { Log.Debug("Live card update failed: " + ex.Message); }
-        }
-    }
-
-    // Two separate cards:
-    // 1) Physical cores: one tile per core (average load, clock, temperature, CCD and the Windows CPU numbers of its threads).
-    // 2) Threads: one small tile per thread (logical processor), either grouped in a box per core or listed by Windows CPU number
-    //    with the core written on each tile. Each CCD has its own colour, and pointing at a core lights up its threads (and back).
+    // History, CPU cores: a tile for each core with its threads.
     public class CoresView : StackPanel
     {
         class Bar
@@ -98,8 +31,8 @@ namespace RogControl
         static readonly Brush Cool = Ui.Good;
         static readonly Brush Warm = Ui.Warn;
         static readonly Brush Hot = Ui.Bad;
-        static readonly Brush Edge = UiExtras.Br("#303030");
-        static readonly Brush Lit = UiExtras.Br("#F0F0F0");
+        static readonly Brush Edge = UiExtras.Br("#434953");
+        static readonly Brush Lit = UiExtras.Br("#F0F1F3");
         static readonly Brush[] CcdColors = { UiExtras.Br("#4F8FE0"), UiExtras.Br("#B07AE0"), UiExtras.Br("#E0A030"), UiExtras.Br("#4FB477") };
 
         readonly Engine _e;
@@ -107,10 +40,10 @@ namespace RogControl
         readonly Border _threadCard = new Border();
         readonly TextBlock _summary = new TextBlock { FontSize = 14, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
         readonly TextBlock _extra = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
-        readonly TextBlock _coreHead = new TextBlock { FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        readonly TextBlock _coreHead = new TextBlock { FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         readonly TextBlock _coreHint = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap };
         readonly UniformGrid _coreGrid = new UniformGrid { Margin = new Thickness(-3, 4, -3, 0) };
-        readonly TextBlock _threadHead = new TextBlock { FontSize = 15, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        readonly TextBlock _threadHead = new TextBlock { FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         readonly TextBlock _threadHint = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap };
         readonly UniformGrid _threadGrid = new UniformGrid { Margin = new Thickness(-3, 4, -3, 0) };
         readonly RadioButton _byCore = new RadioButton { Content = "Grouped by core", GroupName = "ThreadOrder", Margin = new Thickness(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Center };
@@ -127,8 +60,8 @@ namespace RogControl
         public CoresView(Engine e)
         {
             _e = e;
-            UiExtras.CardStyle(_coreCard, new Thickness(0, 0, 8, 8));
-            UiExtras.CardStyle(_threadCard, new Thickness(0, 0, 8, 8));
+            UiExtras.CardStyle(_coreCard, new Thickness(0, 0, 0, 14));
+            UiExtras.CardStyle(_threadCard, new Thickness(0, 0, 0, 14));
 
             // Same form as the other cards: title first, the summary values, then the explanation and the tiles.
             var cores = new StackPanel();
@@ -188,7 +121,7 @@ namespace RogControl
 
         static Border MakeTrack(Bar bar)
         {
-            var track = new Border { Background = UiExtras.Br("#333333"), CornerRadius = new CornerRadius(4), Height = 10, VerticalAlignment = VerticalAlignment.Center };
+            var track = new Border { Background = UiExtras.Br("#434953"), CornerRadius = new CornerRadius(4), Height = 10, VerticalAlignment = VerticalAlignment.Center };
             var inner = new Grid();
             bar.Fill = new ColumnDefinition { Width = new GridLength(0.001, GridUnitType.Star) };
             bar.Rest = new ColumnDefinition { Width = new GridLength(100, GridUnitType.Star) };
@@ -217,7 +150,7 @@ namespace RogControl
         }
 
         // A tile with a coloured stripe on the left (the CCD colour).
-        static Border Box(UIElement child, double pad, Brush stripe, string bg = "#1E1E1E")
+        static Border Box(UIElement child, double pad, Brush stripe, string bg = "#24272C")
         {
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(stripe != null ? 4 : 0) });
@@ -296,14 +229,14 @@ namespace RogControl
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(44) });
             var track = MakeTrack(t.Bar);
             track.Margin = new Thickness(0, 0, 8, 0);
-            t.Bar.Pct = new TextBlock { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontFamily = new FontFamily("Consolas") };
+            t.Bar.Pct = new TextBlock { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, FontFamily = Ui.Font };
             Grid.SetColumn(t.Bar.Pct, 1);
             row.Children.Add(track);
             row.Children.Add(t.Bar.Pct);
             stack.Children.Add(row);
 
             string cpus = (ccd >= 0 ? CcdName(ccd) + " · " : "") + "Threads: " + string.Join(", ", threads.Select(n => "CPU " + n));
-            stack.Children.Add(new TextBlock { Text = cpus, Foreground = Grey, FontSize = 11, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
+            stack.Children.Add(new TextBlock { Text = cpus, Foreground = Grey, FontSize = 13, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
             t.Temp = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 2, 0, 0) };
             stack.Children.Add(t.Temp);
             box = Box(stack, 8, CcdBrush(ccd));
@@ -319,7 +252,7 @@ namespace RogControl
             head.ColumnDefinitions.Add(new ColumnDefinition());
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var name = new TextBlock { Text = "CPU " + cpu, FontWeight = FontWeights.SemiBold };
-            bar.Pct = new TextBlock { FontFamily = new FontFamily("Consolas") };
+            bar.Pct = new TextBlock { FontFamily = Ui.Font };
             Grid.SetColumn(bar.Pct, 1);
             head.Children.Add(name);
             head.Children.Add(bar.Pct);
@@ -327,8 +260,8 @@ namespace RogControl
             var track = MakeTrack(bar);
             track.Margin = new Thickness(0, 5, 0, 0);
             stack.Children.Add(track);
-            if (core != null) stack.Children.Add(new TextBlock { Text = core, Foreground = Grey, FontSize = 11, Margin = new Thickness(0, 4, 0, 0) });
-            return Box(stack, 5, stripe, "#1A1A1A");
+            if (core != null) stack.Children.Add(new TextBlock { Text = core, Foreground = Grey, FontSize = 13, Margin = new Thickness(0, 4, 0, 0) });
+            return Box(stack, 5, stripe, "#24272C");
         }
 
         void Rebuild(CpuReading c, int tc)

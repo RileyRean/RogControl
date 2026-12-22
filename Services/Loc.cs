@@ -84,6 +84,12 @@ namespace RogControl.Services
             return Lookup(en) ?? en;
         }
 
+        // The same for a sentence with values in it: {0}, {1} ... are filled in after the translation.
+        public static string F(string en, params object[] values)
+        {
+            return string.Format(System.Globalization.CultureInfo.CurrentCulture, T(en), values);
+        }
+
         // Saves the language and translates every open window at once.
         public static void SetLanguage(string lang)
         {

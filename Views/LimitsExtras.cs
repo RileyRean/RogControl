@@ -15,36 +15,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Installs the Power limits tab (SectionPlan places the start-up safety card).
-    public static class LimitsExtras
-    {
-        public static void Install(MainWindow w)
-        {
-            try
-            {
-                var tabs = App.FindTabs(w);
-                if (tabs == null) return;
-
-                // The start-up safety card is placed by SectionPlan (CPU and undervolt section).
-                var item = new TabItem { Header = "Power limits", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new PowerLimitsView(w) } };
-                int at = IndexOf(tabs, "Power");
-                tabs.Items.Insert(at >= 0 ? at + 1 : Math.Max(0, tabs.Items.Count - 1), item);
-            }
-            catch (Exception ex) { Log.Error("Installing the limits extras failed: " + ex); }
-        }
-
-        static int IndexOf(TabControl tabs, string header)
-        {
-            for (int i = 0; i < tabs.Items.Count; i++)
-            {
-                var ti = tabs.Items[i] as TabItem;
-                if (ti != null && ti.Header is string && string.Equals((string)ti.Header, header, StringComparison.OrdinalIgnoreCase)) return i;
-            }
-            return -1;
-        }
-    }
-
-    // CPU and undervolt section: when the undervolt and the power limits may be applied automatically (start delay and crash guard).
+    // Tuning, Undervolt: when the undervolt and the power limits may be applied automatically (start delay and crash guard).
     public class StartupSafetyCard : Border
     {
         readonly MainWindow _w;
@@ -59,8 +30,7 @@ namespace RogControl
         {
             _w = w;
             // Same look as Ui.Card (this card is a Border itself so a section can hold it directly).
-            UiExtras.CardStyle(this, new Thickness(0, 0, 0, 12));
-            Padding = new Thickness(14, 10, 14, 12);
+            GeneralExtras.Style(this);
 
             var row = Ui.Row("Start delay", _box, new TextBlock { Text = "min", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0) });
             foreach (int m in new[] { 0, 3, 5, 10, 15, 30 })
@@ -73,13 +43,13 @@ namespace RogControl
 
             Child = Ui.Stack(
                 Ui.Title("Start-up safety for undervolt and power limits"),
-                Ui.Note("Automatic undervolt and power-limit writes wait this long after Windows or RogControl started, so a value that crashes the PC crashes after the boot and leaves time to turn it off. 'Apply now' buttons are never delayed."),
+                Ui.Note("Automatic undervolt and power-limit writes wait this long after Windows or RogControl started, so a value that crashes the PC crashes after the boot and leaves time to turn it off. The buttons that send at once are never delayed."),
                 row,
                 _guard,
                 _alert,
                 _clear,
                 Ui.Advanced(Ui.Stack(
-                    Ui.Note("Start delay: when 'apply automatically' is ticked for the Curve Optimizer (CPU and undervolt section) or the power limits are switched on (Power limits section), RogControl waits this many minutes after Windows - or RogControl, whichever started later - before it applies them. 0 applies them at once. After sleep they are applied again straight away."),
+                    Ui.Note("Start delay: when 'apply automatically' is ticked for the Curve Optimizer (above) or the power limits are switched on (Power limits), RogControl waits this many minutes after Windows - or RogControl, whichever started later - before it applies them. 0 applies them at once. After sleep they are applied again straight away."),
                     Ui.Note("Crash guard: RogControl leaves a marker while values it sent are active. The CPU keeps undervolt values and power limits until Windows restarts, also after RogControl closed, so the marker stays until they are set back or Windows shuts down or restarts normally. A marker left over after a restart without a normal shut down means the PC crashed, froze or was switched off with the power button while the values were active.")),
                     "How the start delay and crash guard work"),
                 _status);
@@ -137,7 +107,7 @@ namespace RogControl
             _clear.Visibility = suspect ? Visibility.Visible : Visibility.Collapsed;
             string uv = s.UvApplyOnStart && s.UvAck
                 ? (_w.Engine.UvStartStatus.Length > 0 ? _w.Engine.UvStartStatus : "Undervolt at start is on.")
-                : "Undervolt at start is off (CPU and undervolt section).";
+                : "Undervolt at start is off.";
             string pl = PowerLimitStore.Data.Enabled ? " Power limits are on." : " Power limits are off.";
             _status.Text = "Counted from start: " + TuningGuard.MinutesSinceStart.ToString("0", CultureInfo.InvariantCulture) + " minutes. " + uv + pl;
         }
@@ -159,7 +129,28 @@ namespace RogControl
 
     public static class PowerLimitStore
     {
+        // The limits in use (saved in power-limits.json).
         public static PlFile Data = new PlFile();
+        // What the rows show: changes wait here until Apply in the bar at the bottom copies them into Data.
+        public static PlFile Draft = new PlFile();
+
+        public static void ResetDraft() { Copy(Data, Draft); }
+
+        // Copies the limits of one file into another; entries only the target has are switched off.
+        public static void Copy(PlFile from, PlFile to)
+        {
+            to.Enabled = from.Enabled;
+            to.ShowSmu = from.ShowSmu;
+            foreach (var kv in to.Entries) if (kv.Value != null && !from.Entries.ContainsKey(kv.Key)) kv.Value.Use = false;
+            foreach (var kv in from.Entries)
+            {
+                if (kv.Value == null) continue;
+                PlEntry e;
+                if (!to.Entries.TryGetValue(kv.Key, out e) || e == null) to.Entries[kv.Key] = e = new PlEntry();
+                e.Use = kv.Value.Use;
+                e.Value = kv.Value.Value;
+            }
+        }
 
         static string FilePath
         {
@@ -207,8 +198,8 @@ namespace RogControl
     // Power and temperature limits.
     // 1) ASUS firmware (ATKACPI), same endpoints and ranges as G-Helper. Only rows the firmware answers are shown.
     // 2) AMD SMU (like Universal x86 Tuning Utility / RyzenAdj): STAPM, fast and slow limit, Tctl, TDC and EDC. Only shown on supported Ryzen CPUs.
-    // Nothing is written until a row is ticked and the master box is on; automatic writes follow the start delay and the crash guard.
-    public class PowerLimitsView : StackPanel
+    // Nothing is written until a row and the main switch are on; automatic writes follow the start delay and the crash guard.
+    public class PowerLimitsView : StackPanel, IPendingSource
     {
         const uint GpuBase = 0x00120099;
 
@@ -244,7 +235,7 @@ namespace RogControl
         };
 
         readonly MainWindow _w;
-        readonly CheckBox _on = Ui.Check("Apply the ticked limits (after the start delay, after sleep and every 5 minutes)");
+        readonly CheckBox _on = Ui.Check("Use these limits (sent after the start delay, after sleep and every 5 minutes)");
         readonly StackPanel _acpiPanel = new StackPanel();
         readonly StackPanel _smuPanel = new StackPanel();
         readonly TextBlock _status = Ui.Status();
@@ -259,27 +250,16 @@ namespace RogControl
         RyzenSmu.PmLimits _pm;
         DateTime _last = DateTime.MinValue;
         bool _applied, _busy;
-        // Slider moves save the file once they stop for a moment, not on every ValueChanged.
-        readonly DispatcherTimer _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
 
         public PowerLimitsView(MainWindow w)
         {
             _w = w;
-            Margin = new Thickness(18);
             PowerLimitStore.Load();
+            PowerLimitStore.ResetDraft();
 
-            _saveTimer.Tick += (s, a) => FlushSave();
-            // A value moved just before RogControl closes is still saved.
-            Dispatcher.ShutdownStarted += (s, a) => FlushSave();
-
-            _on.IsChecked = PowerLimitStore.Data.Enabled;
-            _on.Click += (s, a) =>
-            {
-                PowerLimitStore.Data.Enabled = _on.IsChecked == true;
-                PowerLimitStore.Save();
-                _applied = false;
-                _status.Text = PowerLimitStore.Data.Enabled ? "Limits will be applied at the next check (within 30 seconds, once the start delay has passed), or press Apply now." : "Limits are off. Values already sent stay until a restart or a mode change.";
-            };
+            _on.IsChecked = PowerLimitStore.Draft.Enabled;
+            _on.Click += (s, a) => PowerLimitStore.Draft.Enabled = _on.IsChecked == true;
+            PendingBar.Register(this);
 
             var acpi = w.Engine.Acpi;
             if (acpi.TryOpen())
@@ -307,12 +287,13 @@ namespace RogControl
                 Dispatcher.BeginInvoke(new Action(() => { _pm = pm; FitGpuRow(gpuMax, baseW); BuildSmuRows(); }));
             });
 
-            var now = new Button { Content = "Apply now" };
+            var now = new Button { Content = "Send now", ToolTip = "Sends the limits in use at once, without waiting for the start delay" };
             var read = new Button { Content = "Show what the firmware reports" };
             now.Click += async (s, a) =>
             {
                 // One apply at a time: the 30 s timer may be sending right now.
                 if (_busy) { _status.Text = "Already sending, try again in a moment."; return; }
+                if (Changes().Count > 0) { _status.Text = "Press Apply at the bottom first; this button sends the limits in use."; return; }
                 _busy = true;
                 try
                 {
@@ -321,15 +302,15 @@ namespace RogControl
                     bool dry = _w.Engine.Settings.DryRun;
                     var snap = Snapshot();
                     _status.Text = "Sending...";
-                    _status.Text = await Task.Run(() => Apply(dry, snap));
+                    _status.Text = await Task.Run(() => Send(dry, snap));
                 }
                 finally { _busy = false; }
             };
             read.Click += (s, a) => _status.Text = Report();
 
             Children.Add(Ui.Card(Ui.Stack(
-                Ui.Title("Power limits", Ui.Primary(now), read),
-                Ui.Note("CPU and GPU power and temperature limits. Nothing is written in dry run, or until you tick a row and the switch below."),
+                Ui.Title("Power limits", now),
+                Ui.Note("CPU and GPU power and temperature limits. Nothing is written in dry run, or until a limit and the switch below are on."),
                 new TextBlock
                 {
                     Text = "Higher limits mean more heat, more fan noise and more power drawn from the charger; keep within what your cooling and charger can handle. Not yet verified on this laptop.",
@@ -342,21 +323,79 @@ namespace RogControl
                     Ui.Note("Sent straight to the CPU's System Management Unit, below the ASUS firmware. G-Helper only uses these when the firmware has no CPU limits of its own; on this laptop the firmware limits above are the normal way, and both at once can fight each other. The ranges stop at Universal x86 Tuning Utility's highest preset for this CPU family."),
                     _smuPanel),
                     "AMD processor limits (SMU, like Universal x86 Tuning Utility, experimental)", SmuActive),
-                Ui.Advanced(Ui.Note("Armoury Crate or a change of firmware mode can put the values back, which is why they are re-applied every 5 minutes while the switch above is on. The live CPU and GPU power draw is on the Dashboard. 'Show what the firmware reports' lists the raw firmware values and the NVIDIA driver's power limit."),
+                Ui.Advanced(Ui.Note("Armoury Crate or a change of firmware mode can put the values back, which is why they are re-applied every 5 minutes while the switch above is on. The live CPU and GPU power draw is on Home. 'Show what the firmware reports' lists the raw firmware values and the NVIDIA driver's power limit."),
                     "About these limits"),
+                Ui.Buttons(read),
                 _status)));
 
             _timer.Tick += async (s, a) => await Tick();
             _timer.Start();
             SettingsEvents.Replaced += () =>
             {
-                _on.IsChecked = PowerLimitStore.Data.Enabled;
-                _showSmu.IsChecked = PowerLimitStore.Data.ShowSmu;
-                _smuRows.Visibility = SmuActive ? Visibility.Visible : Visibility.Collapsed;
-                foreach (var f in _rowRefresh) f();
+                PowerLimitStore.ResetDraft();
+                ShowDraft();
                 _applied = false;
             };
             w.Engine.Resumed += () => Dispatcher.BeginInvoke(new Action(() => _applied = false));
+        }
+
+        // ---------- the bar at the bottom ----------
+
+        void ShowDraft()
+        {
+            _on.IsChecked = PowerLimitStore.Draft.Enabled;
+            _showSmu.IsChecked = PowerLimitStore.Draft.ShowSmu;
+            _smuRows.Visibility = SmuShown ? Visibility.Visible : Visibility.Collapsed;
+            foreach (var f in _rowRefresh) f();
+        }
+
+        public List<PendingChange> Changes()
+        {
+            var list = new List<PendingChange>();
+            PlFile d = PowerLimitStore.Draft, u = PowerLimitStore.Data;
+            if (d.Enabled != u.Enabled) list.Add(new PendingChange { Name = "Power limits", Old = u.Enabled ? "On" : "Off", New = d.Enabled ? "On" : "Off" });
+            if (d.ShowSmu != u.ShowSmu) list.Add(new PendingChange { Name = "SMU limits", Old = u.ShowSmu ? "On" : "Off", New = d.ShowSmu ? "On" : "Off" });
+            List<PlRow> rows;
+            lock (_shown) rows = _shown.ToList();
+            foreach (var r in rows)
+            {
+                PlEntry n, o;
+                if (!d.Entries.TryGetValue(r.Key, out n) || n == null) continue;
+                u.Entries.TryGetValue(r.Key, out o);
+                bool was = o != null && o.Use;
+                int before = o == null ? r.Def : Snap(r, o.Value);
+                // The value of a limit that is off changes nothing, but it is kept once something is applied.
+                if (n.Use == was && (n.Value == before || !n.Use)) continue;
+                list.Add(new PendingChange { Name = r.Title, Old = was ? before + " " + r.Unit : "Off", New = n.Use ? n.Value + " " + r.Unit : "Off" });
+            }
+            return list;
+        }
+
+        public string Problem()
+        {
+            List<PlRow> rows;
+            lock (_shown) rows = _shown.ToList();
+            if (!SmuShown) rows = rows.Where(r => !r.Smu.HasValue).ToList();
+            string order = CheckOrder(rows, PowerLimitStore.Draft.Entries);
+            return order == null ? null : Loc.T("Power limits must rise from sustained to slow to fast.");
+        }
+
+        // The limits go to the laptop at the next check: at once, unless the start delay or the crash guard still holds them back.
+        public void Apply()
+        {
+            PowerLimitStore.Copy(PowerLimitStore.Draft, PowerLimitStore.Data);
+            PowerLimitStore.Save();
+            _applied = false;
+            _status.Text = !PowerLimitStore.Data.Enabled ? "Limits are off. Values already sent stay until a restart or a mode change."
+                : _w.Engine.Settings.DryRun ? "Saved. Dry run is on, so nothing was sent."
+                : "Saved. The limits are sent as soon as the start delay and the crash guard allow it.";
+            var _ = Tick();
+        }
+
+        public void Discard()
+        {
+            PowerLimitStore.ResetDraft();
+            ShowDraft();
         }
 
         static PlRow Copy(PlRow p)
@@ -395,10 +434,13 @@ namespace RogControl
             if (_hints.TryGetValue("98", out hint))
                 hint.Text = "Added to the fixed base power of " + baseW + " W. The NVIDIA driver allows at most " + gpuMax + " W, of which 25 W are Dynamic Boost, so 0 to " + max + " W here.";
             PlEntry e;
+            if (PowerLimitStore.Draft.Entries.TryGetValue("98", out e) && e.Value > max) e.Value = max;
             if (PowerLimitStore.Data.Entries.TryGetValue("98", out e) && e.Value > max) { e.Value = max; PowerLimitStore.Save(); }
             foreach (var f in _rowRefresh) f();
         }
 
+        // Shown follows the switch as it stands in the window, active the one in use.
+        bool SmuShown { get { return !_firmwareCpuLimits || PowerLimitStore.Draft.ShowSmu; } }
         bool SmuActive { get { return !_firmwareCpuLimits || PowerLimitStore.Data.ShowSmu; } }
 
         void BuildSmuRows()
@@ -429,27 +471,26 @@ namespace RogControl
             if (_firmwareCpuLimits)
             {
                 _smuPanel.Children.Add(Ui.Note("Hidden and not sent, because the firmware limits above already control the CPU power (G-Helper does the same)."));
-                _showSmu.IsChecked = PowerLimitStore.Data.ShowSmu;
+                _showSmu.IsChecked = PowerLimitStore.Draft.ShowSmu;
                 _showSmu.Click += (s, a) =>
                 {
-                    PowerLimitStore.Data.ShowSmu = _showSmu.IsChecked == true;
-                    PowerLimitStore.Save();
-                    _smuRows.Visibility = PowerLimitStore.Data.ShowSmu ? Visibility.Visible : Visibility.Collapsed;
-                    _applied = false;
+                    PowerLimitStore.Draft.ShowSmu = _showSmu.IsChecked == true;
+                    _smuRows.Visibility = SmuShown ? Visibility.Visible : Visibility.Collapsed;
                 };
                 _smuPanel.Children.Add(_showSmu);
             }
-            _smuRows.Visibility = SmuActive ? Visibility.Visible : Visibility.Collapsed;
+            _smuRows.Visibility = SmuShown ? Visibility.Visible : Visibility.Collapsed;
             _smuPanel.Children.Add(_smuRows);
         }
 
+        // The row's entry in the draft. ResetDraft changes entries in place, so a row can hold on to its own.
         static PlEntry Entry(PlRow r)
         {
             PlEntry e;
-            if (!PowerLimitStore.Data.Entries.TryGetValue(r.Key, out e))
+            if (!PowerLimitStore.Draft.Entries.TryGetValue(r.Key, out e))
             {
                 e = new PlEntry { Use = false, Value = r.Def };
-                PowerLimitStore.Data.Entries[r.Key] = e;
+                PowerLimitStore.Draft.Entries[r.Key] = e;
             }
             e.Value = Snap(r, e.Value);
             return e;
@@ -465,7 +506,7 @@ namespace RogControl
         StackPanel MakeRow(PlRow r)
         {
             var e = Entry(r);
-            var holder = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
+            var holder = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
             var row = new Grid();
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(320) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -487,15 +528,8 @@ namespace RogControl
                 v = Snap(r, v);
                 e.Value = v;
                 box.Text = v.ToString(CultureInfo.InvariantCulture);
-                SaveSoon();
-                _applied = false;
             };
-            use.Click += (s, a) =>
-            {
-                e.Use = use.IsChecked == true;
-                PowerLimitStore.Save();
-                _applied = false;
-            };
+            use.Click += (s, a) => e.Use = use.IsChecked == true;
             slider.ValueChanged += (s, a) =>
             {
                 if (loading) return;
@@ -535,27 +569,14 @@ namespace RogControl
             row.Children.Add(box);
             row.Children.Add(unit);
             holder.Children.Add(row);
-            var hintBlock = new TextBlock { Text = r.Hint + " Range " + r.Min + " to " + r.Max + " " + r.Unit + ".", Foreground = Ui.Muted, FontSize = 11, Margin = new Thickness(22, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
+            var hintBlock = new TextBlock { Text = r.Hint + " Range " + r.Min + " to " + r.Max + " " + r.Unit + ".", Foreground = Ui.Muted, FontSize = 14, Margin = new Thickness(50, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
             _hints[r.Key] = hintBlock;
             holder.Children.Add(hintBlock);
             return holder;
         }
 
-        void SaveSoon()
-        {
-            _saveTimer.Stop();
-            _saveTimer.Start();
-        }
-
-        void FlushSave()
-        {
-            if (!_saveTimer.IsEnabled) return;
-            _saveTimer.Stop();
-            PowerLimitStore.Save();
-        }
-
         // What Apply sends, copied on the UI thread: the rows shown (SMU rows only while they are active) and a copy of
-        // their stored entries, so the sliders and BuildSmuRows cannot change the dictionary while Apply reads it.
+        // their stored entries, so 'Apply' in the bar cannot change the dictionary while Apply reads it.
         sealed class PlSnapshot
         {
             public List<PlRow> Rows;
@@ -575,7 +596,7 @@ namespace RogControl
         }
 
         // Runs off the UI thread. Reads only the snapshot taken on the UI thread.
-        string Apply(bool dry, PlSnapshot snap)
+        string Send(bool dry, PlSnapshot snap)
         {
             var rows = snap.Rows;
             string order = CheckOrder(rows, snap.Entries);
@@ -671,7 +692,7 @@ namespace RogControl
                 _applied = true;
                 _last = DateTime.Now;
                 var snap = Snapshot();
-                string r = await Task.Run(() => Apply(false, snap));
+                string r = await Task.Run(() => Send(false, snap));
                 _status.Text = (r.StartsWith("Nothing", StringComparison.Ordinal) ? "Checked at " : "Applied at ") + DateTime.Now.ToString("HH:mm:ss") + ". " + r;
             }
             finally { _busy = false; }

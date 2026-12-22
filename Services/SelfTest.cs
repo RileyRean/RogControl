@@ -200,14 +200,14 @@ namespace RogControl.Services
                 var topo = CpuTopology.Cores;
                 int threads = topo.Sum(x => x.Threads.Count);
                 string t = topo.Count + " cores, " + threads + " threads, " + CpuTopology.Ccds.Count + " CCD(s)" + (CpuTopology.BigCacheCcd >= 0 ? ", V-Cache on CCD " + (CpuTopology.BigCacheCcd + 1) : "");
-                if (threads != Environment.ProcessorCount) return W(t + ", but Windows reports " + Environment.ProcessorCount + " logical processors", "The thread-to-core labels on the Dashboard may be off");
-                if (!CpuTopology.FromWindows) return W(t + " (estimated: Windows did not report the topology)", "The thread-to-core labels on the Dashboard are a guess");
+                if (threads != Environment.ProcessorCount) return W(t + ", but Windows reports " + Environment.ProcessorCount + " logical processors", "The thread-to-core labels in History, CPU cores may be off");
+                if (!CpuTopology.FromWindows) return W(t + " (estimated: Windows did not report the topology)", "The thread-to-core labels in History, CPU cores are a guess");
                 int sensors = _e.Cpu.Cores.Count;
-                if (sensors > 0 && sensors != topo.Count) return W(t + "; sensors: " + SensorService.Layout, "The Dashboard shows the cores as the sensors report them");
+                if (sensors > 0 && sensors != topo.Count) return W(t + "; sensors: " + SensorService.Layout, "History shows the cores as the sensors report them");
                 return P(t + "; sensors: " + SensorService.Layout);
             }));
             l.Add(Check(SEN, "CPU package power", () =>
-                double.IsNaN(_e.Cpu.PackageW) ? W("No package power sensor", "The Dashboard shows n/a for CPU power; PawnIO may be missing") : P(_e.Cpu.PackageW.ToString("0") + " W")));
+                double.IsNaN(_e.Cpu.PackageW) ? W("No package power sensor", "Home shows no CPU power; PawnIO may be missing") : P(_e.Cpu.PackageW.ToString("0") + " W")));
 
             l.Add(Check(PWR, "CPU power settings readable", () =>
             {
@@ -221,7 +221,7 @@ namespace RogControl.Services
             l.Add(Check(PWR, "Windows power mode", () =>
             {
                 string pm = PowerNative.PowerModeName();
-                return pm != null ? P("In effect: " + pm) : W("Windows did not report the power mode", "Turn off 'Switch the Windows power mode' in the Power modes section");
+                return pm != null ? P("In effect: " + pm) : W("Windows did not report the power mode", "Turn off 'Switch the Windows power mode' in Automation");
             }));
             l.Add(Check(PWR, "Energy saver control", () =>
             {
@@ -244,7 +244,7 @@ namespace RogControl.Services
             l.Add(Check(PWR, "Undervolt and limits safety", () =>
             {
                 string t = "Start delay " + s.UvStartDelayMinutes + " min, crash guard " + (s.UvCrashGuard ? "on" : "off") + ", undervolt at start " + (s.UvApplyOnStart && s.UvAck ? "on" : "off") + ", power limits " + (PowerLimitStore.Data.Enabled ? "on" : "off");
-                if (TuningGuard.SuspectedCrash) return W(t + "; the PC went down while tuning was active (" + TuningGuard.SuspectedAt.ToString("yyyy-MM-dd HH:mm") + ")", "Check the values, then confirm in the CPU and undervolt section");
+                if (TuningGuard.SuspectedCrash) return W(t + "; the PC went down while tuning was active (" + TuningGuard.SuspectedAt.ToString("yyyy-MM-dd HH:mm") + ")", "Check the values, then confirm in Tuning, Undervolt");
                 if (!s.UvCrashGuard && (s.UvApplyOnStart || PowerLimitStore.Data.Enabled)) return W(t, "Turn the crash guard on so a bad value cannot cause a crash loop");
                 if (s.UvStartDelayMinutes < 1 && s.UvApplyOnStart) return W(t, "With no start delay a crashing value is applied right after every boot");
                 return P(t);
@@ -266,7 +266,7 @@ namespace RogControl.Services
 
             l.Add(Check(GAM, "Steam folder and libraries", () =>
             {
-                if (!Directory.Exists(s.SteamPath)) return W("Steam folder not found: " + s.SteamPath, "Fix the Steam folder in the Games section");
+                if (!Directory.Exists(s.SteamPath)) return W("Steam folder not found: " + s.SteamPath, "Fix the Steam folder in Automation");
                 string vdf = System.IO.Path.Combine(s.SteamPath, "steamapps", "libraryfolders.vdf");
                 if (!File.Exists(vdf)) return W("libraryfolders.vdf not found", "Check the Steam folder path");
                 return P(_e.Games.RootCount + " folders watched, " + _e.Games.Installed.Count + " Steam games installed");
@@ -308,8 +308,8 @@ namespace RogControl.Services
                 return c != int.MinValue && g != int.MinValue ? P("Both devices answer (" + c + ", " + g + ")") : W("A fan curve device did not answer", "Fan control may not be supported on this model");
             }));
 
-            l.Add(Check(FAN, "CPU fan curve valid", () => { string p = CurveProblem(s.CpuFanCurve); return p == null ? P(s.CpuFanCurve.Count + " points") : F(p, "Fix the curve in the Fans section"); }));
-            l.Add(Check(FAN, "GPU fan curve valid", () => { string p = CurveProblem(s.GpuFanCurve); return p == null ? P(s.GpuFanCurve.Count + " points") : F(p, "Fix the curve in the Fans section"); }));
+            l.Add(Check(FAN, "CPU fan curve valid", () => { string p = CurveProblem(s.CpuFanCurve); return p == null ? P(s.CpuFanCurve.Count + " points") : F(p, "Fix the curve in Tuning, Fans"); }));
+            l.Add(Check(FAN, "GPU fan curve valid", () => { string p = CurveProblem(s.GpuFanCurve); return p == null ? P(s.GpuFanCurve.Count + " points") : F(p, "Fix the curve in Tuning, Fans"); }));
             l.Add(Check(FAN, "Temperatures for linked fans", () =>
             {
                 if (double.IsNaN(_e.CpuTemp)) return F("CPU temperature missing", "Linked fans need it; install PawnIO and run as administrator");

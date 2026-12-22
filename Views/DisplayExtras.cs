@@ -10,24 +10,6 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Adds the local dimming / overdrive card, the variable refresh rate card and the GPU mode (G-Sync) card to the Display section.
-    public static class DisplayExtras
-    {
-        public static void Install(MainWindow w)
-        {
-            try
-            {
-                // After the section's own card (refresh rate, with its Apply bar), not inside it.
-                var panel = GeneralExtras.FindPanel(w.txDisplayLive);
-                if (panel == null) { Log.Warn("Display tab layout not recognised: local dimming and VRR cards not added"); return; }
-                panel.Children.Add(new VrrCard(w));
-                panel.Children.Add(new BacklightCard(w));
-                // The GPU mode card is placed by SectionPlan (Graphics section).
-            }
-            catch (Exception ex) { Log.Error("Installing the display cards failed: " + ex); }
-        }
-    }
-
     // Checks whether this laptop has an ASUS Mini-LED (local dimming) control and offers to switch it, plus panel overdrive.
     // Endpoints as in G-Helper (Display/ScreenControl.cs): Mini-LED 0x0005001E (two states) or 0x0005002E (three states, newer models),
     // overdrive 0x00050019 when 0x00050020 reports support. A laptop without Mini-LED answers neither Mini-LED endpoint.
@@ -43,7 +25,7 @@ namespace RogControl
         readonly TextBlock _panel = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
         readonly TextBlock _note = Ui.Status();
         readonly WrapPanel _buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
-        readonly TextBlock _odState = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+        readonly TextBlock _odState = Ui.HideEmpty(new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) });
         readonly WrapPanel _odButtons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         uint _endpoint;
 
@@ -204,8 +186,6 @@ namespace RogControl
         readonly CheckBox _guard = Ui.Check("If the NVIDIA GPU does not wake up from sleep in Ultimate mode, switch to Standard so the AMD graphics drive the screen");
         readonly CheckBox _guardRestart = Ui.Check("Then restart Windows at once (otherwise the AMD graphics take over at the next restart)", 22);
         readonly TextBlock _guardState = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap };
-        readonly CheckBox _gamePref = Ui.Check("Games use the NVIDIA GPU (Windows graphics preference)");
-        readonly TextBlock _gamePrefState = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap };
 
         public GpuModeCard(MainWindow w)
         {
@@ -217,14 +197,6 @@ namespace RogControl
                 _state,
                 _buttons,
                 GeneralExtras.Warning("A GPU mode change needs a Windows restart."),
-                Ui.Section("Games and the NVIDIA GPU"),
-                _gamePref,
-                Ui.Note("In Standard mode the laptop screen is always connected to the AMD GPU (the NVIDIA GPU renders the game and its frames are copied over); for a laptop screen driven only by the NVIDIA GPU use Ultimate mode (restart needed)."),
-                _gamePrefState,
-                Ui.Advanced(Ui.Stack(
-                    Ui.Note("Each game RogControl detects (Games section) gets 'High performance' in Settings > System > Display > Graphics, the same per-app setting Windows writes. A game picks its GPU when it starts, so the setting counts from the game's next start. Other options in that Windows value are kept."),
-                    Ui.Note("RogControl writes each game once and only when the value differs; if you change a game's setting in Windows afterwards, your choice stays. Unticking this, or 'Hand control back to Windows', puts back the values from before. Nothing is written while dry run is on."),
-                    Ui.Note("RogControl does not switch Eco or the MUX while a game runs, changes the refresh rate at most once when a game starts or ends, and waits 3 minutes after a game before Eco switches the NVIDIA GPU off.")), "How games get the NVIDIA GPU"),
                 Ui.Section("NVIDIA wake fallback"),
                 _guard,
                 _guardRestart,
@@ -235,14 +207,12 @@ namespace RogControl
                     Ui.Note("Standard (Optimus) still uses the NVIDIA GPU for games; only G-Sync on the laptop screen needs Ultimate. Switch back with the button above. Nothing is changed while dry run is on.")), "How the wake fallback works"),
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("G-Sync on the laptop screen needs Ultimate mode, because only then is the panel connected to the NVIDIA GPU; turn it on afterwards in the NVIDIA Control Panel (Display > Set up G-SYNC). In Standard mode the AMD graphics drive the screen; Adaptive-Sync / FreeSync is then set in AMD Software."),
-                    Ui.Note("Ultimate uses more power on battery, and Eco mode (NVIDIA off, below) is not possible in Ultimate. External monitors on ports wired to the NVIDIA GPU keep G-Sync in both modes.")), "About G-Sync and the GPU modes"),
+                    Ui.Note("Ultimate uses more power on battery, and Eco mode (NVIDIA off in Silent, in Automation) is not possible in Ultimate. External monitors on ports wired to the NVIDIA GPU keep G-Sync in both modes.")), "About G-Sync and the GPU modes"),
                 _note);
             Probe();
             Shell.WhenShown(this, Probe);
             _guard.Click += (s, a) => SaveGuard();
             _guardRestart.Click += (s, a) => SaveGuard();
-            _gamePref.Click += (s, a) => SaveGamePref();
-            GpuPreference.Changed += () => Dispatcher.BeginInvoke(new Action(ShowGamePref));
             GpuWakeGuard.Changed += () => Dispatcher.BeginInvoke(new Action(() => { ShowGuard(); Probe(); }));
             SettingsEvents.Replaced += LoadGuard;
             LoadGuard();
@@ -255,26 +225,6 @@ namespace RogControl
             _guardRestart.IsChecked = s.GpuWakeGuardRestart;
             _guardRestart.IsEnabled = s.GpuWakeGuard;
             ShowGuard();
-            ShowGamePref();
-        }
-
-        void SaveGamePref()
-        {
-            var s = _w.Engine.Settings;
-            s.GameGpuPreference = _gamePref.IsChecked == true;
-            ConfigService.Save(s);
-            Log.Info("Games use the NVIDIA GPU (Windows graphics preference): " + (s.GameGpuPreference ? "on" : "off, earlier values are put back"));
-            ShowGamePref();
-        }
-
-        void ShowGamePref()
-        {
-            var s = _w.Engine.Settings;
-            _gamePref.IsChecked = s.GameGpuPreference;
-            string st = GpuPreference.Status;
-            _gamePrefState.Text = st.Length > 0 ? st
-                : s.GameGpuPreference ? (s.GameDetectionEnabled ? "Set when a detected game runs." : "Game detection is off (Power modes section), so no game is set.")
-                : "Off: Windows (or the NVIDIA app) decides which GPU a game uses.";
         }
 
         void SaveGuard()
@@ -409,11 +359,11 @@ namespace RogControl
             gfx.Click += (s, a) => Open("ms-settings:display-advancedgraphics");
             disp.Click += (s, a) => Open("ms-settings:display");
             Child = Ui.Stack(
-                Ui.Title("Variable refresh rate (G-Sync / FreeSync)", Ui.Primary(now)),
+                Ui.Title("Variable refresh rate (G-Sync / FreeSync)", now),
                 Ui.Note("The Windows switch lets windowed and borderless games use variable refresh. Games already running may need a restart after a change."),
                 _vrr,
                 Ui.Buttons(gfx, disp),
-                Ui.Advanced(Ui.Note("The driver setting itself is G-Sync in the NVIDIA Control Panel or FreeSync / Adaptive-Sync in AMD Software; RogControl cannot change those because that needs vendor interfaces that are not verified here. On the laptop screen G-Sync needs Ultimate GPU mode (Graphics section)."), "About G-Sync and FreeSync"),
+                Ui.Advanced(Ui.Note("The driver setting itself is G-Sync in the NVIDIA Control Panel or FreeSync / Adaptive-Sync in AMD Software; RogControl cannot change those because that needs vendor interfaces that are not verified here. On the laptop screen G-Sync needs Ultimate GPU mode (Laptop, Graphics)."), "About G-Sync and FreeSync"),
                 _status);
 
             _vrr.Click += (s, a) => Save();

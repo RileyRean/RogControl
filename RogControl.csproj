@@ -22,6 +22,9 @@
   </PropertyGroup>
     <ItemGroup>
       <Resource Include="Assets\RogControl.ico" />
+    <!-- Barlow, the window's font (OFL, Assets/Fonts/OFL.txt) -->
+    <Resource Include="Assets\Fonts\*.ttf" />
+    <Resource Include="Assets\Fonts\OFL.txt" />
     </ItemGroup>
     <ItemGroup>
       <PackageReference Include="System.Management" Version="10.0.15" />

@@ -26,6 +26,7 @@ The licenses below were read from each project's LICENSE or COPYING file in Dece
 | [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) | namazso | LGPL-2.1 | The RyzenSMU and AMDFamily17 modules, taken from the copies embedded in LibreHardwareMonitorLib. |
 | [y-cruncher](http://www.numberworld.org/y-cruncher/) | Alexander J. Yee | Freeware | Optional load for the Curve Optimizer test. Not shipped: on request RogControl downloads the official release from [the author's GitHub page](https://github.com/Mysticial/y-cruncher/releases), checks it and starts it. |
 | NVIDIA Management Library (`nvml.dll`) | NVIDIA | Part of the NVIDIA driver | GPU load, temperature and power. Loaded from the installed driver, not shipped. |
+| [Barlow](https://github.com/jpt/barlow) font | Jeremy Tribby and the Barlow Project Authors | OFL-1.1 (`Assets/Fonts/OFL.txt`) | The window's font (`Assets/Fonts/`), built into the app. |
 | [.NET](https://github.com/dotnet/runtime) and `System.Management` | Microsoft and the .NET Foundation | MIT | Runtime and WMI access. |
 | [winget](https://github.com/microsoft/winget-cli) | Microsoft | MIT | The starter installs and updates .NET and PawnIO with it. |
 | [xUnit.net](https://github.com/xunit/xunit) and [Microsoft.NET.Test.Sdk](https://github.com/microsoft/vstest) | .NET Foundation and contributors, Microsoft | Apache-2.0 (xUnit.net), MIT (Test SDK) | The automated tests (`Tests/`). Not shipped. |

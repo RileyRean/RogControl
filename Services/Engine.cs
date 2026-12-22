@@ -41,7 +41,7 @@ namespace RogControl.Services
         public BatteryInfo Battery = new BatteryInfo();
         public ChargerInfo ChargerNow = new ChargerInfo();
         public string ChargeStatus = "", FanStatus = "", PowerReason = "";
-        // Says whether the undervolt at start is waiting for the start delay (shown in the CPU and undervolt section).
+        // Says whether the undervolt at start is waiting for the start delay (shown in Tuning, Undervolt).
         public string UvStartStatus = "";
         public int CpuFanRpm = -1, GpuFanRpm = -1, MidFanRpm = -1;
         public bool MidSupported;
@@ -77,7 +77,7 @@ namespace RogControl.Services
                 else Log.Info("Transparency and animations were still off from the last session: " + VisualEffects.Restore());
             }
             // Read the crash-guard marker before anything can apply (and so overwrite) it.
-            if (TuningGuard.SuspectedCrash) Log.Info("Undervolt and power limits stay off until the crash guard is cleared in the CPU and undervolt section");
+            if (TuningGuard.SuspectedCrash) Log.Info("Undervolt and power limits stay off until the crash guard is cleared in Tuning, Undervolt");
             Acpi.TryOpen();
             FnKeyService.ApplyLater(Settings, Acpi, "at start");
             BoostGuard.SnapshotIfNeeded();
@@ -347,7 +347,7 @@ namespace RogControl.Services
             }
             else if (s.UvCrashGuard && TuningGuard.SuspectedCrash)
             {
-                UvStartStatus = "Undervolt NOT applied: the PC went down while it was active (" + TuningGuard.SuspectedAt.ToString("dd.MM. HH:mm") + "). Confirm in the CPU and undervolt section to resume.";
+                UvStartStatus = "Undervolt NOT applied: the PC went down while it was active (" + TuningGuard.SuspectedAt.ToString("dd.MM. HH:mm") + "). Confirm in Tuning, Undervolt to resume.";
             }
             else if (TuningGuard.DelayPassed(s.UvStartDelayMinutes))
             {

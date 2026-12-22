@@ -13,33 +13,11 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Adds the CPU tab after the Power limits tab (SectionPlan renames it CPU and undervolt).
-    public static class CpuTestExtras
-    {
-        public static void Install(MainWindow w)
-        {
-            try
-            {
-                var tabs = App.FindTabs(w);
-                if (tabs == null) return;
-                int at = -1;
-                for (int i = 0; i < tabs.Items.Count; i++)
-                {
-                    var ti = tabs.Items[i] as TabItem;
-                    if (ti != null && ti.Header is string && ((string)ti.Header == "Power limits" || (string)ti.Header == "Power")) at = i;
-                }
-                var item = new TabItem { Header = "CPU", Content = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = new CpuTestView(w) } };
-                tabs.Items.Insert(at >= 0 ? at + 1 : Math.Max(0, tabs.Items.Count - 1), item);
-            }
-            catch (Exception ex) { Log.Error("Installing the CPU tab failed: " + ex); }
-        }
-    }
-
     // A simple read-only table: one header row and text cells, updated in place.
     public class TextTable : Grid
     {
-        static readonly Brush Line = UiExtras.Br("#2E2E2E");
-        static readonly FontFamily TextFont = new FontFamily("Segoe UI"), NumberFont = new FontFamily("Consolas");
+        static readonly Brush Line = UiExtras.Br("#434953");
+        static readonly FontFamily TextFont = Ui.Font, NumberFont = Ui.Font;
         readonly int _cols;
         readonly List<TextBlock[]> _rows = new List<TextBlock[]>();
 
@@ -89,7 +67,7 @@ namespace RogControl
         }
     }
 
-    // CPU and undervolt section: statistics per core and thread, preferred cores, a single-core boost test, an all-core test and the
+    // Tuning, Undervolt: statistics per core and thread, preferred cores, a single-core boost test, an all-core test and the
     // Curve Optimizer tester.
     public class CpuTestView : StackPanel
     {
@@ -112,7 +90,7 @@ namespace RogControl
         readonly RadioButton _modeFind = new RadioButton { Content = "Find the lowest stable value for every core (automatic)", GroupName = "TuneMode", Margin = new Thickness(0, 4, 0, 0) };
         readonly RadioButton _modeVerify = new RadioButton { Content = "Only check the start values (pass or fail per core)", GroupName = "TuneMode", Margin = new Thickness(0, 2, 0, 0) };
         readonly RadioButton _fromZero = new RadioButton { Content = "Start at 0 on every core (recommended)", GroupName = "TuneStart", Margin = new Thickness(0, 8, 0, 0) };
-        readonly RadioButton _fromSettings = new RadioButton { Content = "Start at my Curve Optimizer settings (CPU and undervolt section)", GroupName = "TuneStart", Margin = new Thickness(0, 2, 0, 0) };
+        readonly RadioButton _fromSettings = new RadioButton { Content = "Start at my Curve Optimizer settings (Tuning, Undervolt)", GroupName = "TuneStart", Margin = new Thickness(0, 2, 0, 0) };
         readonly CheckBox _refine = Ui.Check("After the first failure, go on in single steps from the last value that passed");
         readonly RadioButton _loadBuiltin = new RadioButton { Content = "Built-in load (light, AVX and cache phases with short idle pauses; checks every result)", GroupName = "TuneLoad", Margin = new Thickness(0, 4, 0, 0) };
         readonly RadioButton _loadYc = new RadioButton { Content = "y-cruncher stress test (download it with the button below, or pick a binary you have)", GroupName = "TuneLoad", Margin = new Thickness(0, 2, 0, 0) };
@@ -123,7 +101,7 @@ namespace RogControl
         readonly TextBlock _estimate = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
         readonly TextBlock _tuneStatus = Ui.Status();
         readonly TextTable _tuneTable = new TextTable("Core", "CCD", "Last passed", "Testing now", "Tests", "Result", "Notes");
-        readonly TextBox _tuneLog = new TextBox { Height = 160, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = new FontFamily("Consolas"), Margin = new Thickness(0, 6, 0, 0) };
+        readonly TextBox _tuneLog = new TextBox { Height = 160, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = Ui.Mono, Margin = new Thickness(0, 6, 0, 0) };
         readonly Button _start = new Button { Content = "Start" }, _stop = new Button { Content = "Stop" }, _continue = new Button { Content = "Continue" }, _use = new Button { Content = "Use these results" }, _clear = new Button { Content = "Clear" };
         readonly TextTable _quality = new TextTable("Core", "CCD", "CPPC highest", "Chip rank", "Max clock (fused)", "Windows preferred", "1-core test max", "Curve Optimizer result", "");
         readonly TextBlock _qualityNote = Ui.Status();
@@ -145,12 +123,11 @@ namespace RogControl
         public CpuTestView(MainWindow w)
         {
             _e = w.Engine;
-            Margin = new Thickness(18);
 
             // ---- statistics ----
             var reset = new Button { Content = "Reset statistics" };
             reset.Click += (s, a) => { CpuStats.Reset(); UpdateStats(); };
-            // Shown in the Statistics section (Views/SectionPlan.cs).
+            // Shown in History, CPU cores (Views/Places.cs).
             CoreStatsCard = Ui.Card(Ui.Stack(
                 Ui.Title("Core statistics", Ui.Danger(reset)),
                 Ui.Note("Collected from every sensor reading since RogControl started or since Reset. 'Min' is usually the idle clock, 'Max' the highest boost seen."),
@@ -160,33 +137,6 @@ namespace RogControl
                 Ui.Advanced(Ui.Note("Readings come once per poll, every few seconds. Temperatures are per CCD when the CPU has no per-core sensor. 'Preferred' is the order Windows uses to place work on the fastest cores (CPPC preferred cores, set by the firmware); Ryzen Master's 'best core' stars are a different, electrical ranking, so the two can differ."),
                     "About these numbers"),
                 _prefNote));
-
-            // ---- chip quality ----
-            Children.Add(Ui.Card(Ui.Stack(
-                Ui.Title("Chip quality", _qualityBtn),
-                Ui.Note("Every core's factory-fused 'highest performance' value, read straight from the processor: a higher value means a better core that boosts higher."),
-                _quality,
-                Ui.Advanced(Ui.Note("The value comes from the CPPC capabilities (MSR 0xC00102B0), the same value AMD's preferred-core order and Linux's amd-pstate driver use; nominal clock x highest / nominal gives the core's maximum boost clock. Next to it: Windows' preferred-core order, the clock each core held in the single-core boost test, and how far each core went in the Curve Optimizer test. Good cores often take less undervolt, not more - the Curve Optimizer test is what really tells."),
-                    "How to read this table"),
-                _qualityNote)));
-            _qualityBtn.Click += (s, a) => ReadQuality();
-
-            // ---- boost and all-core tests ----
-            Children.Add(Ui.Card(Ui.Stack(
-                Ui.Title("Core tests"),
-                Ui.Note("Nothing is written to the CPU; Auto switches to Turbo while a test runs."),
-                Ui.Buttons(_scanBtn, _allBtn, _stopTests),
-                Ui.Advanced(Ui.Stack(
-                    Ui.Row("Single-core boost test, per core", _scanSec, Unit("s")),
-                    Ui.Row("All-core test", _allSec, Unit("s")),
-                    Ui.Note("Single-core boost test: a light load runs on one core at a time and the clock it holds is recorded; the fastest cores are usually the preferred ones. All-core test: every thread is loaded with RogControl's checked calculations, which shows the all-core clock, temperatures and power and finds cores that calculate wrongly under full load.")),
-                    "Test length and how the tests work"),
-                _resultHead,
-                _results,
-                _testStatus)));
-            _scanBtn.Click += (s, a) => { SaveChoices(); Show(_testStatus, CoreTuner.StartScan(_e.Settings.CpuScanSecondsPerCore)); };
-            _allBtn.Click += (s, a) => { SaveChoices(); Show(_testStatus, CoreTuner.StartAllCore(_e.Settings.CpuAllCoreSeconds)); };
-            _stopTests.Click += (s, a) => CoreTuner.Stop();
 
             // ---- Curve Optimizer tester ----
             var browse = new Button { Content = "Choose y-cruncher binary..." };
@@ -224,6 +174,34 @@ namespace RogControl
                 Ui.Row("", _floorCores, new TextBlock { Text = "down to", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _extendFloor, _extendBtn),
                 Ui.Advanced(_tuneLog, "Test log"),
                 _tuneStatus)));
+
+            // ---- boost and all-core tests ----
+            Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title("Core tests"),
+                Ui.Note("Nothing is written to the CPU; Auto switches to Turbo while a test runs."),
+                Ui.Buttons(_scanBtn, _allBtn, _stopTests),
+                Ui.Advanced(Ui.Stack(
+                    Ui.Row("Single-core boost test, per core", _scanSec, Unit("s")),
+                    Ui.Row("All-core test", _allSec, Unit("s")),
+                    Ui.Note("Single-core boost test: a light load runs on one core at a time and the clock it holds is recorded; the fastest cores are usually the preferred ones. All-core test: every thread is loaded with RogControl's checked calculations, which shows the all-core clock, temperatures and power and finds cores that calculate wrongly under full load.")),
+                    "Test length and how the tests work"),
+                _resultHead,
+                _results,
+                _testStatus)));
+            _scanBtn.Click += (s, a) => { SaveChoices(); Show(_testStatus, CoreTuner.StartScan(_e.Settings.CpuScanSecondsPerCore)); };
+            _allBtn.Click += (s, a) => { SaveChoices(); Show(_testStatus, CoreTuner.StartAllCore(_e.Settings.CpuAllCoreSeconds)); };
+            _stopTests.Click += (s, a) => CoreTuner.Stop();
+
+            // ---- chip quality ----
+            Children.Add(Ui.Card(Ui.Stack(
+                Ui.Title("Chip quality", _qualityBtn),
+                Ui.Note("Every core's factory-fused 'highest performance' value, read straight from the processor: a higher value means a better core that boosts higher."),
+                _quality,
+                Ui.Advanced(Ui.Note("The value comes from the CPPC capabilities (MSR 0xC00102B0), the same value AMD's preferred-core order and Linux's amd-pstate driver use; nominal clock x highest / nominal gives the core's maximum boost clock. Next to it: Windows' preferred-core order, the clock each core held in the single-core boost test, and how far each core went in the Curve Optimizer test. Good cores often take less undervolt, not more - the Curve Optimizer test is what really tells."),
+                    "How to read this table"),
+                _qualityNote)));
+            _qualityBtn.Click += (s, a) => ReadQuality();
+
             _extendBtn.Click += (s, a) =>
             {
                 int f = -(int)Math.Abs(D(_extendFloor, -50, -1000, 1000));
@@ -533,7 +511,7 @@ namespace RogControl
             double hours = n * s.CpuTuneMinutes / 60.0;
             _estimate.Text = "One round over " + n + " cores takes about " + hours.ToString("0.0", CultureInfo.InvariantCulture) + " h"
                 + (s.CpuTuneVerifyOnly ? "." : "; going from " + (s.CpuTuneFromSettings ? "your settings" : "0") + " down to " + floor + " in steps of " + s.CpuTuneStep + " needs up to " + steps + " rounds (about " + (hours * steps).ToString("0", CultureInfo.InvariantCulture) + " h), plus single steps after failures. Cores that fail early drop out, so it is usually much shorter.")
-                + " The lowest value is limited to " + s.UvFloor + " (CPU and undervolt section).";
+                + " The lowest value is limited to " + s.UvFloor + " (Tuning, Undervolt).";
 
             string why = CoreTuner.CannotTune(s);
             if (!tuning && (DateTime.Now - _tuneMsgAt).TotalSeconds < 20) { } // keep the message a button just showed

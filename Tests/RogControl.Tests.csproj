@@ -30,6 +30,7 @@
     <Compile Include="../Services/CurveCodec.cs" Link="Product/CurveCodec.cs" />
     <Compile Include="../Services/SmuLimitRules.cs" Link="Product/SmuLimitRules.cs" />
     <Compile Include="../Services/ProcessPattern.cs" Link="Product/ProcessPattern.cs" />
+    <Compile Include="../Services/PendingChanges.cs" Link="Product/PendingChanges.cs" />
     <Compile Include="../Services/TempFilter.cs" Link="Product/TempFilter.cs" />
   </ItemGroup>
 </Project>

@@ -169,7 +169,7 @@ namespace RogControl
             w.ReloadAllSettings("after loading a profile");
             Log.Info("Profile '" + name + "' loaded");
             RaiseChanged();
-            string note = s.UvApplyOnStart && !s.UvAck ? " Its undervolt is not applied until you tick the risk box in the CPU and undervolt section." : "";
+            string note = s.UvApplyOnStart && !s.UvAck ? " Its undervolt is not applied until you tick the risk box in Tuning, Undervolt." : "";
             return "Profile '" + name + "' loaded " + DateTime.Now.ToString("HH:mm:ss") + "." + (s.DryRun ? " Dry run is on, so nothing is written to the laptop." : "") + note;
         }
 
@@ -192,7 +192,7 @@ namespace RogControl
         }
 
         // ---------- changed since saved ----------
-        // Not compared: the values a profile never sets, plus the CPU and undervolt section's test choices and view options, which change
+        // Not compared: the values a profile never sets, plus the Undervolt page's test choices and view options, which change
         // while you use the app and would mark every profile as changed.
         static bool NotCompared(string n)
         {
@@ -329,8 +329,8 @@ namespace RogControl
         }
     }
 
-    // Card in the Profiles section: choose and load (the shared ProfilePicker, the same control as the Dashboard's
-    // profile bar), save as a new profile, delete.
+    // Settings, Profiles: choose and load (the shared ProfilePicker, the same control as in
+    // the header), save as a new profile, delete.
     public class ProfileCard : Border
     {
         readonly MainWindow _w;
@@ -348,7 +348,7 @@ namespace RogControl
             System.Windows.Automation.AutomationProperties.SetName(_name, "New profile name");
             Child = Ui.Stack(
                 Ui.Title("Profiles"),
-                Ui.Note("Choosing a profile in the list loads it (after a confirmation): it replaces the current settings and applies them. Profiles can also be switched on the Dashboard and in the tray menu."),
+                Ui.Note("Choosing a profile in the list loads it (after a confirmation): it replaces the current settings and applies them. Profiles can also be switched at the top of the window and from the tray."),
                 _picker,
                 Ui.Row(null, _name, Ui.Primary(save), Ui.Danger(_delete)),
                 Ui.Advanced(Ui.Note("A profile stores all RogControl settings: power and games, fans, battery, display, keyboard, undervolt, power limits and display colour. Dry run, the undervolt risk box, start with Windows and the update settings are never changed by a profile."), "What a profile includes"),
@@ -392,17 +392,6 @@ namespace RogControl
             if (active.Length > 0 && _name.Text.Trim().Length == 0) _name.Text = active;
             _delete.IsEnabled = names.Count > 0;
             if (names.Count == 0) _status.Text = "No profiles yet. Set everything up, type a name (for example 'Gaming' or 'Travel') and save.";
-        }
-    }
-
-    // Compact profile bar at the top of the Dashboard: the shared ProfilePicker in a slim card.
-    public class ProfileBar : Border
-    {
-        public ProfileBar(MainWindow w)
-        {
-            UiExtras.CardStyle(this, new Thickness(0, 0, 8, 10));
-            Padding = new Thickness(12, 6, 12, 6);
-            Child = new ProfilePicker(w);
         }
     }
 }

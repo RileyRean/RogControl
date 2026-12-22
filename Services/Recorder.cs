@@ -164,7 +164,7 @@ namespace RogControl.Services
             return "Recording to " + Path.GetFileName(RecordingPath) + ".";
         }
 
-        // Stop from the user (Statistics section). During a game or heavy work automatic recording then waits for the next one.
+        // Stop from the user (History, Graphs). During a game or heavy work automatic recording then waits for the next one.
         public static string Stop() { return Stop(true); }
 
         static string Stop(bool byUser)

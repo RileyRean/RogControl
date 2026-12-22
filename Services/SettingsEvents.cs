@@ -1,43 +1,43 @@
 using System;
+using RogControl.Models;
 
 namespace RogControl.Services
 {
-    // Raised on the UI thread after all settings were replaced at once (profile loaded, reset to defaults),
-    // so every card that copied values into its controls loads them again.
+    // How the views and the settings talk to each other (all on the UI thread).
+    //
+    // Settings that wait for the bar at the bottom (Views/PendingBar.cs):
+    //   Collecting: a view copies its controls into the settings object it is given. It must only write into that object,
+    //               because the bar asks about once a second to see what differs from the live settings.
+    //   Reloading:  a view copies the live settings back into its controls ('Discard', after 'Apply', and with Replaced).
+    // Replaced: all settings were replaced at once (profile loaded, reset to defaults), so views that act at once load again
+    // too. Some of them send their values to the laptop again, so 'Discard' must not raise it.
     public static class SettingsEvents
     {
         public static event Action Replaced;
+        public static event Action<AppSettings> Collecting;
+        public static event Action Reloading;
 
-        // 'Save all' in the title bar: SavingAll copies a card's controls into the settings, SavedAll (after the settings were
-        // saved) reloads the controls and shows the text in the card's status line.
-        public static event Action SavingAll;
-        public static event Action<string> SavedAll;
-
-        public static void RaiseSavingAll()
+        public static void Collect(AppSettings into)
         {
-            var h = SavingAll;
+            var h = Collecting;
             if (h == null) return;
-            foreach (Action a in h.GetInvocationList())
+            foreach (Action<AppSettings> a in h.GetInvocationList())
             {
-                try { a(); }
-                catch (Exception ex) { Log.Warn("A card could not be saved with 'Save all': " + ex.Message); }
+                try { a(into); }
+                catch (Exception ex) { Log.Warn("A view's settings could not be read: " + ex.Message); }
             }
         }
 
-        public static void RaiseSavedAll(string status)
-        {
-            var h = SavedAll;
-            if (h == null) return;
-            foreach (Action<string> a in h.GetInvocationList())
-            {
-                try { a(status); }
-                catch (Exception ex) { Log.Warn("A card could not be updated after 'Save all': " + ex.Message); }
-            }
-        }
+        public static void RaiseReloading() { Run(Reloading); }
 
         public static void RaiseReplaced()
         {
-            var h = Replaced;
+            Run(Reloading);
+            Run(Replaced);
+        }
+
+        static void Run(Action h)
+        {
             if (h == null) return;
             foreach (Action a in h.GetInvocationList())
             {

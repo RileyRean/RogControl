@@ -13,10 +13,10 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Fans section: a graph editor for the CPU, GPU and mid fan curves, above the text boxes (which stay: they are faster for
+    // Tuning, Fans: a graph editor for the CPU, GPU and mid fan curves, above the text boxes (which stay: they are faster for
     // exact values). The graph and the text are kept in step both ways: text that parses (MainWindow.ParseCurve, the same
     // rules Apply uses) redraws the graph, and a point moved in the graph rewrites the text in the same 'temp,percent' format.
-    // The editor never saves or sends anything: 'Apply fan settings' and 'Save all' save the text boxes as before, and the fan
+    // The editor never saves or sends anything: the bar at the bottom applies the text boxes, and the fan
     // service keeps its own limits (clamps, 100 % from the safety temperature).
     public class FanCurveEditor : StackPanel
     {
@@ -57,7 +57,7 @@ namespace RogControl
 
             Children.Add(pickRow);
             Children.Add(_graph);
-            Children.Add(Ui.Note("Drag a point, or Tab into the graph and use the arrow keys (1 \u00B0C or 1 %, with Shift 5); Tab moves to the next point. Double-click adds a point, Delete removes the chosen one. The text below changes with the graph; Apply fan settings saves it."));
+            Children.Add(Ui.Note("Drag a point, or Tab into the graph and use the arrow keys (1 \u00B0C or 1 %, with Shift 5); Tab moves to the next point. Double-click adds a point, Delete removes the chosen one. The text below changes with the graph."));
             Children.Add(_status);
 
             for (int i = 0; i < 3; i++)
@@ -152,19 +152,19 @@ namespace RogControl
             var bad = Enumerable.Range(0, 3).Where(i => !_valid[i]).Select(i => Names[i]).ToList();
             _status.Foreground = bad.Count > 0 ? Ui.Warn : Ui.Muted;
             _status.Text = bad.Count == 0 ? ""
-                : "The " + string.Join(" and ", bad) + " text has fewer than two valid 'temp,percent' lines: the graph shows the last valid curve, and Apply keeps the saved one.";
+                : "The " + string.Join(" and ", bad) + " text has fewer than two valid 'temp,percent' lines: the graph shows the last valid curve, and the changes cannot be applied yet.";
         }
     }
 
-    // The graph itself: temperature (x) against fan speed (y, 0..100 %), drawn in the Statistics chart style.
+    // The graph itself: temperature (x) against fan speed (y, 0..100 %), drawn like the graphs in History.
     internal sealed class FanCurveGraph : FrameworkElement
     {
         internal static readonly Brush[] Colors = { UiExtras.Br("#338CED"), UiExtras.Br("#E76624"), UiExtras.Br("#00A888") };
-        static readonly Pen GridPen = Freeze(new Pen(UiExtras.Br("#34353C"), 1));
-        static readonly Pen LivePen = Freeze(new Pen(UiExtras.Br("#9C9C9C"), 1) { DashStyle = DashStyles.Dash });
-        static readonly Brush SafetyFill = UiExtras.Br("#26FF6E6E");
-        static readonly Pen SafetyPen = Freeze(new Pen(UiExtras.Br("#FF6E6E"), 1) { DashStyle = DashStyles.Dash });
-        static readonly Typeface Face = new Typeface("Segoe UI");
+        static readonly Pen GridPen = Freeze(new Pen(UiExtras.Br("#434953"), 1));
+        static readonly Pen LivePen = Freeze(new Pen(UiExtras.Br("#98A2B0"), 1) { DashStyle = DashStyles.Dash });
+        static readonly Brush SafetyFill = UiExtras.Br("#26F6A599");
+        static readonly Pen SafetyPen = Freeze(new Pen(UiExtras.Br("#F6A599"), 1) { DashStyle = DashStyles.Dash });
+        static readonly Typeface Face = new Typeface(Ui.Font, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
         const double Left = 40, Right = 12, Top = 10, Bottom = 22;
         const double HitRadius = 10;
         const int MaxPoints = 16;
@@ -235,7 +235,7 @@ namespace RogControl
 
         FormattedText Text(string s, Brush b)
         {
-            return new FormattedText(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face, 11, b, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            return new FormattedText(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face, 13, b, VisualTreeHelper.GetDpi(this).PixelsPerDip);
         }
 
         // ---------- drawing ----------
@@ -297,7 +297,7 @@ namespace RogControl
                 if (!double.IsNaN(lp))
                 {
                     double ly = Y(Math.Max(0, Math.Min(100, lp)));
-                    dc.DrawEllipse(Ui.Text, new Pen(UiExtras.Br("#242424"), 2), new Point(lx, ly), 5, 5);
+                    dc.DrawEllipse(Ui.Text, new Pen(UiExtras.Br("#2D3137"), 2), new Point(lx, ly), 5, 5);
                     label += ", fan " + lp.ToString("0", CultureInfo.CurrentCulture) + " %" + (preview ? " (preview)" : "");
                 }
                 var t = Text(label, Ui.Text);
@@ -311,13 +311,13 @@ namespace RogControl
                 var c = new Point(X(cur[i].Temp), Y(cur[i].Percent));
                 bool sel = i == _sel && (IsKeyboardFocused || _drag);
                 bool hov = i == _hover || (i == _sel && _drag);
-                dc.DrawEllipse(color, new Pen(sel || hov ? Ui.Text : UiExtras.Br("#242424"), sel ? 2 : 1.5), c, sel || hov ? 6.5 : 5, sel || hov ? 6.5 : 5);
+                dc.DrawEllipse(color, new Pen(sel || hov ? Ui.Text : UiExtras.Br("#2D3137"), sel ? 2 : 1.5), c, sel || hov ? 6.5 : 5, sel || hov ? 6.5 : 5);
                 if (sel || hov)
                 {
                     var t = Text(cur[i].Temp + " \u00B0C, " + cur[i].Percent + " %", Ui.Text);
                     double tx = c.X + 10 + t.Width > Left + PW ? c.X - 10 - t.Width : c.X + 10;
                     double ty = c.Y - t.Height - 8 < Top ? c.Y + 8 : c.Y - t.Height - 8;
-                    dc.DrawRectangle(UiExtras.Br("#E01E1E1E"), null, new Rect(tx - 3, ty - 1, t.Width + 6, t.Height + 2));
+                    dc.DrawRectangle(UiExtras.Br("#E016181B"), null, new Rect(tx - 3, ty - 1, t.Width + 6, t.Height + 2));
                     dc.DrawText(t, new Point(tx, ty));
                 }
             }

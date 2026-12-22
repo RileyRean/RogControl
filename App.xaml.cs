@@ -24,23 +24,8 @@ namespace RogControl
             catch (System.Exception ex) { Log.Debug("Window icon not set: " + ex.Message); }
             MainWindow = _win;
             Updater = new UpdateService(_win.Engine, () => _win.ExitApp());
-            AddSelfTestTab(_win);
-            UiExtras.Install(_win);
-            DashboardExtras.Install(_win);
-            UiPatches.Install(_win);
-            KeyboardColorHelper.Install(_win);
-            FnKeysCard.Install(_win);
-            GeneralExtras.Install(_win);
-            FanExtras.Install(_win);
-            DisplayExtras.Install(_win);
-            DisplayColorExtras.Install(_win);
-            LimitsExtras.Install(_win);
-            CpuTestExtras.Install(_win);
-            StatsExtras.Install(_win);
-            // Section order and which card goes where (Views/SectionPlan.cs), then the one-page layout.
-            SectionPlan.Apply(_win);
-            // Last: turns all tabs into one scrolling page with a left menu and the search box.
-            Shell.Install(_win);
+            // The six places with every card (Views/Places.cs).
+            Places.Build(_win);
             // After the layout: translates every text of the window (cards built later are translated when they load).
             Loc.Apply(_win);
             Updater.Start();
@@ -118,29 +103,6 @@ namespace RogControl
             if (_tray != null) _tray.Dispose();
             if (_win != null) _win.Engine.Shutdown();
             base.OnExit(e);
-        }
-
-        // Adds the Self-test tab (before the Log tab); UiExtras.Install then merges it with Diagnostics into one section.
-        static void AddSelfTestTab(MainWindow w)
-        {
-            var tabs = FindTabs(w);
-            if (tabs == null) return;
-            var item = new System.Windows.Controls.TabItem { Header = "Self-test", Content = new SelfTestView() };
-            tabs.Items.Insert(System.Math.Max(0, tabs.Items.Count - 1), item);
-        }
-
-        internal static System.Windows.Controls.TabControl FindTabs(object node)
-        {
-            var dep = node as DependencyObject;
-            if (dep == null) return null;
-            var t = dep as System.Windows.Controls.TabControl;
-            if (t != null) return t;
-            foreach (object child in LogicalTreeHelper.GetChildren(dep))
-            {
-                var r = FindTabs(child);
-                if (r != null) return r;
-            }
-            return null;
         }
     }
 }
