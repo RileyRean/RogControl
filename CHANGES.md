@@ -2,7 +2,15 @@
 
 What changed in each version, newest first. The text of a version can be copied into its GitHub release.
 
-## Next release (after 28.0.0)
+## Next release (after 29.0.0)
+
+- **Installer:** releases now have `RogControl-Setup.exe`. It installs RogControl to `C:\Program Files\RogControl`, where in-app updates are allowed, with a Start menu entry, an optional desktop icon and an uninstaller. Settings and profiles are kept. It asks you to exit a running RogControl first. The zip stays, and in-app updates still use it.
+- **Uninstall:** in Windows' Installed apps. It removes the program and its autostart task and asks before it deletes settings.
+- The version in Installed apps follows in-app updates.
+- The messages about an unsafe program folder point to the installer.
+- Local builds carry version 29.0.0, like the latest release.
+
+## 29.0.0
 
 Fixes from the full code review of 2026-12-22. None of them has been run on a real laptop yet.
 
