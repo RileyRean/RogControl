@@ -68,13 +68,20 @@ namespace RogControl.Services
         }
 
         // Reads the current rate on every call. The list of supported rates (about 2000 API calls) is only
-        // rebuilt when the resolution changes or after two minutes.
-        public bool ReadModes()
+        // rebuilt when the resolution changes, after two minutes, or when the caller asks for it (fresh: another screen may have
+        // the same resolution but other rates). The tick, the Automation page and the hardware check call it on different threads.
+        readonly object _modesGate = new object();
+        public bool ReadModes(bool fresh = false)
+        {
+            lock (_modesGate) return ReadModesLocked(fresh);
+        }
+
+        bool ReadModesLocked(bool fresh)
         {
             var cur = New();
             if (!EnumDisplaySettingsW(null, ENUM_CURRENT, ref cur)) { CurrentHz = -1; return false; }
             CurrentHz = (int)cur.dmDisplayFrequency;
-            bool same = Rates.Count > 0 && cur.dmPelsWidth == _w && cur.dmPelsHeight == _h && cur.dmBitsPerPel == _bpp && (DateTime.Now - _modesAt).TotalSeconds < 120;
+            bool same = !fresh && Rates.Count > 0 && cur.dmPelsWidth == _w && cur.dmPelsHeight == _h && cur.dmBitsPerPel == _bpp && (DateTime.Now - _modesAt).TotalSeconds < 120;
             if (same) return true;
             var set = new SortedSet<int>();
             for (int i = 0; i < 2000; i++)
@@ -84,8 +91,8 @@ namespace RogControl.Services
                 if (m.dmPelsWidth == cur.dmPelsWidth && m.dmPelsHeight == cur.dmPelsHeight && m.dmBitsPerPel == cur.dmBitsPerPel && m.dmDisplayFrequency > 1)
                     set.Add((int)m.dmDisplayFrequency);
             }
+            if (set.Count == 0 && CurrentHz > 1) set.Add(CurrentHz);
             Rates = set.ToList();
-            if (Rates.Count == 0 && CurrentHz > 1) Rates.Add(CurrentHz);
             _w = cur.dmPelsWidth; _h = cur.dmPelsHeight; _bpp = cur.dmBitsPerPel;
             _modesAt = DateTime.Now;
             return true;
@@ -94,10 +101,7 @@ namespace RogControl.Services
         // 0 (or less) = the screen's maximum; otherwise the highest supported rate that is not above the request.
         public int Resolve(int wantHz)
         {
-            if (Rates.Count == 0) return CurrentHz;
-            if (wantHz <= 0) return Rates.Max();
-            var below = Rates.Where(r => r <= wantHz).ToList();
-            return below.Count > 0 ? below.Max() : Rates.Min();
+            return SupportRules.Resolve(Rates, CurrentHz, wantHz);
         }
 
         const int ENUM_REGISTRY = -2;

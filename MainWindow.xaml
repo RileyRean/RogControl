@@ -115,6 +115,8 @@
                             <TextBox x:Name='tbCpuCurve' Height='140' AcceptsReturn='True'/>
                             <TextBlock Text='GPU fan curve - one temp,percent per line' Margin='0,10,0,3'/>
                             <TextBox x:Name='tbGpuCurve' Height='140' AcceptsReturn='True'/>
+                            <!-- Hidden when the hardware check finds no third fan. -->
+                            <StackPanel x:Name='spMid'>
                             <CheckBox x:Name='chkMid' Content='Third (mid) fan: own curve, only if this laptop has one' Margin='0,16,0,4'/>
                             <StackPanel Orientation='Horizontal' Margin='24,0,0,4'>
                                 <TextBlock Text='Mid fan follows' Margin='0,0,10,0' VerticalAlignment='Center'/>
@@ -127,6 +129,7 @@
                             <TextBlock Text='Mid fan curve - one temp,percent per line' Margin='24,6,0,3'/>
                             <TextBox x:Name='tbMidCurve' Height='140' AcceptsReturn='True' Margin='24,0,0,0'/>
                             <TextBlock x:Name='txMidInfo' Foreground='#B2B9C3' Margin='24,4,0,0' TextWrapping='Wrap'/>
+                            </StackPanel>
                             <TextBlock x:Name='txFanLive' Foreground='#B2B9C3' Margin='0,12,0,0' TextWrapping='Wrap'/>
                         </StackPanel></Border>
                 <Border x:Name='cardKeyboard' Style='{StaticResource SectionCard}'><StackPanel>

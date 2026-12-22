@@ -38,6 +38,60 @@ namespace RogControl
         void Load() { _poll.Text = _w.Engine.Settings.GpuPollSeconds.ToString(CultureInfo.InvariantCulture); }
     }
 
+    // Settings, App: what the hardware check found (Services/SystemCheck.cs). It says why a setting is not in the window.
+    public class SupportCard : Border
+    {
+        readonly Grid _rows = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+        readonly TextBlock _status = Ui.Status();
+
+        public SupportCard()
+        {
+            GeneralExtras.Style(this);
+            var again = new Button { Content = "Check again" };
+            again.Click += async (s, a) =>
+            {
+                again.IsEnabled = false;
+                _status.Text = Loc.T("Checking...");
+                try { await System.Threading.Tasks.Task.Run(() => SystemCheck.Run("asked for in Settings")); }
+                finally { again.IsEnabled = true; Show(); }
+            };
+            _rows.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
+            _rows.ColumnDefinitions.Add(new ColumnDefinition());
+            Child = Ui.Stack(
+                Ui.Title("What this laptop supports", again),
+                Ui.Note("RogControl checks this at every start and hides settings for parts that are not there. The screen is checked again when you connect or change one. Checking only reads, and hiding a setting does not change its saved value."),
+                _rows,
+                _status);
+            SystemCheck.Changed += () => Dispatcher.BeginInvoke(new Action(Show));
+            Loc.Changed += Show;
+            Show();
+        }
+
+        void Show()
+        {
+            var c = SystemCheck.Now;
+            _rows.Children.Clear();
+            _rows.RowDefinitions.Clear();
+            foreach (var r in c.Rows())
+            {
+                int i = _rows.RowDefinitions.Count;
+                _rows.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+                string state = Loc.T(r.State == Support.Yes ? "Available" : r.State == Support.No ? "Not available" : "Could not be checked");
+                Put(new TextBlock { Text = Loc.T(r.Name), TextWrapping = TextWrapping.Wrap }, i, 0);
+                Put(new TextBlock { Text = state + (r.Detail.Length == 0 ? "" : ": " + (r.State == Support.No ? Loc.F("only {0}", r.Detail) : r.Detail)), Foreground = r.State == Support.Yes ? Ui.Text : Ui.Muted, TextWrapping = TextWrapping.Wrap }, i, 1);
+            }
+            _status.Text = c.At == DateTime.MinValue ? Loc.T("Checking...") : Loc.F("Checked at {0}.", c.At.ToString("HH:mm:ss"));
+        }
+
+        void Put(TextBlock t, int row, int col)
+        {
+            t.Margin = new Thickness(0, 4, 12, 4);
+            Grid.SetRow(t, row);
+            Grid.SetColumn(t, col);
+            _rows.Children.Add(t);
+        }
+    }
+
     // Settings, When something is wrong: the log itself and its level of detail (saved when ticked).
     public class LoggingCard : Border
     {

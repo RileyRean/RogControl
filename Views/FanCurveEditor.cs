@@ -79,7 +79,7 @@ namespace RogControl
         internal int Current { get { return _cur; } }
         internal string CurrentName { get { return Names[_cur]; } }
         internal List<FanPoint> Curve(int k) { return _curves[k]; }
-        internal bool MidShown { get { return _w.chkMid.IsChecked == true; } }
+        internal bool MidShown { get { return _midThere && _w.chkMid.IsChecked == true; } }
 
         // The safety temperature as the fan service uses it (FanLinkService.SafetyTemp): the typed value when it is a number,
         // else the saved one. From there the fans run at 100 % whatever the curve says.
@@ -115,6 +115,16 @@ namespace RogControl
             }
             if (!TempSanity.Plausible(temp)) { temp = double.NaN; pct = double.NaN; }
         }
+
+        // Without a third fan its curve is not offered in the graph either.
+        internal void ShowMid(bool there)
+        {
+            _pick[2].Visibility = there ? Visibility.Visible : Visibility.Collapsed;
+            if (!there && _cur == 2) _pick[0].IsChecked = true;
+            _midThere = there;
+            _graph.InvalidateVisual();
+        }
+        bool _midThere = true;
 
         // ---------- syncing ----------
 
