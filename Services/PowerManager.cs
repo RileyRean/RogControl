@@ -226,10 +226,10 @@ namespace RogControl.Services
         {
             if (!s.FirmwareModeEnabled) return;
             if (acpi == null || !acpi.TryOpen()) { Log.Warn("Firmware performance mode not set: ATKACPI is not available"); return; }
-            int cur = acpi.DeviceGet(AsusAcpi.DEV_PERF_MODE);
+            int cur = acpi.GetMode();
             if (cur == fw) { Log.Debug("Firmware performance mode already " + FwName(fw)); return; }
-            int r = acpi.DeviceSet(AsusAcpi.DEV_PERF_MODE, fw);
-            int now = acpi.DeviceGet(AsusAcpi.DEV_PERF_MODE);
+            int r = acpi.SetMode(fw);
+            int now = acpi.GetMode();
             Log.Info("ASUS firmware performance mode set to " + FwName(fw) + " (was " + cur + ", write result " + r + ", readback " + now + ")");
             if (now != fw) Log.Warn("Firmware performance mode readback " + now + " differs from the requested " + fw + ".");
         }

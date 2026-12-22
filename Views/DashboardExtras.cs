@@ -179,6 +179,13 @@ namespace RogControl
             return Enumerable.Range(i * perCore, perCore).ToList();
         }
 
+        // Kind of the n-th core; Standard when the topology does not match the sensors.
+        static CoreKind KindOf(int i, int count)
+        {
+            var topo = CpuTopology.Cores;
+            return CpuTopology.FromWindows && topo.Count == count && i < count ? topo[i].Kind : CoreKind.Standard;
+        }
+
         // CCD of the n-th core, or -1 when there is only one (or the topology does not match the sensors).
         static int CcdIndex(int i, int count)
         {
@@ -210,14 +217,14 @@ namespace RogControl
         }
 
         // Tile of one physical core.
-        CoreTile MakeCoreTile(CoreReading core, List<int> threads, int ccd, out Border box)
+        CoreTile MakeCoreTile(CoreReading core, CoreKind kind, List<int> threads, int ccd, out Border box)
         {
             var t = new CoreTile { Bar = new Bar() };
             var stack = new StackPanel();
             var head = new Grid();
             head.ColumnDefinitions.Add(new ColumnDefinition());
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var name = new TextBlock { Text = "Core " + core.Index, FontWeight = FontWeights.SemiBold };
+            var name = new TextBlock { Text = CpuTopology.CoreName(core.Index, kind), FontWeight = FontWeights.SemiBold };
             t.Clock = new TextBlock { Foreground = Grey };
             Grid.SetColumn(t.Clock, 1);
             head.Children.Add(name);
@@ -279,7 +286,7 @@ namespace RogControl
             {
                 Border box;
                 var threads = ThreadsOf(i, n, tc > 0 ? perCore : 1);
-                var t = MakeCoreTile(c.Cores[i], threads, CcdIndex(i, n), out box);
+                var t = MakeCoreTile(c.Cores[i], KindOf(i, n), threads, CcdIndex(i, n), out box);
                 Hover(box, i);
                 _coreGrid.Children.Add(box);
                 _coreTiles.Add(t);

@@ -199,9 +199,8 @@ namespace RogControl
         void ShowCpu()
         {
             var smu = RyzenSmu.Shared;
-            var cores = CpuTopology.Cores;
             int ccds = CpuTopology.Ccds.Count;
-            string topo = cores.Count + " cores, " + cores.Sum(c => c.Threads.Count) + " threads" + (ccds > 1 ? " in " + ccds + " CCDs" : "");
+            string topo = CpuTopology.Describe() + (ccds > 1 ? " in " + ccds + " CCDs" : "");
             if (smu.CanCurve)
             {
                 _cpu.Text = "Found: " + smu.Describe() + ". " + topo + ".";
@@ -213,6 +212,10 @@ namespace RogControl
                 _cpu.Foreground = Ui.Bad;
             }
             _read.IsEnabled = smu.CanReadCurve;
+            // One value for all cores only: the choice stays as saved, and RyzenSmu refuses per-core values as well.
+            string one = smu.PerCoreProblem;
+            _modeCore.IsEnabled = one == null;
+            if (one != null) _cpu.Text += " Only one offset for all cores is possible: " + one + ".";
         }
 
         void BuildGrid(Action<string> warn)
@@ -234,7 +237,7 @@ namespace RogControl
                 var head = new Grid();
                 head.ColumnDefinitions.Add(new ColumnDefinition());
                 head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                head.Children.Add(new TextBlock { Text = "Core " + (c.Index + 1), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+                head.Children.Add(new TextBlock { Text = CpuTopology.CoreName(c.Index + 1, c.Kind), TextWrapping = TextWrapping.Wrap, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
                 Grid.SetColumn(box, 1);
                 head.Children.Add(box);
                 var st = new StackPanel();

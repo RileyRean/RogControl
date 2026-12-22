@@ -315,7 +315,7 @@ namespace RogControl.Services
             try { await Task.Run(() => Vrr.Tick(s, dry)); }
             catch (Exception ex) { StageFailed("VRR", ex); }
 
-            try { ChargeStatus = Charge.Tick(Battery, s, Acpi, dry); }
+            try { ChargeStatus = SystemCheck.Now.Asus == Support.No ? "The charge limit needs an ASUS laptop" : Charge.Tick(Battery, s, Acpi, dry); }
             catch (Exception ex) { StageFailed("charge limit", ex); }
 
             try
@@ -324,7 +324,8 @@ namespace RogControl.Services
                 else
                 {
                     bool fanLocked = !SelfTestGate.FanOk();
-                    double gpuForFans = Power.DgpuOff ? CpuTemp : GpuTemp;
+                    var ad = GpuAdapters.Now;
+                    double gpuForFans = FanGpu.Temp(ad.Nvidia, Power.DgpuOff, GpuTemp, CpuTemp, ad.Others);
                     FanStatus = Fans.Tick(CpuTemp, gpuForFans, s, Acpi, dry || fanLocked);
                     if (fanLocked && s.FanWritesEnabled && !dry) FanStatus += " [LOCKED: pass the fan self-test to enable writes]";
                 }

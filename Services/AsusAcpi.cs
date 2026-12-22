@@ -10,6 +10,8 @@ namespace RogControl.Services
         const uint DEVS = 0x53564544;
         const uint CONTROL_CODE = 0x0022240C;
         public const uint DEV_PERF_MODE = 0x00120075;
+        // Vivobook and similar models have this one instead (G-Helper AsusACPI.VivoBookMode).
+        public const uint DEV_VIVO_MODE = 0x00110019;
         public const uint DEV_CPU_FAN_CURVE = 0x00110024;
         public const uint DEV_GPU_FAN_CURVE = 0x00110025;
         public const uint DEV_GPU_ECO = 0x00090020;
@@ -22,6 +24,7 @@ namespace RogControl.Services
 
         static readonly IntPtr Invalid = new IntPtr(-1);
         IntPtr _h = IntPtr.Zero;
+        bool _absentLogged;
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         static extern IntPtr CreateFileW(string name, uint access, uint share, IntPtr sec, uint disp, uint flags, IntPtr tmpl);
@@ -38,7 +41,12 @@ namespace RogControl.Services
             _h = CreateFileW(@"\\.\ATKACPI", 0xC0000000, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
             if (!IsOpen)
             {
-                Log.Error("Cannot open ATKACPI (error " + Marshal.GetLastWin32Error() + "). Run as admin; MyASUS/ASUS System Control Interface must be installed.");
+                if (PcInfo.Asus == Support.No)
+                {
+                    // Not an ASUS PC: expected, so one line is enough.
+                    if (!_absentLogged) { _absentLogged = true; Log.Info("This PC (" + PcInfo.Maker + " " + PcInfo.Model + ") has no ASUS firmware driver; the ASUS features are off."); }
+                }
+                else Log.Error("Cannot open ATKACPI (error " + Marshal.GetLastWin32Error() + "). Run as admin; MyASUS/ASUS System Control Interface must be installed.");
                 _h = IntPtr.Zero;
                 return false;
             }
@@ -91,6 +99,13 @@ namespace RogControl.Services
             int v = DeviceGet(id);
             return v != int.MinValue && v >= 0;
         }
+
+        // The device of the performance mode: the Vivobook one only when the firmware answers it and not the usual one.
+        bool Vivo { get { return DeviceGet(DEV_PERF_MODE) < 0 && IsSupported(DEV_VIVO_MODE); } }
+
+        // Performance mode, 0 Balanced, 1 Turbo, 2 Silent on every model (G-Helper AsusACPI.SetPerformanceMode).
+        public int GetMode() { return Vivo ? VivoMode.Swap(DeviceGet(DEV_VIVO_MODE)) : DeviceGet(DEV_PERF_MODE); }
+        public int SetMode(int mode) { return Vivo ? DeviceSet(DEV_VIVO_MODE, VivoMode.Swap(mode)) : DeviceSet(DEV_PERF_MODE, mode); }
 
         // Fan speed in RPM (firmware reports units of 100 RPM), or -1 when unavailable.
         public int GetFanRpm(uint id)

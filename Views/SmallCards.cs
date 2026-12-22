@@ -11,7 +11,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Laptop, Graphics: how often the NVIDIA sensors are read.
+    // Laptop, Graphics: how often the graphics sensors are read.
     public class GpuSensorCard : Border
     {
         readonly MainWindow _w;
@@ -22,8 +22,8 @@ namespace RogControl
             _w = w;
             GeneralExtras.Style(this);
             Child = Ui.Stack(
-                Ui.Title("NVIDIA sensors"),
-                Ui.Note("How often the NVIDIA GPU's load, temperature and power are read. Reading it less often lets the GPU sleep longer. While linked fans are on, the temperature for the fans is never older than 5 seconds."),
+                Ui.Title("Graphics sensors"),
+                Ui.Note("How often the GPU's load, temperature and power are read. Reading it less often lets the GPU sleep longer. While linked fans are on, the temperature for the fans is never older than 5 seconds."),
                 Ui.Row("Read the GPU every", _poll, new TextBlock { Text = "seconds (0 = every poll)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }));
             SettingsEvents.Collecting += s =>
             {

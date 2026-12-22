@@ -11,7 +11,7 @@ The licenses below were read from each project's LICENSE or COPYING file in Dece
 | Project | Author | License | What RogControl uses from it |
 |---|---|---|---|
 | [G-Helper](https://github.com/seerge/g-helper) | seerge and contributors | GPL-3.0 | The reference for ASUS laptops: ATKACPI device IDs and packet formats (performance modes, fans and fan curves, charge limit, Eco and Ultimate GPU modes, Mini-LED, panel overdrive), the keyboard lighting HID packets, the Fn lock (ATKACPI 0x00100023 and the keyboard's D0 4E input report), the software Fn lock key mapping for keyboards without a firmware Fn lock (`app/Input/InputDispatcher.cs`: which F key does what), the touchpad toggle report (`ToggleTouchpad`, 5A F4 6B), screen brightness through WMI (`app/Display/ScreenBrightness.cs`), the SMU mailbox access through PawnIO (`app/Pawn/RyzenSmu.cs`), reading the PM table, and the choice to show either firmware or SMU CPU limits. |
-| [Universal x86 Tuning Utility](https://github.com/JamesCJ60/Universal-x86-Tuning-Utility) (UXTU) | JamesCJ60 and the UXTU team | GPL-3.0 | SMU command tables per AMD CPU family, the 20-bit Curve Optimizer value encoding (`BuildCoperArg`), reading back Curve Optimizer values (`get-coper-options`), the fused-limit read commands, and the power-limit ceilings and presets for Dragon Range and Fire Range. |
+| [Universal x86 Tuning Utility](https://github.com/JamesCJ60/Universal-x86-Tuning-Utility) (UXTU) | JamesCJ60 and the UXTU team | GPL-3.0 | SMU command tables per AMD CPU family, the highest power preset per kind of processor, the 20-bit Curve Optimizer value encoding (`BuildCoperArg`), reading back Curve Optimizer values (`get-coper-options`), the fused-limit read commands, and the power-limit ceilings and presets for Dragon Range and Fire Range. |
 | [RyzenAdj](https://github.com/FlyGoat/RyzenAdj) | FlyGoat and contributors | LGPL-3.0 | SMU command ids and the "all cores" Curve Optimizer encoding (0x100000 minus the amount). |
 | [ZenStates-Core](https://github.com/irusanov/ZenStates-Core) | irusanov | GPL-3.0 | The per-core Curve Optimizer core mask (CCD in bits 28–31, core in bits 20–23) and the SMU mailbox layout. |
 | [CoreCycler](https://github.com/sp00n/corecycler) | sp00n | CC BY-NC-SA 4.0 | The method of the Curve Optimizer test (one core at a time with a single-thread load, automatic search for the lowest stable value), counting WHEA errors, and the y-cruncher stress-test settings (test list, memory, stop on error). No CoreCycler script is included. |
@@ -36,6 +36,7 @@ The licenses below were read from each project's LICENSE or COPYING file in Dece
 ## Data sources
 
 - AMD's CPPC registers (`MSR_AMD_CPPC_CAP1`) for the chip quality table, as documented by AMD and used in the Linux `amd-pstate` driver.
+- Core kinds (P-core, E-core): CPUID leaf 0x80000026 (AMD) and 0x1A (Intel), decoded as in the Linux kernel (`arch/x86/kernel/cpu/topology_common.c`).
 - Windows' preferred-core ranking from `GetSystemCpuSetInformation` (SchedulingClass) and the Kernel-Processor-Power event 55.
 - Windows' per-app graphics preference (`HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, `GpuPreference=2` for High performance), the value Settings > System > Display > Graphics writes.
 

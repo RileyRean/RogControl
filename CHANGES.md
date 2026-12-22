@@ -2,6 +2,19 @@
 
 What changed in each version, newest first. The text of a version can be copied into its GitHub release.
 
+## Next release
+
+The first step towards other laptops: features follow the hardware. The ranges, commands and fan rules of the ASUS ROG G614PW are unchanged, and tests now keep them that way. Not yet run on a real laptop, neither the G614PW nor another one.
+
+- **PCs of other makers:** the ASUS parts (fans, charge limit, function keys, keyboard, firmware mode, Eco, GPU mode switch) are hidden, and Tuning, Fans says why. On an ASUS laptop whose ASUS driver is missing they stay visible.
+- **No NVIDIA GPU needed:** load, temperature and power of AMD and Intel graphics are read through LibreHardwareMonitor. Linked fans work without an NVIDIA GPU: graphics inside the processor count with its temperature. A separate AMD GPU that reports no temperature leaves the fans to the firmware.
+- **Core kinds:** on processors with different cores, History, CPU cores and Tuning, Undervolt name each P-core, E-core and low-power E-core (AMD's compact cores count as E-cores).
+- **CPU power limits (SMU)** stop at Universal x86 Tuning Utility's highest preset for the processor, or at what the laptop maker already set. Before, every Ryzen was offered up to 145 W.
+- **ASUS power limits** use G-Helper's lower ranges on the models that have them.
+- **Vivobook and similar models:** the firmware mode uses their own control, as in G-Helper.
+- **Per-core undervolt** is only offered when every core of the chip is active. On processors with some cores switched off (for example 12 cores on two CCDs) a value could reach the wrong core, so they get one value for all cores.
+- **What this laptop supports** also lists the processor, the graphics, undervolt, the AMD power limits and the ASUS firmware.
+
 ## 30.0.1
 
 RogControl now checks what the laptop and the screen can do, and shows only that. Not yet run on a real laptop.
