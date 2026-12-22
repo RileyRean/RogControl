@@ -29,6 +29,7 @@ The licenses below were read from each project's LICENSE or COPYING file in Dece
 | [.NET](https://github.com/dotnet/runtime) and `System.Management` | Microsoft and the .NET Foundation | MIT | Runtime and WMI access. |
 | [winget](https://github.com/microsoft/winget-cli) | Microsoft | MIT | The starter installs and updates .NET and PawnIO with it. |
 | [xUnit.net](https://github.com/xunit/xunit) and [Microsoft.NET.Test.Sdk](https://github.com/microsoft/vstest) | .NET Foundation and contributors, Microsoft | Apache-2.0 (xUnit.net), MIT (Test SDK) | The automated tests (`Tests/`). Not shipped. |
+| [Inno Setup](https://jrsoftware.org/isinfo.php) | Jordan Russell, Martijn Laan | Inno Setup License (free, modified BSD style) | Builds `RogControl-Setup.exe`; its setup and uninstall programs are part of that file. |
 | [OpenSSL](https://github.com/openssl/openssl) | The OpenSSL Project | Apache-2.0 | The release workflow signs `RogControl.zip` with it; `tools/new-signing-key.ps1` can use it to create the key. Not shipped. |
 
 ## Data sources

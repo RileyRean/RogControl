@@ -670,7 +670,7 @@ namespace RogControl.Services
                 if (path != null)
                 {
                     Log.Warn("Update not installed into " + dst + ": " + path);
-                    return Set("Update not installed: " + path + ". The update runs as administrator and starts RogControl from that folder, so nothing was changed. Move RogControl into a folder of its own that only administrators can change, for example C:\\Program Files\\RogControl, and try again.");
+                    return Set("Update not installed: " + path + ". The update runs as administrator and starts RogControl from that folder, so nothing was changed. Close RogControl and install it with RogControl-Setup.exe from the release page (settings are kept), or move it into a folder of its own that only administrators can change, for example C:\\Program Files\\RogControl, and try again.");
                 }
                 string exe = System.IO.Path.Combine(dst, "RogControl.exe");
                 string chars = ScriptCharProblem(src, dst, exe, work);
