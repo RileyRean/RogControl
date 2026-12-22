@@ -258,6 +258,15 @@ namespace RogControl.Services
             return _gpuLast;
         }
 
+        // NVML is there but does not answer (GPU off in Eco at the start, asleep, or the driver is busy): try it again later. The
+        // poll that got here still tries nvidia-smi once. _nvmlBad (for good) is only for a missing or unusable nvml.dll.
+        bool NvmlBackOff()
+        {
+            _nvmlRetryAt = DateTime.UtcNow.AddSeconds(NvmlRetrySeconds);
+            if (!_nvmlFailLogged) { _nvmlFailLogged = true; Log.Info("GPU sensor: NVML does not answer; trying it again every " + NvmlRetrySeconds + " s (no nvidia-smi in between)"); }
+            return false;
+        }
+
         // waiting = NVML failed a moment ago and is in its back-off: the caller returns no reading.
         bool TryNvml(GpuReading r, out bool waiting)
         {
@@ -268,8 +277,8 @@ namespace RogControl.Services
             {
                 if (!_nvmlInit)
                 {
-                    if (Nvml.Init() != 0) { _nvmlBad = true; Log.Info("GPU sensor: NVML is not available, using nvidia-smi"); return false; }
-                    if (Nvml.GetHandle(0, out _nvmlDev) != 0) { _nvmlBad = true; Log.Info("GPU sensor: NVML found no GPU, using nvidia-smi"); return false; }
+                    if (Nvml.Init() != 0) return NvmlBackOff();
+                    if (Nvml.GetHandle(0, out _nvmlDev) != 0) { try { Nvml.Shutdown(); } catch { } return NvmlBackOff(); }
                     _nvmlInit = true;
                     Log.Info("GPU sensor: using NVML (no nvidia-smi process on every read)");
                 }
@@ -277,13 +286,10 @@ namespace RogControl.Services
                 uint t;
                 if (Nvml.GetUtil(_nvmlDev, out u) != 0 || Nvml.GetTemp(_nvmlDev, 0, out t) != 0)
                 {
-                    // Start again from Init after the back-off (Shutdown keeps NVML's init count balanced). This poll still
-                    // tries nvidia-smi once.
+                    // Start again from Init after the back-off (Shutdown keeps NVML's init count balanced).
                     _nvmlInit = false;
                     try { Nvml.Shutdown(); } catch { }
-                    _nvmlRetryAt = DateTime.UtcNow.AddSeconds(NvmlRetrySeconds);
-                    if (!_nvmlFailLogged) { _nvmlFailLogged = true; Log.Info("GPU sensor: NVML read failed; trying it again every " + NvmlRetrySeconds + " s (no nvidia-smi in between)"); }
-                    return false;
+                    return NvmlBackOff();
                 }
                 r.Util = (int)u.Gpu;
                 r.Temp = TempSanity.Check("GPU (NVML)", t);

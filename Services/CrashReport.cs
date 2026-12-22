@@ -78,11 +78,15 @@ namespace RogControl.Services
             return a != null ? a.Value : "";
         }
 
+        // Event ids are only unique per provider (others also use 1001, for example), so each id is tied to its own.
+        const string PcCrashEvents = "((Provider[@Name='Microsoft-Windows-Kernel-Power'] and EventID=41) or (Provider[@Name='EventLog'] and EventID=6008)"
+            + " or (Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] and EventID=1001))";
+
         // Unexpected shut downs (Kernel-Power 41, EventLog 6008) and blue screens (BugCheck 1001) of the last 'days' days.
         public static List<string> PcCrashes(int days)
         {
             long ms = (long)days * 86400000L;
-            return Query("System", "*[System[(EventID=41 or EventID=6008 or EventID=1001) and TimeCreated[timediff(@SystemTime) <= " + ms + "]]]", 10);
+            return Query("System", "*[System[" + PcCrashEvents + " and TimeCreated[timediff(@SystemTime) <= " + ms + "]]]", 10);
         }
 
         // RogControl crashes Windows recorded (Application Error 1000, .NET Runtime 1026).

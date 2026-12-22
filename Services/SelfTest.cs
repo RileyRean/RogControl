@@ -131,7 +131,7 @@ namespace RogControl.Services
         static string CurveProblem(List<FanPoint> c)
         {
             if (c == null || c.Count < 2) return "needs at least 2 points";
-            for (int i = 1; i < c.Count; i++) if (c[i].Temp <= c[i - 1].Temp) return "temperatures must be strictly ascending";
+            for (int i = 1; i < c.Count; i++) if (c[i].Temp < c[i - 1].Temp) return "temperatures must be in ascending order";
             if (c.Any(p => p.Percent < 0 || p.Percent > 100)) return "percent must be 0-100";
             return null;
         }

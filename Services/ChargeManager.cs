@@ -41,11 +41,19 @@ namespace RogControl.Services
         bool _first = true;
         int _lastApplied = -1;
         DateTime _failAt = DateTime.MinValue;
+        // The limit RogControl really wrote to the laptop in this session (never a dry run), or -1. Reset() keeps it: it is
+        // what decides whether a limit must be lifted after the user switched the charge limit off.
+        int _written = -1;
+        // Registry write of the ASUS charging rate; the tests replace it.
+        internal Func<int, bool> RateWriter = WriteChargingRate;
         public DateTime AppliedAt = DateTime.MinValue;
         public bool FullOverride;
         public bool ApplyOverride;
         public bool Calibrating;
 
+        bool OwnLimitActive { get { return _written >= 0 && _written < 100; } }
+
+        // Makes the next Tick write again. Called on every settings change, so it must not forget _written.
         public void Reset() { _lastApplied = -1; _failAt = DateTime.MinValue; }
 
         public void StartCalibration() { Calibrating = true; ApplyOverride = false; Reset(); }
@@ -62,11 +70,15 @@ namespace RogControl.Services
                 _prevAc = b.OnAc;
                 _first = false;
             }
+            // Also ends 'Apply limit now' when the charge limit is switched off while plugged in.
+            if (!s.ChargeLimitEnabled) ApplyOverride = false;
+            // Undoing RogControl's own limit is allowed in dry run (like the fans and GPU preferences).
+            bool lift = !s.ChargeLimitEnabled && OwnLimitActive;
             int target;
             string status;
             if (!b.OnAc)
             {
-                if (!s.ChargeLimitEnabled && (_lastApplied < 0 || _lastApplied >= 100)) return "On battery - charge limit not managed";
+                if (!s.ChargeLimitEnabled && !lift) return "On battery - charge limit not managed";
                 target = 100; status = "On battery - limit lifted to 100% for next charge";
             }
             else
@@ -89,7 +101,7 @@ namespace RogControl.Services
                 else if (!s.ChargeLimitEnabled)
                 {
                     // Not managed: only lift a limit this session set itself; otherwise leave MyASUS's value alone.
-                    if (_lastApplied < 0 || _lastApplied >= 100) return "Charge limit disabled (not managed by RogControl)";
+                    if (!lift) return "Charge limit disabled (not managed by RogControl)";
                     target = 100; status = "Charge limit disabled - lifting the limit RogControl set to 100%";
                 }
                 else if (mins >= s.PluggedMinutesBeforeLimit) { target = Clamp(s.ChargeLimitPercent); status = "Plugged " + (int)mins + " min - limit " + target + "% active"; }
@@ -100,11 +112,12 @@ namespace RogControl.Services
                 return status + " - LOCKED: pass the battery write test (Self-test and diagnostics section) or tick the bypass box in the Battery section";
 
             bool recheck = s.EnforceMinutes > 0 && _lastApplied >= 0 && (DateTime.Now - AppliedAt).TotalMinutes >= s.EnforceMinutes;
-            if (target != _lastApplied || recheck)
+            if (target != _lastApplied || recheck || lift)
             {
                 if ((DateTime.Now - _failAt).TotalSeconds >= 60)
                 {
-                    if (SetLimit(target, s, acpi, dry, recheck)) { _lastApplied = target; AppliedAt = DateTime.Now; _failAt = DateTime.MinValue; }
+                    if (lift && dry) Log.Info("Dry run is on, but undoing RogControl's own charge limit");
+                    if (SetLimit(target, s, acpi, dry && !lift, recheck && !lift)) { _lastApplied = target; AppliedAt = DateTime.Now; _failAt = DateTime.MinValue; }
                     else { _failAt = DateTime.Now; status += " (limit write FAILED, retrying in 60 s)"; }
                 }
                 else status += " (last limit write failed, waiting to retry)";
@@ -119,7 +132,7 @@ namespace RogControl.Services
             return ok;
         }
 
-        static bool SetLimit(int pct, AppSettings s, AsusAcpi acpi, bool dry, bool recheck)
+        bool SetLimit(int pct, AppSettings s, AsusAcpi acpi, bool dry, bool recheck)
         {
             pct = Clamp(pct);
             if (dry)
@@ -132,7 +145,9 @@ namespace RogControl.Services
             int res = acpi.DeviceSet(dev, pct);
             int back = acpi.DeviceGet(dev);
             bool wmiOk = res == 1;
-            bool regOk = WriteChargingRate(pct);
+            bool regOk = RateWriter(pct);
+            // A limit counts as written when either half took it; it counts as lifted only when both did.
+            if (pct < 100 ? wmiOk || regOk : wmiOk && regOk) _written = pct;
             if (!recheck || !wmiOk || !regOk)
                 Log.Info((recheck ? "Charge limit re-check: " : "Charge limit set to ") + pct + "% (WMI result " + res + ", readback " + back + ", ChargingRate " + (regOk ? "written" : "FAILED") + ")");
             return wmiOk && regOk;

@@ -26,7 +26,7 @@ namespace RogControl.Services
         int _lastCpu = -100, _lastGpu = -100, _lastMid = -100;
         DateTime _lastWrite = DateTime.MinValue;
         bool _tookOver, _midTouched;
-        int _failures, _midFailures;
+        int _failures, _midFailures, _restoreFailures;
         public double EffectiveTemp = double.NaN;
         public int CpuPct, GpuPct, MidPct;
         public bool MidSupported;
@@ -167,7 +167,7 @@ namespace RogControl.Services
             int r1 = acpi.DeviceSet(AsusAcpi.DEV_CPU_FAN_CURVE, Failsafe(CpuPct, t));
             int r2 = acpi.DeviceSet(AsusAcpi.DEV_GPU_FAN_CURVE, Failsafe(GpuPct, t));
             // One accepted curve is enough to need a Restore later.
-            if ((r1 == 1 || r2 == 1) && !_tookOver) { _tookOver = true; Log.Info("Fan takeover (firmware curves replaced)"); }
+            if ((r1 == 1 || r2 == 1) && !_tookOver) { _tookOver = true; _restoreFailures = 0; Log.Info("Fan takeover (firmware curves replaced)"); }
             if (r1 == 1 && r2 == 1)
             {
                 _failures = 0;
@@ -250,7 +250,16 @@ namespace RogControl.Services
                 // Valid modes are 0..4 (G-Helper AsusACPI); an odd readback is not written back, Balanced is used instead.
                 int mode = read >= 0 && read <= 4 ? read : 0;
                 int r = acpi.DeviceSet(AsusAcpi.DEV_PERF_MODE, mode);
-                _tookOver = false; _midTouched = false;
+                // Tried again at once, because at exit there is no next call.
+                if (r != 1) r = acpi.DeviceSet(AsusAcpi.DEV_PERF_MODE, mode);
+                if (r != 1 && ++_restoreFailures < 5)
+                {
+                    Log.Warn("Handing the fans back to the firmware failed (mode " + mode + ", result " + r + ") attempt " + _restoreFailures + "; trying again on the next poll");
+                    return; // still taken over
+                }
+                if (r != 1) Log.Error("The firmware did not take the fans back after 5 attempts. RogControl's last fan curve may stay until Windows restarts.");
+                _tookOver = false; _midTouched = false; _restoreFailures = 0;
+                if (r != 1) return;
                 Log.Info((dry ? "Dry run or fan lock on, but undoing RogControl's own fan curves: " : "")
                     + "Fans returned to firmware curves (mode " + mode + (mode != read ? ", read " + read : "") + ", result " + r + ")");
             }

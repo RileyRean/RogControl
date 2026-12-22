@@ -11,7 +11,7 @@
     <LangVersion>7.3</LangVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>..\Assets\RogControl.ico</ApplicationIcon>
-    <Version>21.0.0</Version>
+    <Version>28.0.0</Version>
     <Prefer32Bit>false</Prefer32Bit>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <GenerateSupportedRuntime>true</GenerateSupportedRuntime>

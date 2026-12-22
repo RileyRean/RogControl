@@ -328,6 +328,7 @@ namespace RogControl.Services
                 var sums = new double[cores.Count];
                 var counts = new int[cores.Count];
                 double pkg = double.NaN;
+                string early = null;
                 try
                 {
                     foreach (var c in cores)
@@ -365,13 +366,13 @@ namespace RogControl.Services
                             }
                         });
                     }
-                    catch (LoadError le) { Say("All-core test stopped early: " + le.Message); }
+                    catch (LoadError le) { early = le.Message; }
                 }
                 finally { foreach (var kv in loads) kv.Value.Dispose(); }
                 for (int i = 0; i < res.Count; i++) res[i].AvgMhz = counts[i] > 0 ? sums[i] / counts[i] : double.NaN;
                 lock (Results) { Results.AllCore = res; Results.AllCoreAt = DateTime.Now; Results.AllCorePackageW = pkg; }
                 var ok = res.Where(x => !double.IsNaN(x.AvgMhz)).ToList();
-                Say("All-core test done: " + (ok.Count > 0 ? "average " + (ok.Average(x => x.AvgMhz) / 1000).ToString("0.00") + " GHz, " : "")
+                Say((early == null ? "All-core test done: " : "All-core test stopped early because " + early + ". Until then: ") + (ok.Count > 0 ? "average " + (ok.Average(x => x.AvgMhz) / 1000).ToString("0.00") + " GHz, " : "")
                     + (double.IsNaN(pkg) ? "" : "up to " + pkg.ToString("0") + " W package, ")
                     + "hottest " + (res.Where(x => !double.IsNaN(x.MaxTemp)).Select(x => x.MaxTemp).DefaultIfEmpty(double.NaN).Max()).ToString("0") + " °C"
                     + (res.Any(x => x.Error != null) ? ". ERRORS on " + string.Join(", ", res.Where(x => x.Error != null).Select(x => "core " + (x.Core + 1))) : ", no calculation errors") + ".");
