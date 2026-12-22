@@ -21,6 +21,11 @@ New order in the left menu, and fixes from the UI review. No setting was removed
 - **Log:** the log is folded and closed by default, so it no longer catches the mouse wheel while you scroll the page.
 - **Tray menu:** the chosen mode is ticked, separators group the items, and Re-apply settings, Reset CPU boost and Run diagnostics are in a **Tools** submenu.
 - "Changed since saved" names Windows CPU limits as power limits and the verbose log as log, to match the new places.
+- **Installer:** releases now have `RogControl-Setup.exe`. It installs RogControl to `C:\Program Files\RogControl`, where in-app updates are allowed, with a Start menu entry, an optional desktop icon and an uninstaller. Settings and profiles are kept. It asks you to exit a running RogControl first. The zip stays, and in-app updates still use it.
+- **Uninstall:** in Windows' Installed apps. It removes the program and its autostart task and asks before it deletes settings.
+- The version in Installed apps follows in-app updates.
+- The messages about an unsafe program folder point to the installer.
+- Local builds carry version 29.0.0, like the latest release.
 
 ## 29.0.0
 
