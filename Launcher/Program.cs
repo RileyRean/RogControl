@@ -142,6 +142,7 @@ namespace RogControl.Launcher
             if (waitArg != null && int.TryParse(waitArg.Substring(11), out waitPid)) WaitForExit(waitPid, app);
 
             CheckProgramFolder(dir);
+            UpdateInstalledVersion(dir, app);
 
             // RogControl already runs: hand over to it (it ends itself as a second instance). Nothing is installed while it runs.
             if (AppRunning(app)) return Start(app, pass);
@@ -282,7 +283,7 @@ namespace RogControl.Launcher
                 Log("WARN", "Program folder " + full + " is not safe: " + why);
                 MessageBox.Show("RogControl runs as administrator, also when Windows starts, but other programs can change its program folder" + Environment.NewLine + full + Environment.NewLine + Environment.NewLine
                     + "Reason: " + why + "." + Environment.NewLine + Environment.NewLine
-                    + "Move RogControl into a folder of its own that only administrators can change, for example C:\\Program Files\\RogControl, and start it from there (Start with Windows follows it)." + Environment.NewLine + Environment.NewLine
+                    + "Install RogControl with RogControl-Setup.exe from the release page, or move it into a folder of its own that only administrators can change, for example C:\\Program Files\\RogControl, and start it from there (Start with Windows follows it)." + Environment.NewLine + Environment.NewLine
                     + "RogControl starts now anyway.", "RogControl", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             }
             catch (Exception ex) { Log("WARN", "Program folder check failed: " + ex.Message); }
@@ -442,6 +443,32 @@ namespace RogControl.Launcher
                 n += 1 + ResetInside(d, depth + 1);
             }
             return n;
+        }
+
+        // After an in-app update of a copy that RogControl-Setup.exe installed, 'Installed apps' in Windows would keep showing the
+        // installer's version. The key is AppId in Installer/RogControl.iss plus Inno Setup's '_is1'.
+        static void UpdateInstalledVersion(string dir, string app)
+        {
+            try
+            {
+                using (var hk = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64))
+                using (var k = hk.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\RogControl_is1", true))
+                {
+                    if (k == null || !File.Exists(app)) return;
+                    string at = k.GetValue("InstallLocation") as string;
+                    if (string.IsNullOrEmpty(at) || !string.Equals(Path.GetFullPath(at).TrimEnd('\\'), Path.GetFullPath(dir).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase)) return;
+                    var fv = FileVersionInfo.GetVersionInfo(app);
+                    string v = fv.FileMajorPart + "." + fv.FileMinorPart + "." + fv.FileBuildPart + "." + fv.FilePrivatePart;
+                    if (v == "0.0.0.0" || v == k.GetValue("DisplayVersion") as string) return;
+                    k.SetValue("DisplayVersion", v);
+                    k.SetValue("MajorVersion", fv.FileMajorPart, RegistryValueKind.DWord);
+                    k.SetValue("MinorVersion", fv.FileMinorPart, RegistryValueKind.DWord);
+                    k.SetValue("VersionMajor", fv.FileMajorPart, RegistryValueKind.DWord);
+                    k.SetValue("VersionMinor", fv.FileMinorPart, RegistryValueKind.DWord);
+                    Log("INFO", "Version in Installed apps set to " + v);
+                }
+            }
+            catch (Exception ex) { Log("WARN", "Version in Installed apps not updated: " + ex.Message); }
         }
 
         // ---------- what is installed ----------
