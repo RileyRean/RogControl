@@ -333,7 +333,12 @@ namespace RogControl
                     }
             }
             catch { }
-            if (current != null && current.Nav != null && current.Nav.IsChecked != true) current.Nav.IsChecked = true;
+            if (current != null && current.Nav != null && current.Nav.IsChecked != true)
+            {
+                current.Nav.IsChecked = true;
+                // In a low window the menu scrolls too: keep the marked section in view.
+                current.Nav.BringIntoView();
+            }
             foreach (var w in Watches.ToList()) Evaluate(w);
         }
 

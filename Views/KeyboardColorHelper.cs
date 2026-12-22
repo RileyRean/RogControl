@@ -362,7 +362,7 @@ namespace RogControl
                     var t = BuildSettings();
                     string result = await Task.Run(() => _w.Kb.Apply(t));
                     _w.txKbStatus.Text = result;
-                    _note.Text = "Sent " + DateTime.Now.ToString("HH:mm:ss") + " - not saved yet: press Apply lighting (or Save all in the title bar, which also saves the Display, Battery, Fans and General sections) to keep this colour after a restart.";
+                    _note.Text = "Sent " + DateTime.Now.ToString("HH:mm:ss") + " - not saved yet: press Apply lighting (or Save all in the title bar, which also saves the other sections) to keep this colour after a restart.";
                 } while (_again);
             }
             catch (Exception ex) { _note.Text = "Live send failed: " + ex.Message; }

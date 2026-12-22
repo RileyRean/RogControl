@@ -140,6 +140,8 @@ namespace RogControl
         // A unit after a number box ("s", "min").
         static TextBlock Unit(string t) { return new TextBlock { Text = t, Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) }; }
 
+        public Border CoreStatsCard { get; private set; }
+
         public CpuTestView(MainWindow w)
         {
             _e = w.Engine;
@@ -148,15 +150,16 @@ namespace RogControl
             // ---- statistics ----
             var reset = new Button { Content = "Reset statistics" };
             reset.Click += (s, a) => { CpuStats.Reset(); UpdateStats(); };
-            Children.Add(Ui.Card(Ui.Stack(
-                Ui.Title("Core statistics", reset),
+            // Shown in the Statistics section (Views/SectionPlan.cs).
+            CoreStatsCard = Ui.Card(Ui.Stack(
+                Ui.Title("Core statistics", Ui.Danger(reset)),
                 Ui.Note("Collected from every sensor reading since RogControl started or since Reset. 'Min' is usually the idle clock, 'Max' the highest boost seen."),
                 _statHead,
                 _stats,
                 Ui.Advanced(_threads, "Threads"),
                 Ui.Advanced(Ui.Note("Readings come once per poll, every few seconds. Temperatures are per CCD when the CPU has no per-core sensor. 'Preferred' is the order Windows uses to place work on the fastest cores (CPPC preferred cores, set by the firmware); Ryzen Master's 'best core' stars are a different, electrical ranking, so the two can differ."),
                     "About these numbers"),
-                _prefNote)));
+                _prefNote));
 
             // ---- chip quality ----
             Children.Add(Ui.Card(Ui.Stack(
@@ -216,7 +219,7 @@ namespace RogControl
                 Ui.Advanced(Ui.Note("One core at a time runs a single-thread load at a more negative value while the other cores stay at values that already passed, so a failure points at that core. A step fails on a wrong calculation, a WHEA hardware error in the Windows log, a stalled core, or a freeze or restart of the PC. After a failure the core gets its last passed value plus the safety margin (less negative). Then the next core goes on."),
                     "How the test works"),
                 _estimate,
-                Ui.Buttons(_start, _stop, _continue, _use, _clear),
+                Ui.Buttons(_start, _stop, _continue, _use, Ui.Danger(_clear)),
                 _tuneTable,
                 Ui.Row("", _floorCores, new TextBlock { Text = "down to", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _extendFloor, _extendBtn),
                 Ui.Advanced(_tuneLog, "Test log"),
@@ -251,7 +254,11 @@ namespace RogControl
             LoadChoices();
             SettingsEvents.Replaced += LoadChoices;
             CoreTuner.Changed += () => Dispatcher.BeginInvoke(new Action(() => { UpdateTests(); UpdateTune(); }));
-            _timer.Tick += (s, a) => { if (Shell.OnScreen(this)) { UpdateStats(); UpdateTests(); UpdateTune(); } };
+            _timer.Tick += (s, a) =>
+            {
+                if (Shell.OnScreen(this) || Shell.OnScreen(CoreStatsCard)) UpdateStats();
+                if (Shell.OnScreen(this)) { UpdateTests(); UpdateTune(); }
+            };
             _timer.Start();
             Task.Run(() => { string src; var r = PreferredCores.Ranking(out src); return Tuple.Create(r, src); })
                 .ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>

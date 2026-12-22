@@ -10,7 +10,7 @@ using RogControl.Services;
 namespace RogControl
 {
     // The Auto / Silent / Balanced / Turbo choice. One control with one look, used by the Dashboard mode bar (ModeBar,
-    // Views/SectionPlan.cs) and the Power section's Mode card (Views/PowerView.cs): the chosen mode has the accent fill, the
+    // Views/SectionPlan.cs) and the Power modes section's Mode card (Views/PowerView.cs): the chosen mode has the accent fill, the
     // profile running now has a light outline. Each button is a Tab stop (Ui.Clickable: Enter or Space picks it).
     // A click calls MainWindow.SetMode, the same as before in both places, then 'picked' so the host can refresh its own text.
     public class ModeSelector : WrapPanel

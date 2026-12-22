@@ -328,7 +328,7 @@ namespace RogControl
             read.Click += (s, a) => _status.Text = Report();
 
             Children.Add(Ui.Card(Ui.Stack(
-                Ui.Title("Power limits", now, read),
+                Ui.Title("Power limits", Ui.Primary(now), read),
                 Ui.Note("CPU and GPU power and temperature limits. Nothing is written in dry run, or until you tick a row and the switch below."),
                 new TextBlock
                 {

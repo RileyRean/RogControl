@@ -39,10 +39,18 @@ namespace RogControl.Services
             _current = this;
             var menu = new WinForms.ContextMenuStrip();
             Tr(menu.Items.Add("Open RogControl", null, (s, e) => UI(() => _win.ShowFromTray())));
-            Tr(menu.Items.Add("Mode: Auto", null, (s, e) => UI(() => _win.SetMode(UserMode.Auto))));
-            Tr(menu.Items.Add("Mode: Silent", null, (s, e) => UI(() => _win.SetMode(UserMode.ForceSaver))));
-            Tr(menu.Items.Add("Mode: Balanced", null, (s, e) => UI(() => _win.SetMode(UserMode.ForceBalanced))));
-            Tr(menu.Items.Add("Mode: Turbo", null, (s, e) => UI(() => _win.SetMode(UserMode.ForcePerformance))));
+            menu.Items.Add(new WinForms.ToolStripSeparator());
+            var modes = new List<WinForms.ToolStripMenuItem>();
+            foreach (var m in new[] { Tuple.Create("Mode: Auto", UserMode.Auto), Tuple.Create("Mode: Silent", UserMode.ForceSaver),
+                Tuple.Create("Mode: Balanced", UserMode.ForceBalanced), Tuple.Create("Mode: Turbo", UserMode.ForcePerformance) })
+            {
+                var mode = m.Item2;
+                var item = Tr(new WinForms.ToolStripMenuItem(m.Item1) { Tag = mode });
+                item.Click += (s, e) => UI(() => _win.SetMode(mode));
+                modes.Add(item);
+                menu.Items.Add(item);
+            }
+            menu.Items.Add(new WinForms.ToolStripSeparator());
             var profiles = Tr(new WinForms.ToolStripMenuItem("Profile"));
             profiles.DropDownItems.Add(Loc.T("(none)"));
             profiles.DropDownOpening += (s, e) => FillProfiles(profiles);
@@ -65,11 +73,16 @@ namespace RogControl.Services
                 var st = _win.Engine.Settings;
                 energy.Checked = st.UseEnergySaver;
                 dry.Checked = st.DryRun;
+                foreach (var i in modes) i.Checked = (UserMode)i.Tag == _win.Engine.Mode;
                 CheckFnItems(fn);
             };
-            Tr(menu.Items.Add("Re-apply settings", null, (s, e) => UI(() => _win.ReapplyNow())));
-            Tr(menu.Items.Add("Reset CPU boost to Enabled", null, (s, e) => System.Threading.Tasks.Task.Run(() => BoostGuard.ResetToEnabled(_win.Engine.Settings.DryRun))));
-            Tr(menu.Items.Add("Run diagnostics (report goes to the Log section)", null, (s, e) => System.Threading.Tasks.Task.Run(() => Log.Info(DiagnosticsService.BuildReport(_win.Engine)))));
+            menu.Items.Add(new WinForms.ToolStripSeparator());
+            var tools = Tr(new WinForms.ToolStripMenuItem("Tools"));
+            Tr(tools.DropDownItems.Add("Re-apply settings", null, (s, e) => UI(() => _win.ReapplyNow())));
+            Tr(tools.DropDownItems.Add("Reset CPU boost to Enabled", null, (s, e) => System.Threading.Tasks.Task.Run(() => BoostGuard.ResetToEnabled(_win.Engine.Settings.DryRun))));
+            Tr(tools.DropDownItems.Add("Run diagnostics (report goes to the log)", null, (s, e) => System.Threading.Tasks.Task.Run(() => Log.Info(DiagnosticsService.BuildReport(_win.Engine)))));
+            menu.Items.Add(tools);
+            menu.Items.Add(new WinForms.ToolStripSeparator());
             Tr(menu.Items.Add("Exit", null, (s, e) => UI(() => _win.ExitApp())));
             Loc.Changed += Translate;
             _ownIcon = AppIcon();
@@ -146,17 +159,13 @@ namespace RogControl.Services
             Reload();
         }
 
-        // Same as the DRY RUN checkbox in the title bar (its Click handler runs). Turning dry run off asks first, because
+        // Same as the DRY RUN checkbox in the title bar (MainWindow.SetDryRun). Turning dry run off asks first, because
         // RogControl then writes to the laptop; the Engine re-applies everything on its next tick.
         void ToggleDryRun()
         {
             bool on = !_win.Engine.Settings.DryRun;
-            if (!on && System.Windows.MessageBox.Show(Loc.T("Turn dry run off?") + Environment.NewLine + Environment.NewLine
-                    + Loc.T("RogControl will then write to the laptop: power settings, fans, charge limit, display, keyboard and the other settings you chose."),
-                    Loc.T("RogControl - dry run"), System.Windows.MessageBoxButton.YesNo, System.Windows.MessageBoxImage.Warning, System.Windows.MessageBoxResult.No)
-                != System.Windows.MessageBoxResult.Yes) return;
-            _win.chkDry.IsChecked = on;
-            _win.chkDry.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            if (!on && !MainWindow.ConfirmDryRunOff()) return;
+            _win.SetDryRun(on);
             Log.Info("Dry run turned " + (on ? "ON" : "OFF") + " from the tray");
         }
 
@@ -203,7 +212,7 @@ namespace RogControl.Services
         {
             parent.DropDownItems.Clear();
             var names = RogControl.ProfileStore.Names();
-            if (names.Count == 0) { parent.DropDownItems.Add(new WinForms.ToolStripMenuItem(Loc.T("No profiles saved (General section)")) { Enabled = false }); return; }
+            if (names.Count == 0) { parent.DropDownItems.Add(new WinForms.ToolStripMenuItem(Loc.T("No profiles saved (Profiles section)")) { Enabled = false }); return; }
             string active = _win.Engine.Settings.ActiveProfile ?? "";
             var areas = RogControl.ProfileStore.ChangedAreas(_win.Engine.Settings);
             bool changed = areas != null && areas.Count > 0;

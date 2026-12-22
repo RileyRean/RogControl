@@ -10,7 +10,7 @@
                 <Button x:Name="btnCharge" Content="Battery write test (98%)" Click="BtnCharge_Click"/>
                 <Button x:Name="btnFan" Content="Fan test (ramp to 100%)" Click="BtnFan_Click"/>
                 <Button Content="Copy report" Click="BtnCopy_Click"/>
-                <Button Content="Reset test results" Click="BtnReset_Click"/>
+                <Button Style="{StaticResource DangerButton}" Content="Reset test results" Click="BtnReset_Click"/>
             </WrapPanel>
             <TextBlock x:Name="txGateCharge" Margin="0,10,0,2"/>
             <TextBlock x:Name="txGateFan" Margin="0,0,0,8"/>

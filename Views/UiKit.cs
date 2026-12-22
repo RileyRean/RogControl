@@ -16,7 +16,7 @@ namespace RogControl
     //     under the controls it saves (PowerView cards: Apply and Revert in the title). The XAML sections Display,
     //     Battery, Fans, Keyboard and General follow this too: their own controls are one card (MainWindow.xaml,
     //     styles SectionCard and ApplyBar) with the section's Apply button at the bottom of that card; 'Save all' in the
-    //     title bar saves all five at once. Cards that installers add go before or after that card, never inside it,
+    //     title bar saves these and the Power modes, Games, CPU limit and Graphics cards at once (SettingsEvents.SavingAll). Cards that installers add go before or after that card, never inside it,
     //     unless they only edit its controls (the fan curve graph, the keyboard colour picker).
     //   - Switches (check boxes, mode and preset buttons, radio choices that act at once) save at once; their card says
     //     so in its note and has no Apply button.
@@ -87,6 +87,19 @@ namespace RogControl
             if (!string.IsNullOrEmpty(label)) r.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
             foreach (var i in items) r.Children.Add(i);
             return r;
+        }
+
+        // The button that applies a card: blue accent (App.xaml PrimaryButton).
+        public static Button Primary(Button b) { return Styled(b, "PrimaryButton"); }
+
+        // A button that resets, deletes or gives something up: red outline (App.xaml DangerButton).
+        public static Button Danger(Button b) { return Styled(b, "DangerButton"); }
+
+        static Button Styled(Button b, string key)
+        {
+            var s = Application.Current == null ? null : Application.Current.TryFindResource(key) as Style;
+            if (s != null) b.Style = s;
+            return b;
         }
 
         // Buttons in a row that wraps, with the same gap between them.

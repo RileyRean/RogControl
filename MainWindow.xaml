@@ -98,8 +98,8 @@
             <TextBlock Text='RogControl' FontSize='15' FontWeight='SemiBold' VerticalAlignment='Center' Margin='16,0,0,0'/>
             <StackPanel Grid.Column='1' Orientation='Horizontal'>
                 <CheckBox x:Name='chkDry' Content='DRY RUN (log only)' Margin='0,0,12,0' VerticalAlignment='Center' Click='ChkDry_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
-                <Button x:Name='btnSave' Content='Save all' Margin='0,0,10,0' VerticalAlignment='Center' Click='BtnSave_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'
-                        ToolTip='Saves and applies the Display, Battery, Fans, Keyboard and General sections. Other sections have their own Apply buttons.'/>
+                <Button x:Name='btnSave' Style='{StaticResource PrimaryButton}' Content='Save all' Margin='0,0,10,0' VerticalAlignment='Center' Click='BtnSave_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'
+                        ToolTip='Saves and applies every section, except the Curve Optimizer, function keys and update settings: those have their own buttons.'/>
                 <Button x:Name='btnMin' Style='{StaticResource CaptionBtn}' Content='&#xE921;' ToolTip='Minimize' AutomationProperties.Name='Minimize' Click='BtnMin_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
                 <Button x:Name='btnMax' Style='{StaticResource CaptionBtn}' Content='&#xE922;' ToolTip='Maximize' AutomationProperties.Name='Maximize or restore' Click='BtnMax_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
                 <Button x:Name='btnClose' Style='{StaticResource CaptionClose}' Content='&#xE8BB;' ToolTip='Close' AutomationProperties.Name='Close' Click='BtnClose_Click' shell:WindowChrome.IsHitTestVisibleInChrome='True'/>
@@ -162,7 +162,7 @@
                             <TextBlock x:Name='txDisplayLive' Foreground='#A8A8A8' Margin='0,12,0,0' TextWrapping='Wrap'/>
                             <Border Style='{StaticResource ApplyBar}'>
                                 <WrapPanel>
-                                    <Button Content='Apply display settings' Click='BtnApplyDisplay_Click'/>
+                                    <Button Style='{StaticResource PrimaryButton}' Content='Apply display settings' Click='BtnApplyDisplay_Click'/>
                                     <TextBlock x:Name='txDisplaySaved' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0' TextWrapping='Wrap'/>
                                 </WrapPanel>
                             </Border>
@@ -194,16 +194,20 @@
                                 <TextBlock Text='Calibration reminder every (days)' Margin='0,5,10,0'/><TextBox x:Name='tbCalDays' Width='80'/>
                             </StackPanel>
                             <TextBlock Text='The limit is written the same way G-Helper does it: ASUS battery limit device 0x00120057 plus the ASUS ChargingRate registry value. Turn off Armoury Crate / MyASUS charge control so it does not overwrite it.' Foreground='#A8A8A8' Margin='0,10,0,0' TextWrapping='Wrap'/>
-                            <CheckBox x:Name='chkChargeBypass' Content='Bypass the battery write test (apply the limit without passing the self-test)' Margin='0,16,0,4'/>
                             <WrapPanel Margin='0,6,0,0'>
                                 <Button Content='Apply limit now' Click='BtnApplyLimit_Click'/>
                                 <Button Content='Full charge 100% (until unplugged)' Click='BtnFull_Click'/>
                                 <Button Content='Start calibration charge' Click='BtnCal_Click'/>
                             </WrapPanel>
                             <TextBlock x:Name='txApplyStatus' Foreground='#A8A8A8' Margin='0,6,0,0' TextWrapping='Wrap'/>
+                            <!-- Same look as Ui.Advanced; opened by LoadBattery while the bypass is on. -->
+                            <Expander x:Name='exBattAdvanced' Margin='0,10,0,0' AutomationProperties.Name='Advanced settings'>
+                                <Expander.Header><TextBlock Text='Advanced settings' FontWeight='SemiBold' Foreground='#A8A8A8'/></Expander.Header>
+                                <CheckBox x:Name='chkChargeBypass' Content='Bypass the battery write test (apply the limit without passing the self-test)'/>
+                            </Expander>
                             <Border Style='{StaticResource ApplyBar}'>
                                 <WrapPanel>
-                                    <Button Content='Apply battery settings' Click='BtnApplyBatt_Click'/>
+                                    <Button Style='{StaticResource PrimaryButton}' Content='Apply battery settings' Click='BtnApplyBatt_Click'/>
                                     <TextBlock x:Name='txBattSaved' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0' TextWrapping='Wrap'/>
                                 </WrapPanel>
                             </Border>
@@ -241,7 +245,7 @@
                             <TextBlock x:Name='txFanLive' Foreground='#A8A8A8' Margin='0,12,0,0' TextWrapping='Wrap'/>
                             <Border Style='{StaticResource ApplyBar}'>
                                 <WrapPanel>
-                                    <Button Content='Apply fan settings' Click='BtnApplyFans_Click'/>
+                                    <Button Style='{StaticResource PrimaryButton}' Content='Apply fan settings' Click='BtnApplyFans_Click'/>
                                     <TextBlock x:Name='txFansSaved' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0' TextWrapping='Wrap'/>
                                 </WrapPanel>
                             </Border>
@@ -278,7 +282,7 @@
                             <CheckBox x:Name='chkKbStart' Content='Re-apply the keyboard colour at startup and after sleep' Margin='0,14,0,0'/>
                             <Border Style='{StaticResource ApplyBar}'>
                                 <WrapPanel>
-                                    <Button Content='Apply lighting' Click='BtnKbApply_Click'/>
+                                    <Button Style='{StaticResource PrimaryButton}' Content='Apply lighting' Click='BtnKbApply_Click'/>
                                     <Button Content='Test lighting (read-only)' Click='BtnKbTest_Click'/>
                                     <TextBlock x:Name='txKbStatus' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0' TextWrapping='Wrap'/>
                                 </WrapPanel>
@@ -308,7 +312,7 @@
                             </WrapPanel>
                             <Border Style='{StaticResource ApplyBar}'>
                                 <WrapPanel>
-                                    <Button Content='Apply general settings' Click='BtnApplyGeneral_Click'/>
+                                    <Button Style='{StaticResource PrimaryButton}' Content='Apply general settings' Click='BtnApplyGeneral_Click'/>
                                     <TextBlock x:Name='txGeneralSaved' Foreground='#A8A8A8' VerticalAlignment='Center' Margin='4,0,0,0' TextWrapping='Wrap'/>
                                 </WrapPanel>
                             </Border>

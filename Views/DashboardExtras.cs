@@ -28,7 +28,7 @@ namespace RogControl
                 var top = panel.Children.OfType<UniformGrid>().FirstOrDefault();
                 if (top != null)
                 {
-                    top.Columns = 5;
+                    top.Columns = 4;
                     top.Children.Insert(0, new LiveCard("CPU load", () =>
                     {
                         var c = w.Engine.Cpu;
