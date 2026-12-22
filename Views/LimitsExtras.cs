@@ -672,7 +672,7 @@ namespace RogControl
                 _last = DateTime.Now;
                 var snap = Snapshot();
                 string r = await Task.Run(() => Apply(false, snap));
-                _status.Text = "Applied at " + DateTime.Now.ToString("HH:mm:ss") + ". " + r;
+                _status.Text = (r.StartsWith("Nothing", StringComparison.Ordinal) ? "Checked at " : "Applied at ") + DateTime.Now.ToString("HH:mm:ss") + ". " + r;
             }
             finally { _busy = false; }
         }

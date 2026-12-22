@@ -65,6 +65,8 @@ namespace RogControl.Services
         bool TryBusy() { return Interlocked.CompareExchange(ref _busyFlag, 1, 0) == 0; }
         void Idle() { Volatile.Write(ref _busyFlag, 0); }
         string _dlError = "";
+        // After a check GitHub did not answer (offline, server error): the timer tries again after this time.
+        DateTime _retryAt = DateTime.MinValue;
 
         public string Status = "not checked";
         public UpdateInfo Latest;
@@ -125,7 +127,7 @@ namespace RogControl.Services
         bool Due()
         {
             var s = _e.Settings;
-            return s.UpdateMode == "timer" && DateTime.Now - s.UpdateLastCheck >= Interval(s);
+            return s.UpdateMode == "timer" && DateTime.UtcNow >= _retryAt && DateTime.Now - s.UpdateLastCheck >= Interval(s);
         }
 
         string Set(string m)
@@ -178,6 +180,8 @@ namespace RogControl.Services
             var info = new UpdateInfo();
             if (!TryBusy()) { Set("Another update step is running."); return Latest ?? info; }
             var s = _e.Settings;
+            // Only a real answer counts as checked, otherwise being offline once would skip a whole interval (up to months).
+            bool answered = true;
             try
             {
                 string repo = (s.UpdateRepo ?? "").Trim();
@@ -186,9 +190,11 @@ namespace RogControl.Services
                 var req = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/repos/" + repo + "/releases/latest");
                 req.Headers.Accept.ParseAdd("application/vnd.github+json");
                 if (!string.IsNullOrWhiteSpace(s.UpdateToken)) req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", s.UpdateToken.Trim());
+                answered = false;
                 using (var resp = await Api.SendAsync(req))
                 {
                     string body = await resp.Content.ReadAsStringAsync();
+                    answered = (int)resp.StatusCode < 500;
                     if (resp.StatusCode == HttpStatusCode.NotFound)
                     {
                         Set("No release found (404): the repository has no published release yet, or it is private and the access token is missing or has no access.");
@@ -213,8 +219,8 @@ namespace RogControl.Services
             }
             finally
             {
-                s.UpdateLastCheck = DateTime.Now;
-                ConfigService.Save(s);
+                if (answered) { s.UpdateLastCheck = DateTime.Now; _retryAt = DateTime.MinValue; ConfigService.Save(s); }
+                else _retryAt = DateTime.UtcNow.AddHours(1);
                 Latest = info;
                 Idle();
                 Raise();

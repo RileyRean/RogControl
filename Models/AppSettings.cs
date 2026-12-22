@@ -211,6 +211,9 @@ namespace RogControl.Models
             if (CpuFanCurve.Count < 2) CpuFanCurve = DefaultCurve();
             if (GpuFanCurve.Count < 2) GpuFanCurve = DefaultCurve();
             if (MidFanCurve.Count < 2) MidFanCurve = DefaultCurve();
+            // Poll times as their boxes allow; a huge value would be refused by the timer at start.
+            PollSeconds = Math.Max(1, Math.Min(60, PollSeconds));
+            GpuPollSeconds = Math.Max(0, Math.Min(120, GpuPollSeconds));
             FanSafetyTemp = Math.Max(60, Math.Min(95, FanSafetyTemp));
             // The charge limit goes only to a known battery device (ChargeManager.AllowedDevices).
             if (!RogControl.Services.ChargeManager.IsAllowedDevice(AsusBatteryLimitDeviceId)) AsusBatteryLimitDeviceId = "0x00120057";

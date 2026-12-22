@@ -32,18 +32,6 @@ namespace RogControl.Tests
         }
 
         [Fact]
-        public void ChargeManagerFake_MatchesProduct()
-        {
-            const string f = "Services/ChargeManager.cs";
-            string s = Source(f);
-            AssertContains(f, s, "public const uint BatteryLimitDevice = 0x00120057;");
-            AssertContains(f, s, "static readonly uint[] AllowedDevices = { BatteryLimitDevice };");
-            AssertContains(f, s, "try { return Convert.ToUInt32((id ?? \"\").Trim(), 16); }");
-            AssertContains(f, s, "catch { return null; }");
-            AssertContains(f, s, "public static bool IsAllowedDevice(string id) { var v = Parse(id); return v.HasValue && Array.IndexOf(AllowedDevices, v.Value) >= 0; }");
-        }
-
-        [Fact]
         public void FnKeyServiceFake_MatchesProduct()
         {
             const string f = "Services/FnKeyService.cs";

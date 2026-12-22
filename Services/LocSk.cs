@@ -244,7 +244,7 @@ namespace RogControl.Services
             ["DRY RUN is on - nothing is sent to the keyboard. The colour is saved with Apply lighting and sent when dry run is turned off."] = "SKÚŠOBNÝ REŽIM je zapnutý – do klávesnice sa nič neposiela. Farba sa uloží tlačidlom Použiť podsvietenie a odošle sa po vypnutí skúšobného režimu.",
             ["Dry run is ON - nothing is written to the laptop. "] = "Skúšobný režim je ZAPNUTÝ – do laptopu sa nič nezapisuje. ",
             ["Dry run is on, so nothing is downloaded. Turn dry run off first (the Curve Optimizer test needs it off anyway)."] = "Skúšobný režim je zapnutý, preto sa nič nesťahuje. Najprv vypnite skúšobný režim (test Curve Optimizer ho aj tak potrebuje vypnutý).",
-            ["DRY RUN is on, so nothing will be changed. The steps are only listed in the log."] = "SKÚŠOBNÝ REŽIM je zapnutý, preto sa nič nezmení. Kroky sa iba vypíšu do záznamu.",
+            ["DRY RUN is on, so nothing will be changed, except that the GPU preferences RogControl set for games are put back. The other steps are only listed in the log."] = "SKÚŠOBNÝ REŽIM je zapnutý, preto sa nič nezmení, iba sa vrátia predvoľby GPU, ktoré RogControl nastavil pre hry. Ostatné kroky sa iba vypíšu do záznamu.",
             ["Dry run is ON: nothing was changed."] = "Skúšobný režim je ZAPNUTÝ: nič sa nezmenilo.",
             ["Dry run is ON: the colour is saved but not sent. It is sent when you turn dry run off."] = "Skúšobný režim je ZAPNUTÝ: farba sa uloží, ale neodošle. Odošle sa po vypnutí skúšobného režimu.",
             ["Dry run is ON: the values are saved but not applied."] = "Skúšobný režim je ZAPNUTÝ: hodnoty sa uložia, ale nepoužijú.",

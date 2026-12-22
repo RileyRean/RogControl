@@ -24,6 +24,18 @@ namespace RogControl.Tests
             Assert.Equal("0x00120057", s.AsusBatteryLimitDeviceId);
         }
 
+        [Theory]
+        [InlineData(-5, 1, 0)]
+        [InlineData(5, 5, 5)]
+        [InlineData(int.MaxValue, 60, 120)]
+        public void PollTimes_StayInTheirBoxesRange(int value, int poll, int gpu)
+        {
+            var s = new AppSettings { PollSeconds = value, GpuPollSeconds = value };
+            s.Normalize();
+            Assert.Equal(poll, s.PollSeconds);
+            Assert.Equal(gpu, s.GpuPollSeconds);
+        }
+
         [Fact]
         public void UvFloor_IsMinus50UnlessExtendedRange()
         {

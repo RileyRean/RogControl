@@ -2,6 +2,20 @@
 
 What changed in each version, newest first. The text of a version can be copied into its GitHub release.
 
+## Next release (after 28.0.0)
+
+Fixes from the full code review of 2026-12-22. None of them has been run on a real laptop yet.
+
+- **Charge limit:** switching the limit off now really lifts it to 100%. Before, pressing Apply made RogControl forget that it had set the limit, so the battery stayed capped. It also works after **Apply limit now**, after **Reset all settings to defaults** and while dry run is on. A limit set in MyASUS is still left alone.
+- **Fans:** when the firmware refuses to take the fans back, RogControl tries again (up to five polls) instead of giving up after one try.
+- **NVIDIA wake fallback:** it reads the Windows log in a form that does not depend on the Windows language, and it no longer keeps the NVIDIA library open after its checks.
+- **GPU readings:** when the NVIDIA GPU does not answer at the start (for example in Eco), RogControl tries again every 30 seconds instead of starting nvidia-smi on every poll until it is restarted.
+- **Updates:** a check that did not reach GitHub no longer counts as done. It is tried again after an hour instead of after the whole interval.
+- **Crash list:** only real PC crash events are counted, not events of other programs with the same number.
+- **All-core test:** when it stops early (100 °C), the result says so instead of "done".
+- **Smaller:** the self-test accepts two fan curve points at the same temperature, like the graph; "changed since saved" names the right section for installer detection and game GPU preferences; the power limits line no longer says "Applied" when nothing was sent; the dry-run question of **Hand control back to Windows** mentions the GPU preferences it puts back; poll times in a damaged settings file are kept in range.
+- Local builds carry version 28.0.0, like the latest release.
+
 ## 22.0.0 (not released yet)
 
 ### Not yet tested on hardware

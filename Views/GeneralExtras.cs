@@ -85,7 +85,7 @@ namespace RogControl
             var e = _w.Engine;
             var s = e.Settings;
             string warn = s.DryRun
-                ? "DRY RUN is on, so nothing will be changed. The steps are only listed in the log."
+                ? "DRY RUN is on, so nothing will be changed, except that the GPU preferences RogControl set for games are put back. The other steps are only listed in the log."
                 : "RogControl stops managing power, refresh rate, fans, charge limit, Eco, VRR, power limits and undervolt, and puts the Windows values back.";
             if (MessageBox.Show(warn + Environment.NewLine + Environment.NewLine + "Continue?", "Hand control back to Windows", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             if (!s.DryRun)

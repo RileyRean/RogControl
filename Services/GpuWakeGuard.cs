@@ -150,9 +150,11 @@ namespace RogControl.Services
         // True: NVML answers; false: it reports an error; null: NVML is not available at all (no NVIDIA driver).
         static bool? NvmlAnswers()
         {
+            bool init = false;
             try
             {
                 if (Nvml.Init() != 0) return false;
+                init = true;
                 IntPtr dev;
                 if (Nvml.GetHandle(0, out dev) != 0) return false;
                 uint t;
@@ -161,6 +163,8 @@ namespace RogControl.Services
             catch (DllNotFoundException) { return null; }
             catch (EntryPointNotFoundException) { return null; }
             catch { return false; }
+            // NVML counts Init calls: without this SensorService's own Shutdown would no longer restart NVML after a failure.
+            finally { if (init) { try { Nvml.Shutdown(); } catch { } } }
         }
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -238,8 +242,9 @@ namespace RogControl.Services
             string q = "*[System[Provider[@Name='" + provider + "']" + (ids != null ? " and (EventID=" + ids + ")" : " and (Level=1 or Level=2 or Level=3)")
                 + " and TimeCreated[@SystemTime>='" + Iso(fromUtc) + "' and @SystemTime<='" + Iso(toUtc) + "']]]";
             string output;
-            int code = Proc.Run(Wevtutil, "qe System /q:\"" + q + "\" /c:1 /f:text", out output, 15000);
-            return code == 0 && output.IndexOf("Event ID", StringComparison.OrdinalIgnoreCase) >= 0;
+            int code = Proc.Run(Wevtutil, "qe System /q:\"" + q + "\" /c:1 /f:xml", out output, 15000);
+            // XML, because the labels of the text form follow the Windows display language.
+            return code == 0 && output != null && output.IndexOf("<Event", StringComparison.Ordinal) >= 0;
         }
 
         // A bugcheck after this start whose code is a display driver failure (0x116 VIDEO_TDR_FAILURE, 0x117, 0x119, 0x10E, 0x141).
@@ -247,7 +252,7 @@ namespace RogControl.Services
         {
             string q = "*[System[Provider[@Name='Microsoft-Windows-WER-SystemErrorReporting'] and (EventID=1001) and TimeCreated[@SystemTime>='" + Iso(boot.AddMinutes(-1)) + "' and @SystemTime<='" + Iso(toUtc) + "']]]";
             string output;
-            if (Proc.Run(Wevtutil, "qe System /q:\"" + q + "\" /c:3 /f:text", out output, 15000) != 0) return false;
+            if (Proc.Run(Wevtutil, "qe System /q:\"" + q + "\" /c:3 /f:xml", out output, 15000) != 0) return false;
             foreach (var code in new[] { "0x00000116", "0x00000117", "0x00000119", "0x0000010e", "0x00000141" })
                 if (output.IndexOf(code, StringComparison.OrdinalIgnoreCase) >= 0) return true;
             return false;
