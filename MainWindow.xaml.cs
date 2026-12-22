@@ -240,6 +240,8 @@ namespace RogControl
             txLimitVal.Text = (int)slLimit.Value + "%";
             tbPlug.Text = s.PluggedMinutesBeforeLimit.ToString();
             chkChargeBypass.IsChecked = s.ChargeBypassTest;
+            // Never hidden while the test is bypassed.
+            if (s.ChargeBypassTest) exBattAdvanced.IsExpanded = true;
             tbCalDays.Text = s.CalibrationReminderDays.ToString();
         }
 
@@ -393,15 +395,19 @@ namespace RogControl
             var _ = TickAsync();
         }
 
-        // Saves the Display, Battery, Fans, Keyboard and General sections (the other sections have their own Apply).
+        // Saves the Display, Battery, Fans, Keyboard and General sections and, through SettingsEvents.SavingAll, the Power modes,
+        // Games, Windows CPU limits and Graphics cards. Not the Curve Optimizer, function keys or update settings: they keep
+        // their own buttons (power limits save as they are changed).
         void BtnSave_Click(object sender, RoutedEventArgs ev)
         {
             var s = Engine.Settings;
             SaveDisplay(s); SaveBattery(s); SaveFans(s); SaveKb(s); SaveGeneral(s);
+            SettingsEvents.RaiseSavingAll();
             Engine.ReapplyPower();
             FinishSave("All", null, LoadToUi);
             string at = "Saved with 'Save all' " + DateTime.Now.ToString("HH:mm:ss");
             foreach (var t in new[] { txDisplaySaved, txBattSaved, txFansSaved, txGeneralSaved }) t.Text = at;
+            SettingsEvents.RaiseSavedAll(at);
             // A short confirmation on the button itself.
             btnSave.Content = "Saved \u2713";
             var back = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -451,7 +457,7 @@ namespace RogControl
             ConfigService.Save(s);
             if (!s.ChargeBypassTest && !SelfTestGate.ChargeOk(s))
             {
-                txApplyStatus.Text = "Locked: run the battery write test in the Diagnostics and log section, or tick the bypass box above.";
+                txApplyStatus.Text = "Locked: run the battery write test in the Diagnostics and log section, or tick the bypass box in the advanced settings below.";
                 return;
             }
             Engine.Charge.ApplyOverride = true;
@@ -508,9 +514,26 @@ namespace RogControl
             ReloadAllSettings("after reset");
         }
 
+        // Turning dry run off asks first, because RogControl then writes to the laptop.
         void ChkDry_Click(object sender, RoutedEventArgs e)
         {
-            Engine.Settings.DryRun = chkDry.IsChecked == true;
+            bool on = chkDry.IsChecked == true;
+            if (!on && !ConfirmDryRunOff()) { chkDry.IsChecked = true; return; }
+            SetDryRun(on);
+        }
+
+        // Also used by the tray menu, so both places ask the same question once.
+        public static bool ConfirmDryRunOff()
+        {
+            return MessageBox.Show(Loc.T("Turn dry run off?") + Environment.NewLine + Environment.NewLine
+                + Loc.T("RogControl will then write to the laptop: power settings, fans, charge limit, display, keyboard and the other settings you chose."),
+                Loc.T("RogControl - dry run"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
+        }
+
+        public void SetDryRun(bool on)
+        {
+            chkDry.IsChecked = on;
+            Engine.Settings.DryRun = on;
             ConfigService.Save(Engine.Settings);
             Engine.Charge.Reset();
             Engine.Display.Reset();

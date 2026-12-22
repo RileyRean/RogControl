@@ -100,13 +100,18 @@ namespace RogControl
                     diag.Children.Add(new LoggingCard(w, w.tbLog));
                 });
 
-                // Dashboard: the Auto / Silent / Balanced / Turbo bar under the profile picker.
+                // Dashboard: the Auto / Silent / Balanced / Turbo bar under the profile picker, then why that mode runs.
                 Step("Dashboard", () =>
                 {
                     var dash = Tab(tabs, "Dashboard");
                     var bar = dash != null ? Find<ProfileBar>(dash.Content as DependencyObject) : null;
                     var dashStack = bar != null ? bar.Parent as Panel : null;
-                    if (dashStack != null) dashStack.Children.Insert(dashStack.Children.IndexOf(bar) + 1, new ModeBar(w));
+                    if (dashStack != null)
+                    {
+                        int at = dashStack.Children.IndexOf(bar) + 1;
+                        dashStack.Children.Insert(at, new ModeBar(w));
+                        dashStack.Children.Insert(at + 1, NowCard(dashStack, w.txPower, w.txPowerWhy, w.txGame, w.txChargerInfo, w.txCharge));
+                    }
                     else Log.Warn("Sections: Dashboard profile bar not found; mode bar not placed");
                 });
 
@@ -141,6 +146,22 @@ namespace RogControl
         }
 
         static TabItem Tab(TabControl tabs, string header) { return tabs.Items.OfType<TabItem>().FirstOrDefault(t => t.Header as string == header); }
+
+        // The Dashboard's status lines (MainWindow.Refresh writes them), taken out of the bottom of the page into one card.
+        static Border NowCard(Panel from, params TextBlock[] lines)
+        {
+            var stack = new StackPanel();
+            foreach (var t in lines)
+            {
+                from.Children.Remove(t);
+                t.FontSize = 13;
+                t.Margin = new Thickness(0, 2, 0, 2);
+                stack.Children.Add(t);
+            }
+            var card = new Border { Child = stack };
+            UiExtras.CardStyle(card, new Thickness(0, 0, 8, 10));
+            return card;
+        }
 
         static StackPanel Page(params UIElement[] cards)
         {
@@ -190,15 +211,18 @@ namespace RogControl
             _w = w;
             GeneralExtras.Style(this);
             var apply = new Button { Content = "Apply" };
+            Action save = () => _w.Engine.Settings.EcoInSaver = _eco.IsChecked == true;
+            SettingsEvents.SavingAll += save;
+            SettingsEvents.SavedAll += t => { Load(); _status.Text = t; };
             apply.Click += (s, a) =>
             {
-                _w.Engine.Settings.EcoInSaver = _eco.IsChecked == true;
+                save();
                 _w.Engine.SettingsChanged();
                 _w.Engine.ReapplyPower();
                 _status.Text = "Applied " + DateTime.Now.ToString("HH:mm:ss");
             };
             Child = Ui.Stack(
-                Ui.Title("Eco mode", apply),
+                Ui.Title("Eco mode", Ui.Primary(apply)),
                 Ui.Note("Saves battery: in Silent the NVIDIA GPU is switched off and the AMD graphics do everything. Not possible in Ultimate GPU mode."),
                 _eco,
                 Ui.Note("Eco turns the NVIDIA GPU back on when a game starts. A game that is already running keeps using the AMD graphics until you restart it."),
@@ -222,17 +246,23 @@ namespace RogControl
             _w = w;
             GeneralExtras.Style(this);
             var apply = new Button { Content = "Apply" };
-            apply.Click += (s, a) =>
+            Action save = () =>
             {
                 int v;
                 if (!int.TryParse((_poll.Text ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) v = 6;
                 _w.Engine.Settings.GpuPollSeconds = Math.Max(0, Math.Min(120, v));
+            };
+            SettingsEvents.SavingAll += save;
+            SettingsEvents.SavedAll += t => { Load(); _status.Text = t; };
+            apply.Click += (s, a) =>
+            {
+                save();
                 _w.Engine.SettingsChanged();
                 Load();
                 _status.Text = "Applied " + DateTime.Now.ToString("HH:mm:ss");
             };
             Child = Ui.Stack(
-                Ui.Title("GPU sensors", apply),
+                Ui.Title("GPU sensors", Ui.Primary(apply)),
                 Ui.Note("How often the NVIDIA GPU's load, temperature and power are read. Reading it less often lets the GPU sleep longer. While linked fans are on, the temperature for the fans is never older than 5 seconds."),
                 Ui.Row("Read the GPU every", _poll, new TextBlock { Text = "seconds (0 = every poll)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }),
                 _status);
@@ -254,13 +284,16 @@ namespace RogControl
             _w = w;
             GeneralExtras.Style(this);
             log.Height = 460;
-            log.Margin = new Thickness(0, 8, 0, 0);
+            log.Margin = new Thickness(0, 4, 0, 0);
+            // Closed by default, so the mouse wheel does not get caught in it while the page scrolls.
+            var fold = Ui.Advanced(log, "Show the log");
+            fold.Expanded += (s, a) => log.Dispatcher.BeginInvoke(DispatcherPriority.Loaded, new Action(log.ScrollToEnd));
             _verbose.Click += (s, a) => { _w.Engine.Settings.VerboseLog = _verbose.IsChecked == true; _w.Engine.SettingsChanged(); };
             Child = Ui.Stack(
                 Ui.Title("Log"),
                 Ui.Note("The log is also saved in %ProgramData%\\RogControl\\log.txt."),
                 _verbose,
-                log);
+                fold);
             SettingsEvents.Replaced += Load;
             Load();
         }
@@ -277,7 +310,7 @@ namespace RogControl
             var reset = new Button { Content = "Reset all settings to defaults" };
             reset.Click += (s, a) => w.ResetAllToDefaults();
             Child = Ui.Stack(
-                Ui.Title("Reset all settings", reset),
+                Ui.Title("Reset all settings", Ui.Danger(reset)),
                 Ui.Note("Puts every setting in every section back to its default: power, display, charge limit, fans, keyboard and start-up. Self-test results and saved profiles are kept."),
                 GeneralExtras.Warning("Save your settings as a profile first if you want to keep them."));
         }

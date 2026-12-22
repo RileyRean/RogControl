@@ -123,7 +123,7 @@ namespace RogControl
             applyAll.Click += (s, a) => { foreach (var f in _saves) f(); Commit("All power", _status); };
             var revert = new Button { Content = "Revert unsaved changes" };
             revert.Click += (s, a) => { foreach (var f in _barLoads) f(); _status.Text = "Reverted to the saved values"; };
-            barRow.Children.Add(applyAll);
+            barRow.Children.Add(Ui.Primary(applyAll));
             barRow.Children.Add(revert);
             barRow.Children.Add(_status);
             var bar = new Border
@@ -238,8 +238,10 @@ namespace RogControl
             apply.Click += (s, a) => { save(); Commit(title, status); };
             revert.Click += (s, a) => { load(); status.Text = "Reverted to the saved values " + DateTime.Now.ToString("HH:mm:ss"); };
             _loads.Add(load);
+            SettingsEvents.SavingAll += save;
+            SettingsEvents.SavedAll += t => { load(); status.Text = t; };
             if (inBar) { _saves.Add(save); _barLoads.Add(load); }
-            return Ui.Card(Ui.Stack(Ui.Title(title, apply, revert), string.IsNullOrEmpty(hint) ? null : Ui.Note(hint), body, status));
+            return Ui.Card(Ui.Stack(Ui.Title(title, Ui.Primary(apply), revert), string.IsNullOrEmpty(hint) ? null : Ui.Note(hint), body, status));
         }
 
         void Commit(string what, TextBlock status)

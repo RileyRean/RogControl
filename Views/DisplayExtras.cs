@@ -20,8 +20,8 @@ namespace RogControl
                 // After the section's own card (refresh rate, with its Apply bar), not inside it.
                 var panel = GeneralExtras.FindPanel(w.txDisplayLive);
                 if (panel == null) { Log.Warn("Display tab layout not recognised: local dimming and VRR cards not added"); return; }
-                panel.Children.Add(new BacklightCard(w));
                 panel.Children.Add(new VrrCard(w));
+                panel.Children.Add(new BacklightCard(w));
                 // The GPU mode card is placed by SectionPlan (Graphics section).
             }
             catch (Exception ex) { Log.Error("Installing the display cards failed: " + ex); }
@@ -409,7 +409,7 @@ namespace RogControl
             gfx.Click += (s, a) => Open("ms-settings:display-advancedgraphics");
             disp.Click += (s, a) => Open("ms-settings:display");
             Child = Ui.Stack(
-                Ui.Title("Variable refresh rate (G-Sync / FreeSync)", now),
+                Ui.Title("Variable refresh rate (G-Sync / FreeSync)", Ui.Primary(now)),
                 Ui.Note("The Windows switch lets windowed and borderless games use variable refresh. Games already running may need a restart after a change."),
                 _vrr,
                 Ui.Buttons(gfx, disp),

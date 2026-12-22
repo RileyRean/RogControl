@@ -48,7 +48,7 @@ namespace RogControl
             var apply = new Button { Content = "Apply", ToolTip = "Saves the choice and sends it to the keyboard now" };
             apply.Click += async (s, a) => await Apply();
             Child = Ui.Stack(
-                Ui.Title("Function keys (F1-F12)", apply),
+                Ui.Title("Function keys (F1-F12)", Ui.Primary(apply)),
                 Ui.Note("Choose what the top row does without Fn. RogControl sets it again at start, after sleep and after a profile is loaded, because Fn+Esc can switch it. If the firmware has no Fn lock, RogControl remaps F1-F11 itself for the laptop functions (not in dry run); the status line says which way is used."),
                 _keep, _plain, _system,
                 _status);

@@ -135,7 +135,8 @@ namespace RogControl
             panel.Children.RemoveAt(at);
             var parts = new List<UIElement>
             {
-                Head("Temperatures and load"), Row(4, cpuT, gpuT, eff, gpuL),
+                // The effective temperature is in the fan control card, so its own tile (eff) is not shown.
+                Head("Temperatures and load"), Row(3, cpuT, gpuT, gpuL),
                 Head("Fans"), Row(3, cpuF, gpuF, midF), new FanStateCard(w.Engine),
                 Head("Power, battery and screen"), Row(4, ps, CpuPower(w.Engine), GpuPower(w.Engine), chg, bat, hlt, hz),
                 Head("CPU cores and threads"), new CoresView(w.Engine)

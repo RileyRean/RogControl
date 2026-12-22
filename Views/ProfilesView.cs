@@ -350,7 +350,7 @@ namespace RogControl
                 Ui.Title("Profiles"),
                 Ui.Note("Choosing a profile in the list loads it (after a confirmation): it replaces the current settings and applies them. Profiles can also be switched on the Dashboard and in the tray menu."),
                 _picker,
-                Ui.Row(null, _name, save, _delete),
+                Ui.Row(null, _name, Ui.Primary(save), Ui.Danger(_delete)),
                 Ui.Advanced(Ui.Note("A profile stores all RogControl settings: power and games, fans, battery, display, keyboard, undervolt, power limits and display colour. Dry run, the undervolt risk box, start with Windows and the update settings are never changed by a profile."), "What a profile includes"),
                 _status);
 

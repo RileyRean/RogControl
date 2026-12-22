@@ -162,7 +162,7 @@ namespace RogControl
             };
 
             Child = Ui.Stack(
-                Ui.Title("Curve Optimizer (experimental)", save, apply, _read),
+                Ui.Title("Curve Optimizer (experimental)", save, Ui.Primary(apply), _read),
                 Ui.Note("A negative offset lowers the CPU voltage at each clock: less heat and often more boost. Start small (for example -5), test stability for a while, then go lower in small steps."),
                 new TextBlock
                 {

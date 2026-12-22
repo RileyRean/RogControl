@@ -4,7 +4,7 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Next release (after 29.0.0)
 
-New order in the left menu. No setting was removed and nothing sent to the hardware changed. Not yet run on a real laptop.
+New order in the left menu, and fixes from the UI review. No setting was removed. Not yet run on a real laptop.
 
 - **Four menu groups instead of five:** Overview (Dashboard, Profiles, Statistics), Performance (Power modes, Games, Power limits, CPU and undervolt, Graphics), Hardware (Fans, Display, Keyboard, Battery) and App (General, Updates, Diagnostics and log, Reset).
 - **Profiles** has its own section under the Dashboard. It was a card in General.
@@ -12,6 +12,14 @@ New order in the left menu. No setting was removed and nothing sent to the hardw
 - **Core statistics** moved from CPU and undervolt to **Statistics**.
 - **Self-test, diagnostics and the log** are one section, **Diagnostics and log**. The verbose log switch moved there from General.
 - **Menu:** the rows are slightly tighter, and in a low window the menu scrolls along so the marked section stays visible.
+- **Dry run:** switching it off in the title bar asks first, like the tray menu already did.
+- **Save all** now also saves Power modes, Games, Windows CPU limits, Eco mode and GPU sensors. The Curve Optimizer, function keys and update settings are left out on purpose and keep their own buttons.
+- **Dashboard:** the running mode, the reason, the game, the charger and the charge limit are in a card right under the mode buttons. They were at the bottom of the page. The effective temperature is shown once, in the fan control card.
+- **Buttons:** the button that applies a card is blue. Buttons that reset or delete have a red outline.
+- **Display:** the variable refresh rate card comes right after the refresh rate card.
+- **Battery:** the box that bypasses the write test is in an Advanced fold-out. The fold-out is open while the bypass is on.
+- **Log:** the log is folded and closed by default, so it no longer catches the mouse wheel while you scroll the page.
+- **Tray menu:** the chosen mode is ticked, separators group the items, and Re-apply settings, Reset CPU boost and Run diagnostics are in a **Tools** submenu.
 - "Changed since saved" names Windows CPU limits as power limits and the verbose log as log, to match the new places.
 
 ## 29.0.0

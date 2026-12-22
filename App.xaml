@@ -200,6 +200,41 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- The button that applies a card (Ui.Primary): blue accent. Buttons that reset or delete (Ui.Danger): red outline. -->
+        <Style x:Key='PrimaryButton' TargetType='Button' BasedOn='{StaticResource {x:Type Button}}'>
+            <Setter Property='Foreground' Value='#FFFFFF'/>
+            <Setter Property='Template'>
+                <Setter.Value>
+                    <ControlTemplate TargetType='Button'>
+                        <Border x:Name='B' Background='#3A5FCD' CornerRadius='6' Padding='{TemplateBinding Padding}'>
+                            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#4A6FDD'/></Trigger>
+                            <Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#2F4FB0'/></Trigger>
+                            <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.45'/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key='DangerButton' TargetType='Button' BasedOn='{StaticResource {x:Type Button}}'>
+            <Setter Property='Foreground' Value='#E6E6E6'/>
+            <Setter Property='Template'>
+                <Setter.Value>
+                    <ControlTemplate TargetType='Button'>
+                        <Border x:Name='B' Background='#33363F' BorderBrush='#E22E3A' BorderThickness='1' CornerRadius='6' Padding='{TemplateBinding Padding}'>
+                            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='B' Property='Background' Value='#5A3036'/></Trigger>
+                            <Trigger Property='IsPressed' Value='True'><Setter TargetName='B' Property='Background' Value='#8E1F28'/></Trigger>
+                            <Trigger Property='IsEnabled' Value='False'><Setter Property='Opacity' Value='0.45'/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
         <Style TargetType='TabItem'>
             <Setter Property='Template'>

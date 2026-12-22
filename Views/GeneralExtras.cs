@@ -70,7 +70,7 @@ namespace RogControl
             Child = Ui.Stack(
                 Ui.Title("Hand control back to Windows"),
                 Ui.Note("Switches RogControl's automation off and puts the Windows values back. Your RogControl settings are switched off, not deleted."),
-                Ui.Buttons(restore, factory),
+                Ui.Buttons(Ui.Danger(restore), Ui.Danger(factory)),
                 GeneralExtras.Warning("Resetting the power plans deletes custom power plans, also ones installed by the laptop maker."),
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("Restore Windows values switches off the power manager, energy saver, refresh rate, fan control, charge limit, Eco and VRR, and puts back: CPU boost (the values saved at start, otherwise Enabled), energy saver off if RogControl turned it on and its threshold back to battery 20% / plugged in never, transparency and animations back to your values, maximum processor state 100%, power mode Balanced, refresh rate maximum, charge limit 100%, NVIDIA GPU on, fans back to firmware."),
@@ -161,7 +161,7 @@ namespace RogControl
                     _repo,
                     new TextBlock { Text = "GitHub access token (fine-grained, read-only Contents access to this one repository; needed because the repository is private). Stored in settings.json as plain text.", Margin = new Thickness(0, 8, 0, 3), TextWrapping = TextWrapping.Wrap },
                     _token,
-                    Ui.Buttons(_save)), "Update settings"),
+                    Ui.Buttons(Ui.Primary(_save))), "Update settings"),
                 _status);
 
             _check.Click += CheckNow;

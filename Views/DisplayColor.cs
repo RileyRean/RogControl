@@ -209,7 +209,7 @@ namespace RogControl
             grid.Children.Add(Group("Blue", UiExtras.Br("#7AA8FF"), 3));
 
             Child = Ui.Stack(
-                Ui.Title("Display colour", reset),
+                Ui.Title("Display colour", Ui.Danger(reset)),
                 Ui.Note("Brightness, contrast and gamma of the main screen through the Windows gamma ramp (works the same on AMD and NVIDIA). Drag a slider or type a value and press Enter; nothing is applied while dry run is on."),
                 _on,
                 all,
