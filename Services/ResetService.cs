@@ -67,6 +67,10 @@ namespace RogControl.Services
             try { e.Fans.Restore(e.Acpi, false); lines.Add("Fans returned to firmware control: done"); }
             catch (Exception ex) { allOk = false; lines.Add("Fans: FAILED (" + ex.Message + ")"); }
 
+            bool plan = WindowsPower.RestoreAll();
+            lines.Add("Sleep and lid settings of the power plan: " + Mark(plan));
+            allOk &= plan;
+
             // Also when the risk box was unticked after values were sent: setting RogControl's own values back to 0 is always allowed.
             if (s.UvAck || TuningGuard.CurveActive)
             {
@@ -80,7 +84,7 @@ namespace RogControl.Services
             if (allOk && TuningGuard.DisarmIfIdle()) lines.Add("Crash guard marker: removed (nothing RogControl sent is active any more).");
             else lines.Add("Crash guard marker: kept, because " + (!allOk ? "not every step above worked" : "power limits sent since this Windows start stay active until the next restart") + ".");
 
-            lines.Add("Not touched: ASUS firmware performance mode, keyboard lighting, VRR flag, power limits already sent (they reset at the next restart).");
+            lines.Add("Not touched: ASUS services, boot sound, status LEDs, memory for the AMD graphics, optimal display brightness, ASUS firmware performance mode, keyboard lighting, VRR flag, power limits already sent (they reset at the next restart).");
             string text = string.Join(Environment.NewLine, lines);
             Log.Info("Hand control back to Windows:" + Environment.NewLine + text);
             return text;

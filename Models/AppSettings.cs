@@ -189,6 +189,21 @@ namespace RogControl.Models
         public bool GpuWakeGuardRestart { get; set; } = false;
         public int StatsRangeMinutes { get; set; } = 15;
         public bool StartMinimized { get; set; } = false;
+        public bool AlwaysOnTop { get; set; } = false;
+
+        // Laptop extras, as in G-Helper. All off or 'leave alone' by default.
+        // Seconds without input until the keyboard backlight goes off, 0 = never (Services/RogExtras.cs).
+        public int BacklightOffPluggedSeconds { get; set; } = 0;
+        public int BacklightOffBatterySeconds { get; set; } = 0;
+        // The panel's optimal brightness: -1 leave alone, 0 off, 1 on, 2 on battery only.
+        public int OptimalBrightness { get; set; } = -1;
+        // Last value sent for the memory of the AMD graphics; the firmware does not always report it. Never from a profile.
+        public int IgpuMemory { get; set; } = 0;
+        // Lid closed does nothing while plugged in with an external screen (Services/WindowsPower.cs).
+        public bool ClamshellMode { get; set; } = false;
+        // When Eco switches the NVIDIA GPU off: stop NVIDIA's services, close the programs that use the GPU.
+        public bool EcoStopNvServices { get; set; } = false;
+        public bool EcoCloseGpuApps { get; set; } = false;
 
         // Repairs values a hand-edited or old settings file (or profile) may hold: missing lists and broken fan curves.
         public void Normalize()
@@ -225,6 +240,9 @@ namespace RogControl.Models
             KeyboardG = Math.Max(0, Math.Min(255, KeyboardG));
             KeyboardB = Math.Max(0, Math.Min(255, KeyboardB));
             UvStartDelayMinutes = Math.Max(0, Math.Min(240, UvStartDelayMinutes));
+            BacklightOffPluggedSeconds = Math.Max(0, Math.Min(3600, BacklightOffPluggedSeconds));
+            BacklightOffBatterySeconds = Math.Max(0, Math.Min(3600, BacklightOffBatterySeconds));
+            OptimalBrightness = Math.Max(-1, Math.Min(2, OptimalBrightness));
             ChargeLimitPercent = Math.Max(60, Math.Min(80, ChargeLimitPercent));
             PluggedMinutesBeforeLimit = Math.Max(0, Math.Min(100000, PluggedMinutesBeforeLimit));
             // Minutes and seconds: NaN or infinity become the default, then the range the cards allow.

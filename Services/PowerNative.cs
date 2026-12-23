@@ -50,7 +50,15 @@ namespace RogControl.Services
             { "PERFEPP", new Guid("36687f9e-e3a5-4dbf-b1dc-15eb381c6863") },
             { "PROCTHROTTLEMAX", new Guid("bc5038f7-23e0-4960-96da-33abaf5935ec") },
             { "SUB_ENERGYSAVER", new Guid("de830923-a562-41af-a086-e3a2c6bad2da") },
-            { "ESBATTTHRESHOLD", new Guid("e69653ca-cf7f-4f05-aa73-cb833fa90ad4") }
+            { "ESBATTTHRESHOLD", new Guid("e69653ca-cf7f-4f05-aa73-cb833fa90ad4") },
+            { "SUB_PCIEXPRESS", new Guid("501a4d13-42af-4429-9fd1-a8218c268e20") },
+            { "ASPM", new Guid("ee12f906-d277-404b-b6da-e5fa1a576df5") },
+            { "SUB_NONE", new Guid("fea3413e-7e05-4911-9a71-700331f1c294") },
+            { "CONNECTIVITYINSTANDBY", new Guid("f15576e8-98b7-4186-b944-eafa664402d9") },
+            { "SUB_SLEEP", new Guid("238c9fa8-0aad-41ed-83f4-97be242c8f20") },
+            { "HIBERNATEIDLE", new Guid("9d7815a6-7ee4-497e-8888-515a05f02364") },
+            { "SUB_BUTTONS", new Guid("4f971e89-eebd-4455-a8de-9e59040e7347") },
+            { "LIDACTION", new Guid("5ca83367-6e45-459f-a27b-476b1d01c936") }
         };
 
         // Windows power modes (overlays). Source: G-Helper PowerNative (Balanced is the empty GUID).
@@ -70,6 +78,15 @@ namespace RogControl.Services
             if (PowerGetActiveScheme(IntPtr.Zero, out p) != 0 || p == IntPtr.Zero) return false;
             try { g = Marshal.PtrToStructure<Guid>(p); return true; }
             finally { LocalFree(p); }
+        }
+
+        public static string Id(string name) { return Ids[name].ToString(); }
+
+        // The active power plan, or null when Windows does not answer.
+        public static string ActivePlan()
+        {
+            Guid g;
+            return ActiveScheme(out g) ? g.ToString() : null;
         }
 
         // {plugged in, battery} index of a setting. scheme is SCHEME_CURRENT or a powercfg alias such as OVERLAY_SCHEME_MAX.

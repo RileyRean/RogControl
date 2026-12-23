@@ -244,6 +244,19 @@ namespace RogControl
             new PlRow("9F", 0x0012009F, "Cross loading power (CPU + GPU)", "W", 0, 40, 40, "Shared power when CPU and GPU are both busy.")
         };
 
+        // NVIDIA clocks (Services/NvidiaClocks.cs). MHz, never a voltage. The upper ends depend on the GPU (NvClockRules).
+        static PlRow[] NvRows(string gpu)
+        {
+            return new[]
+            {
+                new PlRow("NV_Limit", 0u, "NVIDIA core clock limit", "MHz", NvClockRules.LimitMin, NvClockRules.LimitMax, NvClockRules.LimitMax, "The GPU never clocks higher than this. Off means no limit.") { Step = 5 },
+                new PlRow("NV_Core", 0u, ExtraRules.CoreOffsetName, "MHz", NvClockRules.CoreMin, NvClockRules.CoreMax(gpu), 0, "Added to the core clock at every voltage step; the voltage itself is not changed.") { Step = 5 },
+                new PlRow("NV_Mem", 0u, ExtraRules.MemoryOffsetName, "MHz", NvClockRules.MemoryMin, NvClockRules.MemoryMax(gpu), 0, "Added to the memory clock.") { Step = 5 }
+            };
+        }
+
+        static bool IsNv(PlRow r) { return r.Key.StartsWith("NV_", StringComparison.Ordinal); }
+
         static readonly PlRow[] SmuRows =
         {
             // Upper ends are Universal x86 Tuning Utility's highest preset for Dragon Range and Fire Range ('Extreme': STAPM and slow 125 W,
@@ -259,6 +272,7 @@ namespace RogControl
         readonly MainWindow _w;
         readonly CheckBox _on = Ui.Check("Use these limits (sent after the start delay, after sleep and every 5 minutes)");
         readonly StackPanel _acpiPanel = new StackPanel();
+        readonly StackPanel _gpuPanel = new StackPanel();
         readonly StackPanel _smuPanel = new StackPanel();
         readonly TextBlock _status = Ui.Status();
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
@@ -272,6 +286,13 @@ namespace RogControl
         RyzenSmu.PmLimits _pm;
         DateTime _last = DateTime.MinValue;
         bool _applied, _busy;
+        // The NVIDIA clocks last sent ("" = none). They are sent once and not every 5 minutes, because each write wakes a sleeping GPU:
+        // again after sleep, after Eco and when they change.
+        string _nvSent = "";
+        // The last send did not work; tried again after 5 minutes.
+        volatile bool _nvFailed;
+        // Which of them are in the driver now, so switching one off can set it back.
+        readonly HashSet<string> _nvActive = new HashSet<string>();
 
         public PowerLimitsView(MainWindow w)
         {
@@ -294,12 +315,18 @@ namespace RogControl
                     if (!acpi.IsSupported(proto.Id)) continue;
                     if (proto.Key == "B0" && hasGpuBoost) continue;
                     var r = Fit(Copy(proto), lim);
-                    _acpiPanel.Children.Add(MakeRow(r));
+                    (r.Title.StartsWith("NVIDIA", StringComparison.Ordinal) ? _gpuPanel : _acpiPanel).Children.Add(MakeRow(r));
                     _shown.Add(r);
                 }
                 _firmwareCpuLimits = acpi.IsSupported(0x001200A0);
             }
             if (_acpiPanel.Children.Count == 0) _acpiPanel.Children.Add(Ui.Note("The firmware did not answer any of these controls, or the ASUS driver could not be opened."));
+
+            if (GpuAdapters.Now.Nvidia == Support.Yes)
+                foreach (var r in NvRows(NvidiaClocks.Name)) { _gpuPanel.Children.Add(MakeRow(r)); _shown.Add(r); }
+            var gpuTitle = Ui.Section(NvidiaClocks.Name.Length > 0 ? NvidiaClocks.Name : "NVIDIA GPU");
+            var gpuNote = Ui.Note("Raise the clock offsets in small steps and test each one in a game: too much crashes the graphics driver or the PC. The clocks are sent once, not every 5 minutes, and Eco or a restart clears them.");
+            gpuTitle.Visibility = gpuNote.Visibility = _gpuPanel.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
 
             _smuPanel.Children.Add(Ui.Note("Checking the CPU..."));
             Task.Run(() =>
@@ -327,7 +354,8 @@ namespace RogControl
                     bool dry = _w.Engine.Settings.DryRun;
                     var snap = Snapshot();
                     _status.Text = "Sending...";
-                    _status.Text = await Task.Run(() => Send(dry, snap));
+                    _nvSent = NvKey(snap);
+                    _status.Text = await Task.Run(() => Send(dry, snap, true));
                 }
                 finally { _busy = false; }
             };
@@ -344,6 +372,9 @@ namespace RogControl
                 _on,
                 Ui.Section("ASUS firmware (same as G-Helper)"),
                 _acpiPanel,
+                gpuTitle,
+                gpuNote,
+                _gpuPanel,
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("Sent straight to the CPU's System Management Unit, below the ASUS firmware. G-Helper only uses these when the firmware has no CPU limits of its own; on this laptop the firmware limits above are the normal way, and both at once can fight each other. The ranges stop at Universal x86 Tuning Utility's highest preset for this CPU family."),
                     _smuPanel),
@@ -360,8 +391,9 @@ namespace RogControl
                 PowerLimitStore.ResetDraft();
                 ShowDraft();
                 _applied = false;
+                var _ = Tick();
             };
-            w.Engine.Resumed += () => Dispatcher.BeginInvoke(new Action(() => _applied = false));
+            w.Engine.Resumed += () => Dispatcher.BeginInvoke(new Action(() => { _applied = false; _nvSent = ""; }));
         }
 
         // ---------- the bar at the bottom ----------
@@ -408,6 +440,10 @@ namespace RogControl
         // The limits go to the laptop at the next check: at once, unless the start delay or the crash guard still holds them back.
         public void Apply()
         {
+            // Clocks an earlier run of RogControl may have sent: switched off now, they are set back too.
+            var used = PowerLimitStore.Data;
+            if (used.Enabled && !_busy && !_w.Engine.Settings.DryRun)
+                foreach (var x in used.Entries.Where(x => x.Value != null && x.Value.Use && x.Key.StartsWith("NV_", StringComparison.Ordinal))) _nvActive.Add(x.Key);
             PowerLimitStore.Copy(PowerLimitStore.Draft, PowerLimitStore.Data);
             PowerLimitStore.Save();
             _applied = false;
@@ -635,7 +671,8 @@ namespace RogControl
         }
 
         // Runs off the UI thread. Reads only the snapshot taken on the UI thread.
-        string Send(bool dry, PlSnapshot snap)
+        // withNv: send the NVIDIA clocks too.
+        string Send(bool dry, PlSnapshot snap, bool withNv)
         {
             var rows = snap.Rows;
             string order = CheckOrder(rows, snap.Entries);
@@ -651,8 +688,10 @@ namespace RogControl
             // Armed before the first write: a crash during or right after it must be put down to these limits.
             bool before = TuningGuard.LimitsActive, maybeSent = false;
             if (!dry) TuningGuard.LimitsSending(string.Join(", ", ticked.Select(r => r.Title + " " + Snap(r, snap.Entries[r.Key].Value) + " " + r.Unit)));
+            if (withNv && !dry) maybeSent |= SendNv(snap, sb);
             foreach (var r in ticked)
             {
+                if (IsNv(r) && !dry) continue;
                 var e = snap.Entries[r.Key];
                 int v = Snap(r, e.Value);
                 if (dry)
@@ -684,6 +723,63 @@ namespace RogControl
             // Every limit was refused: a crash from now on has nothing to do with them.
             if (!dry && !before && !maybeSent) TuningGuard.LimitsNotSent();
             return sb.ToString();
+        }
+
+        static int? NvValue(PlSnapshot snap, string key)
+        {
+            var r = snap.Rows.FirstOrDefault(x => x.Key == key);
+            PlEntry e;
+            return r != null && snap.Entries.TryGetValue(key, out e) && e.Use ? Snap(r, e.Value) : (int?)null;
+        }
+
+        static string NvKey(PlSnapshot snap)
+        {
+            var on = new[] { "NV_Limit", "NV_Core", "NV_Mem" }.Select(k => new { k, v = NvValue(snap, k) }).Where(x => x.v.HasValue).ToList();
+            return string.Join(" ", on.Select(x => x.k + "=" + x.v));
+        }
+
+        // Off the UI thread; only one send runs at a time (_busy). True when the driver may have taken a value.
+        bool SendNv(PlSnapshot snap, StringBuilder sb)
+        {
+            int? limit = NvValue(snap, "NV_Limit"), core = NvValue(snap, "NV_Core"), mem = NvValue(snap, "NV_Mem");
+            if (!limit.HasValue && !core.HasValue && !mem.HasValue) return false;
+            if (GpuOff()) { sb.Append("NVIDIA clocks: the GPU is off (Eco), they are sent when it is on. "); return false; }
+            _nvFailed = false;
+            Action<string, string> say = (what, answer) => { _nvFailed |= answer != "accepted"; Log.Info(what + ": " + answer); sb.Append(what + ": " + answer + ". "); };
+            if (core.HasValue || mem.HasValue)
+            {
+                if (core.HasValue) _nvActive.Add("NV_Core");
+                if (mem.HasValue) _nvActive.Add("NV_Mem");
+                say("NVIDIA clock offsets, core " + (core.HasValue ? core + " MHz" : "unchanged") + ", memory " + (mem.HasValue ? mem + " MHz" : "unchanged"), NvidiaClocks.SetOffsets(core, mem));
+            }
+            if (limit.HasValue)
+            {
+                _nvActive.Add("NV_Limit");
+                say("NVIDIA core clock limit " + limit + " MHz", NvidiaClocks.SetLimit(limit));
+            }
+            return true;
+        }
+
+        bool GpuOff()
+        {
+            var acpi = _w.Engine.Acpi;
+            return _w.Engine.Power.DgpuOff || (acpi.IsOpen && acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1);
+        }
+
+        // Clocks that are in the driver but switched off here go back to the default. Undoing RogControl's own write, so also in
+        // dry run and while the limits are off.
+        void ResetNv(HashSet<string> keep)
+        {
+            var gone = _nvActive.Where(k => !keep.Contains(k)).ToList();
+            if (gone.Count == 0) return;
+            // Eco has cleared them already.
+            if (!GpuOff())
+            {
+                bool core = gone.Contains("NV_Core"), mem = gone.Contains("NV_Mem");
+                if (core || mem) Log.Info("NVIDIA clock offsets back to 0: " + NvidiaClocks.SetOffsets(core ? 0 : (int?)null, mem ? 0 : (int?)null));
+                if (gone.Contains("NV_Limit")) Log.Info("NVIDIA core clock limit removed: " + NvidiaClocks.SetLimit(null));
+            }
+            foreach (var k in gone) _nvActive.Remove(k);
         }
 
         // Sustained <= slow <= fast, among the ticked limits. A fast limit below the sustained one makes the CPU's power
@@ -727,16 +823,34 @@ namespace RogControl
         async Task Tick()
         {
             var s = _w.Engine.Settings;
-            if (_busy || !PowerLimitStore.Data.Enabled || s.DryRun) return;
+            if (_busy) return;
+            bool on = PowerLimitStore.Data.Enabled;
+            if (_nvActive.Count > 0)
+            {
+                var keep = new HashSet<string>(PowerLimitStore.Data.Entries.Where(x => on && x.Value != null && x.Value.Use).Select(x => x.Key));
+                if (_nvActive.Any(k => !keep.Contains(k)))
+                {
+                    _busy = true;
+                    try { await Task.Run(() => ResetNv(keep)); }
+                    finally { _busy = false; }
+                }
+            }
+            if (!on) _nvSent = "";
+            if (!on || s.DryRun) return;
             if (!TuningGuard.LimitsAllowed(s.UvCrashGuard, s.UvStartDelayMinutes)) return;
-            if (_applied && (DateTime.Now - _last).TotalMinutes < 5) return;
+            var snap = Snapshot();
+            string nv = NvKey(snap);
+            bool withNv = false;
+            if (nv.Length == 0 || GpuOff()) _nvSent = "";
+            else withNv = nv != _nvSent || (_nvFailed && (DateTime.Now - _last).TotalMinutes >= 5);
+            if (_applied && !withNv && (DateTime.Now - _last).TotalMinutes < 5) return;
             _busy = true;
             try
             {
                 _applied = true;
                 _last = DateTime.Now;
-                var snap = Snapshot();
-                string r = await Task.Run(() => Send(false, snap));
+                if (withNv) _nvSent = nv;
+                string r = await Task.Run(() => Send(false, snap, withNv));
                 _status.Text = (r.StartsWith("Nothing", StringComparison.Ordinal) ? "Checked at " : "Applied at ") + DateTime.Now.ToString("HH:mm:ss") + ". " + r;
             }
             finally { _busy = false; }

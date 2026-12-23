@@ -81,6 +81,8 @@ namespace RogControl.Services
             Acpi.TryOpen();
             FnKeyService.ApplyLater(Settings, Acpi, "at start");
             BoostGuard.SnapshotIfNeeded();
+            // Stopped for Eco by a session that did not end normally, and the GPU is on.
+            if (Acpi.IsOpen && Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) != 1) NvidiaServices.StartAgainSoon();
             SystemEvents.PowerModeChanged += OnPowerMode;
             _pmLast = Settings.PowerManagerEnabled;
             Log.Info("RogControl started. Dry run: " + Settings.DryRun);
@@ -126,6 +128,8 @@ namespace RogControl.Services
             Power.EnergySaverAgain();
             Charge.Reset();
             Display.Reset();
+            OptimalBrightness.Again();
+            Clamshell.Again();
             Power.RequestReapply();
             // Fn+Esc or sleep may have switched the F keys back; does nothing while the choice is "unchanged".
             FnKeyService.ApplyLater(Settings, Acpi, "re-applied");
@@ -317,6 +321,13 @@ namespace RogControl.Services
             try { await Task.Run(() => Vrr.Tick(s, dry)); }
             catch (Exception ex) { StageFailed("VRR", ex); }
 
+            try
+            {
+                bool onBattery = Battery.Present && !Battery.OnAc;
+                await Task.Run(() => { OptimalBrightness.Tick(s.OptimalBrightness, onBattery, Acpi, dry); Clamshell.Tick(s.ClamshellMode, !onBattery, dry); });
+            }
+            catch (Exception ex) { StageFailed("optimal brightness and lid", ex); }
+
             try { ChargeStatus = SystemCheck.Now.Asus == Support.No ? "The charge limit needs an ASUS laptop" : Charge.Tick(Battery, s, Acpi, dry); }
             catch (Exception ex) { StageFailed("charge limit", ex); }
 
@@ -444,6 +455,8 @@ namespace RogControl.Services
             try { TuningGuard.AppExit(); } catch (Exception ex) { Log.Warn("Crash guard at exit: " + ex.Message); }
             try { SystemEvents.PowerModeChanged -= OnPowerMode; } catch { }
             try { Fans.Restore(Acpi, Settings.DryRun); } catch { }
+            try { KeyboardTimeout.Stop(); } catch { }
+            try { Clamshell.Restore(); } catch { }
             try { Power.RestoreEnergySaver(Settings.DryRun, "at exit"); } catch { }
             try
             {

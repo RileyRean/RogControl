@@ -172,10 +172,11 @@ namespace RogControl.Services
 
         // May the values apply again without asking? Only after a graphics driver blue screen, never during a Curve Optimizer
         // test (there every crash counts against the value under test), and only when no other crash happened with values
-        // active in the last 7 days. history: null when it could not be read, then never.
-        public static bool FreePass(CrashVerdict v, bool testing, IEnumerable<CrashRecord> history)
+        // active in the last 7 days. history: null when it could not be read, then never. gpuRaised: a raised NVIDIA clock was
+        // active, which is itself a likely reason for a graphics driver blue screen, so then never either.
+        public static bool FreePass(CrashVerdict v, bool testing, IEnumerable<CrashRecord> history, bool gpuRaised = false)
         {
-            if (v.Cause != CrashCause.Graphics || testing || history == null) return false;
+            if (v.Cause != CrashCause.Graphics || testing || gpuRaised || history == null) return false;
             return !history.Any(h => Math.Abs((v.AtUtc - h.AtUtc).TotalDays) < PassDays);
         }
     }

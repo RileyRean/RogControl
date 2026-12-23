@@ -198,7 +198,10 @@ namespace RogControl.Services
                 return;
             }
             bool curOn = acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1;
-            if (curOn == want) { DgpuOff = want; return; }
+            if (curOn == want) { DgpuOff = want; if (!want) NvidiaServices.StartAgainSoon(); return; }
+            // Both make it easier for the firmware to switch the GPU off (settings of the card 'When Eco switches the NVIDIA GPU off').
+            if (want && s.EcoCloseGpuApps) NvidiaClocks.CloseApps();
+            if (want && s.EcoStopNvServices) NvidiaServices.Stop();
             int r = acpi.DeviceSet(AsusAcpi.DEV_GPU_ECO, want ? 1 : 0);
             if (r == 1)
             {
@@ -211,7 +214,9 @@ namespace RogControl.Services
                     TrayService.Notify("NVIDIA GPU switched on", "The game started while the NVIDIA GPU was off (Eco), so it uses the AMD graphics. Restart the game to use the NVIDIA GPU.", true);
                 }
             }
-            else Log.Warn("BIOS did not accept GPU " + (want ? "Eco" : "Standard") + " mode (result " + r + "). Close apps that use the NVIDIA GPU; will retry at the next re-check.");
+            // On again, or Eco was refused: the NVIDIA services are needed.
+            if (r != 1 || !want) NvidiaServices.StartAgainSoon();
+            if (r != 1) Log.Warn("BIOS did not accept GPU " + (want ? "Eco" : "Standard") + " mode (result " + r + "). Close apps that use the NVIDIA GPU; will retry at the next re-check.");
         }
 
         // Eco held back by EcoHold: switch the NVIDIA GPU off now, if Silent still wants it.
@@ -444,6 +449,7 @@ namespace RogControl.Services
             if (dry || !DgpuOff || acpi == null || !acpi.TryOpen()) return;
             int r = acpi.DeviceSet(AsusAcpi.DEV_GPU_ECO, 0);
             Log.Info("NVIDIA GPU switched back on (result " + r + ")");
+            NvidiaServices.StartAgain();
             DgpuOff = false;
         }
 

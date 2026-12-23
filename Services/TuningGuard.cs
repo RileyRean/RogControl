@@ -161,7 +161,7 @@ namespace RogControl.Services
             string what = "Crash guard: the PC went down around " + c.AtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + " with " + c.Values + " active. Cause: " + c.Cause
                 + (c.Bugcheck != 0 ? ", blue screen 0x" + c.Bugcheck.ToString("X") : "") + (c.ProcessorError ? ", processor hardware error in the Windows log" : "") + (v.LogRead ? "" : ", the Windows log did not help") + ". ";
             var history = ReadHistory();
-            c.Passed = CrashRules.FreePass(v, c.Test, history);
+            c.Passed = CrashRules.FreePass(v, c.Test, history, limits && ExtraRules.GpuClockRaised(m.LimitsText));
             bool saved = AddHistory(history ?? new List<CrashRecord>(), c); // an unreadable file starts again, without a free pass
             // Without a record the next crash would get a free pass too.
             if (c.Passed && saved)

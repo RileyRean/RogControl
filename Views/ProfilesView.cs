@@ -34,7 +34,7 @@ namespace RogControl
             // Programs the elevated app starts and the firmware device the charge limit is written to: never from a profile.
             "YCruncherExe", "CpuTuneLoad", "AsusBatteryLimitDeviceId", "SteamPath", "ExtraGameFolders",
             // Start-up safety for undervolt and power limits: a profile can never switch off the crash guard or the delay.
-            "UvCrashGuard", "UvStartDelayMinutes", "Language"
+            "UvCrashGuard", "UvStartDelayMinutes", "Language", "IgpuMemory"
         };
 
         static string Dir { get { return System.IO.Path.Combine(Log.Dir, "profiles"); } }
@@ -205,13 +205,13 @@ namespace RogControl
         {
             if (n.StartsWith("Uv", StringComparison.Ordinal)) return "undervolt";
             if (n.StartsWith("Fan", StringComparison.Ordinal) || n.StartsWith("MidFan", StringComparison.Ordinal) || n.EndsWith("FanCurve", StringComparison.Ordinal)) return "fans";
-            if (n.StartsWith("Keyboard", StringComparison.Ordinal) || n == "SavedColors") return "keyboard";
+            if (n.StartsWith("Keyboard", StringComparison.Ordinal) || n.StartsWith("BacklightOff", StringComparison.Ordinal) || n == "SavedColors") return "keyboard";
             if (n.StartsWith("Charge", StringComparison.Ordinal) || n.StartsWith("Calibration", StringComparison.Ordinal) || n.StartsWith("PluggedMinutes", StringComparison.Ordinal) || n.StartsWith("AsusBattery", StringComparison.Ordinal)) return "battery";
-            if (n.StartsWith("GpuWake", StringComparison.Ordinal) || n == "GpuPollSeconds" || n == "GameGpuPreference" || n == "EcoInSaver") return "graphics";
-            if (n.StartsWith("Hz", StringComparison.Ordinal) || n.StartsWith("Display", StringComparison.Ordinal) || n.StartsWith("Vrr", StringComparison.Ordinal)) return "display";
+            if (n.StartsWith("GpuWake", StringComparison.Ordinal) || n == "GpuPollSeconds" || n == "GameGpuPreference" || n == "EcoInSaver" || n == "EcoStopNvServices" || n == "EcoCloseGpuApps") return "graphics";
+            if (n.StartsWith("Hz", StringComparison.Ordinal) || n.StartsWith("Display", StringComparison.Ordinal) || n.StartsWith("Vrr", StringComparison.Ordinal) || n == "OptimalBrightness") return "display";
             if (n.StartsWith("EnergySaver", StringComparison.Ordinal) || n.StartsWith("UseEnergySaver", StringComparison.Ordinal) || n == "SaverVisualEffects") return "energy saver";
             if (n == "SteamPath" || n == "ExtraGameFolders" || n == "ManualProcesses" || n == "IgnoredProcesses" || n.StartsWith("Heavy", StringComparison.Ordinal) || n.StartsWith("Install", StringComparison.Ordinal) || n == "GameDetectionEnabled") return "games and heavy work";
-            if (n == "PollSeconds" || n == "CloseToTray" || n == "StartMinimized") return "general";
+            if (n == "PollSeconds" || n == "CloseToTray" || n == "StartMinimized" || n == "AlwaysOnTop" || n == "ClamshellMode") return "general";
             if (n == "VerboseLog") return "log";
             if (n == "SaverCpuCap" || n == "SaverMaxCpuPercent" || n == "SaverEpp" || n == "PerformanceMaxCpuPercent" || n == "PerformanceEpp") return "power limits";
             return "power";

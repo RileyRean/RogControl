@@ -51,6 +51,8 @@ namespace RogControl.Services
         // Kept in a field so the delegate the hook calls is never collected.
         static readonly HookProc Proc = Callback;
         static int _kbLevel = -1;
+        // The level the software F2/F3 keys set last (0..3), or -1 when they were not used.
+        public static int BacklightLevel { get { return Volatile.Read(ref _kbLevel); } }
 
         public static bool Running { get { lock (Gate) return _thread != null; } }
 

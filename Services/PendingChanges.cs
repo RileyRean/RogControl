@@ -107,12 +107,18 @@ namespace RogControl.Services
             I("Keyboard brightness set by RogControl", s => OnOff(s.KeyboardSetBrightness), "KeyboardSetBrightness"),
             I("Keyboard brightness", s => N(s.KeyboardBrightness), "KeyboardBrightness"),
             I("Keyboard colour at start", s => OnOff(s.KeyboardApplyOnStart), "KeyboardApplyOnStart"),
+            I("Keyboard animation speed", s => s.KeyboardSpeed <= 0 ? "Slow" : s.KeyboardSpeed >= 2 ? "Fast" : "Normal", "KeyboardSpeed"),
+            I("Keyboard backlight off, plugged in", s => After(s.BacklightOffPluggedSeconds), "BacklightOffPluggedSeconds"),
+            I("Keyboard backlight off, on battery", s => After(s.BacklightOffBatterySeconds), "BacklightOffBatterySeconds"),
             I("Start with Windows", s => OnOff(s.StartWithWindows), "StartWithWindows"),
             I("Start hidden in the tray", s => OnOff(s.StartMinimized), "StartMinimized"),
             I("Close to the tray", s => OnOff(s.CloseToTray), "CloseToTray"),
+            I("Window always on top", s => OnOff(s.AlwaysOnTop), "AlwaysOnTop"),
             I("Read the sensors every", s => s.PollSeconds + " s", "PollSeconds"),
             I("Check settings again every", s => s.EnforceMinutes == 0 ? "Off" : s.EnforceMinutes + " min", "EnforceMinutes")
         };
+
+        static string After(int seconds) { return seconds == 0 ? "Never" : seconds + " s"; }
 
         static Item I(string name, Func<AppSettings, string> show, params string[] props) { return new Item { Name = name, Show = show, Props = props }; }
         static Item P(string name, Func<AppSettings, string> show, params string[] props) { var i = I(name, show, props); i.Power = true; return i; }

@@ -16,6 +16,8 @@ namespace RogControl
             string code = "0x" + c.Bugcheck.ToString("X");
             if (c.ProcessorError) return Loc.T("Windows logged a processor hardware error, so your tuning is the likely cause.");
             if (c.Cause == CrashCause.Tuning) return Loc.F("Windows recorded blue screen {0}, which is typical for an unstable processor, so your tuning is the likely cause.", code);
+            bool gpu = ExtraRules.GpuClockRaised(c.Values);
+            if (c.Cause == CrashCause.Graphics && gpu) return Loc.F("Windows recorded a graphics driver blue screen ({0}), so your NVIDIA clock offset is the likely cause.", code);
             if (c.Cause == CrashCause.Graphics) return Loc.F("Windows recorded a graphics driver blue screen ({0}), so your tuning is probably not the cause.", code);
             if (c.Bugcheck != 0) return Loc.F("Windows recorded blue screen {0}. A driver, a program or your tuning can cause it.", code);
             return Loc.T("Windows recorded no reason. A freeze, an empty battery, the power button and a too low undervolt all look like this.");
@@ -25,7 +27,7 @@ namespace RogControl
         {
             string t = Loc.F("The PC went down around {0} while these were active: {1}.", When(c), c.Values.Length > 0 ? c.Values : Loc.T("undervolt or power limits")) + " " + Reason(c);
             if (c.Test) return t + " " + Loc.T("It happened during the Curve Optimizer test, so it counts against the value that was tested.");
-            if (c.Cause == CrashCause.Graphics) return t + " " + Loc.T("But it was not the first crash within 7 days.");
+            if (c.Cause == CrashCause.Graphics && !ExtraRules.GpuClockRaised(c.Values)) return t + " " + Loc.T("But it was not the first crash within 7 days.");
             return t;
         }
 

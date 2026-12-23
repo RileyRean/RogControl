@@ -1,0 +1,96 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.RegularExpressions;
+
+namespace RogControl.Services
+{
+    // Decisions of the ROG extras and the NVIDIA clock controls, without Windows or hardware calls, so the tests can run them.
+
+    // NVIDIA clock ranges as in G-Helper (Gpu/NVidia/NvidiaGpuControl.cs). These are clock speeds in MHz; RogControl never sends
+    // a voltage to the GPU.
+    public static class NvClockRules
+    {
+        public const int CoreMin = -250, MemoryMin = -500, LimitMin = 400, LimitMax = 2995;
+
+        public static int CoreMax(string gpu)
+        {
+            return Has(gpu, "5080", "5090") ? 400 : Has(gpu, "5070 Ti", "4080", "4090") ? 300 : 250;
+        }
+
+        public static int MemoryMax(string gpu) { return Has(gpu, "5080", "5090") ? 1000 : 500; }
+
+        static bool Has(string gpu, params string[] parts) { return parts.Any(p => (gpu ?? "").IndexOf(p, StringComparison.OrdinalIgnoreCase) >= 0); }
+
+        // The last check before the driver: a value outside the range of this GPU is refused, never clamped.
+        public static bool Allowed(string gpu, int? core, int? memory)
+        {
+            return (!core.HasValue || (core >= CoreMin && core <= CoreMax(gpu))) && (!memory.HasValue || (memory >= MemoryMin && memory <= MemoryMax(gpu)));
+        }
+
+        public static bool LimitAllowed(int mhz) { return mhz >= LimitMin && mhz <= LimitMax; }
+    }
+
+    // Memory reserved for the AMD graphics: the firmware's answer to 0x000600C4 (G-Helper AsusACPI.GetVramOptions).
+    public sealed class VramOptions
+    {
+        public int[] Values = new int[0];   // what is written; the first one, 0, is Auto
+        public int UnitMb;
+        public int Current;
+
+        public static VramOptions Parse(byte[] answer)
+        {
+            var r = new VramOptions();
+            if (answer == null || answer.Length < 10) return r;
+            int status = BitConverter.ToInt32(answer, 0);
+            if ((status & 0x10000) == 0 || (status & 0x80000) != 0) return r;
+            int count = Math.Min(status & 0xFFFF, (answer.Length - 6) / 2);
+            if (count < 2) return r;
+            r.UnitMb = (status & 0x20000) != 0 ? 512 : 1;
+            r.Current = BitConverter.ToInt32(answer, 4);
+            r.Values = new int[count];
+            for (int i = 1; i < count; i++) r.Values[i] = BitConverter.ToUInt16(answer, 6 + i * 2);
+            return r;
+        }
+
+        public string Label(int value)
+        {
+            return value == 0 ? "Auto" : (value * (double)UnitMb / 1024).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " GB";
+        }
+    }
+
+    // Which programs may be closed before the NVIDIA GPU is switched off.
+    public static class GpuAppRules
+    {
+        // Windows' and NVIDIA's own processes, the list of G-Helper (NvidiaGpuControl.cs).
+        static readonly HashSet<string> System = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "dwm", "csrss", "winlogon", "services", "lsass", "smss", "wininit", "svchost", "fontdrvhost", "igfxem", "igfxhk", "igfxext",
+            "nvcontainer", "nvdisplay.container", "nvsettings", "nvspcaps64", "nvsphelper64", "nvwmi64", "nvcplui", "atieclxx", "atiesrxx",
+            "explorer", "taskhostw", "sihost", "runtimebroker", "shellexperiencehost", "searchhost", "startmenuexperiencehost",
+            "textinputhost", "applicationframehost", "systemsettings", "dllhost", "conhost", "audiodg", "ctfloader", "spoolsv", "wlanext", "msdtc"
+        };
+
+        // path: null when Windows does not tell it; such a program is left alone, and so is everything in the Windows folder.
+        public static bool MayClose(string name, int session, string path, string windowsFolder)
+        {
+            if (session == 0 || string.IsNullOrEmpty(name) || string.IsNullOrEmpty(path)) return false;
+            if (System.Contains(name) || name.StartsWith("RogControl", StringComparison.OrdinalIgnoreCase)) return false;
+            return !path.StartsWith(windowsFolder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    public static class ExtraRules
+    {
+        // Keyboard backlight: whether it should be dark now. timeout 0 = never switched off.
+        public static bool BacklightDark(double idleSeconds, int timeoutSeconds) { return timeoutSeconds > 0 && idleSeconds >= timeoutSeconds; }
+
+        // Optimal brightness: the choice (-1 leave alone, 0 off, 1 on, 2 on battery only) as the value the firmware gets, or -1.
+        public static int OptimalBrightness(int choice, bool onBattery) { return choice == 2 ? (onBattery ? 1 : 0) : choice == 0 || choice == 1 ? choice : -1; }
+
+        // Whether the values in words of the crash guard hold a raised GPU clock. The names are those of the rows in Tuning, Power limits.
+        public const string CoreOffsetName = "NVIDIA core clock offset", MemoryOffsetName = "NVIDIA memory clock offset";
+        static readonly Regex Raised = new Regex("(" + CoreOffsetName + "|" + MemoryOffsetName + ") [1-9]");
+        public static bool GpuClockRaised(string values) { return Raised.IsMatch(values ?? ""); }
+    }
+}

@@ -47,7 +47,7 @@ Each core can have its own offset. Positive values are blocked, because they wou
 
 ![A tile for each CPU core](docs/screenshots/history-cores.png)
 
-**Laptop:** screen, graphics, battery and keyboard.
+**Laptop:** screen, graphics, battery, keyboard and system.
 
 ![The Laptop page](docs/screenshots/laptop.png)
 
@@ -203,7 +203,7 @@ The menu on the left has six places. Each setting is in one place only.
 | **Home** | The running mode, why it runs and what comes next, the mode buttons, temperatures of the last 30 minutes, CPU, GPU, fans, battery and screen |
 | **Automation** | What the laptop does in each situation, what each mode does, how a situation is recognised |
 | **Tuning** | Fans, Power limits, Undervolt |
-| **Laptop** | Screen, Graphics, Battery, Keyboard |
+| **Laptop** | Screen, Graphics, Battery, Keyboard, System (firmware settings, sleep and lid, ASUS services) |
 | **History** | Graphs and recordings, CPU cores |
 | **Settings** | App, Profiles, Updates, When something is wrong, Undo |
 
@@ -241,6 +241,7 @@ CPU, GPU and optional mid fan follow max(CPU, GPU temperature) with curves you e
 
 ### Power limits
 - **ASUS limits** (written through the ASUS ACPI interface, like G-Helper, with G-Helper's ranges): CPU sustained, slow-boost and fast-boost power (5–150 W), CPU temperature target (75–97 °C), GPU Dynamic Boost (5–25 W), the GPU's extra TGP (the range is worked out like G-Helper: the NVIDIA maximum minus the base TGP minus 25 W), GPU temperature target (75–87 °C) and the CPU/GPU power sharing values. Limits must rise from sustained to slow to fast, otherwise nothing is sent.
+- **NVIDIA clocks** (as in G-Helper, through NVIDIA's driver): core clock limit (400–2995 MHz), core clock offset and memory clock offset. The upper ends depend on the GPU: +400 / +1000 MHz on an RTX 5080 or 5090, +300 / +500 on a 5070 Ti, 4080 or 4090, +250 / +500 on others; the lower ends are -250 / -500. Only clock speeds are sent, never a voltage. They are sent once, again after sleep and after Eco, and not every 5 minutes, because each write wakes a sleeping GPU. Switching one off sets it back to the default. A graphics driver blue screen while an offset is raised counts as caused by it.
 - **CPU SMU limits** (like Universal x86 Tuning Utility): STAPM, slow and fast power, Tctl temperature, TDC and EDC current, capped at UXTU's highest preset for Fire Range (125 W sustained and slow, 145 W fast, 95 °C, 150–240 A). The card shows the limits the CPU works with right now, read from its PM table like G-Helper does. Because this laptop's firmware already controls the CPU power, the SMU limits are hidden and not sent unless you tick 'show anyway' (G-Helper also uses only one of the two).
 - Limits can be re-applied automatically; that waits for the start-up delay and stops after a suspected crash.
 
@@ -306,13 +307,23 @@ The **GPU mode** (MUX: Ultimate or Standard) with the **NVIDIA wake fallback**, 
 - **Games use the NVIDIA GPU** (in Automation, Games; off by default): each game RogControl detects gets 'High performance' in Settings > System > Display > Graphics, the same per-app setting Windows writes. A game picks its GPU when it starts, so this counts from the game's next start. Other options in that Windows value are kept. If you change a game's setting in Windows afterwards, your choice stays. Switching it off, or **Hand control back to Windows**, puts back the values from before. Nothing is written while dry run is on.
 - In **Standard** mode the laptop screen is always connected to the AMD GPU: the NVIDIA GPU renders the game and its frames are copied over. For a laptop screen driven only by the NVIDIA GPU (G-Sync, no copy), use **Ultimate** mode (restart needed).
 - **Eco** waits 3 minutes after a game, heavy work or an installation ends before it switches the NVIDIA GPU off, so a game that restarts or a launcher that starts the next program does not switch it off and on. RogControl does not switch Eco or the MUX while a game runs. If a game started while the NVIDIA GPU was off, a notice says it uses the AMD graphics until it is restarted.
+- **Before Eco switches the NVIDIA GPU off** (both off by default): close the programs that use it (asked first, ended after 3 seconds, so unsaved work in them is lost; Windows' own programs are left alone) and stop NVIDIA's two services. The services start again a few seconds after the GPU is back on, when Eco was refused and when RogControl closes.
 - The NVIDIA wake fallback counts any screen the NVIDIA GPU drives as healthy (for example when the main screen is a USB-C monitor on the AMD graphics).
 
 ### Screen and keyboard
 Colour values can be typed in. **Local dimming** (Mini-LED) appears when the panel reports it, with panel overdrive. **Variable refresh rate** keeps the Windows switch on, and **G-Sync / GPU mode** switches the MUX between Ultimate (G-Sync on the built-in screen) and Standard; it needs a restart. The **NVIDIA wake fallback** (on by default) handles the black screen after sleep in Ultimate mode: when the NVIDIA driver does not come back within about a minute after a wake, or the Windows log shows that this caused the last restart, RogControl sets Standard mode so the AMD graphics drive the screen from the next start (optionally it restarts Windows at once). Games still run on the NVIDIA GPU in Standard; switch back to Ultimate with the button. **Function keys (F1-F12)** (a choice is used at once): choose plain F keys for games (hold Fn for volume, brightness and the other functions), the laptop functions without Fn, or leave it to the keyboard (Fn+Esc). RogControl sets the choice again at start, after sleep, after a profile load and when dry run is turned off; nothing is sent while dry run is on or when the choice is 'leave as it is' (the default). If the firmware has no Fn lock setting, the keyboard already sends plain F keys, so 'plain F keys' needs nothing, and 'laptop functions' is done in software like G-Helper does it: F1-F11 pressed without Ctrl, Alt, Shift or Win run F1 mute, F2/F3 keyboard backlight, F5 next power mode, F6 Print Screen, F7/F8 screen brightness, F9 display switch (Win+P) and F10 touchpad on or off; F4, F11 and F12 stay F keys. The software remapping never runs in dry run. The card's status line says which way is used (firmware, software or not available). Keyboard lighting has a colour wheel (under the colour box it fills), typed values, brightness, presets, recent colours and saved favourites. Nothing is sent to the keyboard while dry run is on; the saved colour is sent when you turn dry run off.
 
+The keyboard card also sets the **animation speed** and switches the **backlight off** after a number of seconds without keyboard or mouse input, separately for plugged in and on battery (0 = never); the next input switches it on again.
+
+### System
+G-Helper's extras, in Laptop. They act at once, change nothing until you use them, and only log in dry run.
+
+- **Firmware settings** (each only when the firmware knows it): memory reserved for the AMD graphics (counts from the next restart), optimal display brightness (off, on, or on battery only), boot sound and status LEDs.
+- **Sleep and lid:** keep running with the lid closed while plugged in with an external screen; no network during Modern Standby; no PCIe power saving while plugged in; hibernate after a time asleep on battery. These are settings of the active Windows power plan. RogControl saves the values it finds before its first change, and brings them back when you untick a box or use **Hand control back to Windows**. The lid action also comes back when RogControl closes.
+- **ASUS services:** shows how many of the Armoury Crate and MyASUS background services run and stops or starts them all. Stopping also disables them, so they stay off after a restart; some Fn keys may stop working with them.
+
 ### Settings
-- **App:** language, start with Windows, hide to tray, polling interval, re-check interval.
+- **App:** language, start with Windows, hide to tray, always on top, polling interval, re-check interval.
 - **Language / Jazyk**: English or Slovak (Slovenčina). It applies at once and is saved; profiles do not change it. The log, the Diagnostics report, values you typed and a few status lines and messages stay English (some until their next update or a restart of RogControl).
 - **Start with Windows** creates a logon task that runs as administrator without a prompt. It starts `RogControl.Autostart.exe`, a small native program that removes .NET variables a normal user could set (`COR_`, `COMPlus_`, `DOTNET_`, `CORECLR_`) and then starts `RogControl.exe` from its own folder. An older task is created again at the next start. A local build without that file starts `RogControl.exe` directly, and the log warns about it.
 - **Updates:** RogControl's own updates and the prerequisites (.NET, PawnIO) installed with winget.

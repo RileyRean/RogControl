@@ -21,6 +21,11 @@ namespace RogControl.Services
         public const uint DEV_MID_FAN_SPEED = 0x00110031;
         public const uint DEV_MID_FAN_CURVE = 0x00110032;
         public const uint DEV_CHARGER_MODE = 0x0012006C;
+        // Extras (G-Helper AsusACPI.cs): memory for the AMD graphics, optimal display brightness, status LEDs (7 on, 0 off), boot sound.
+        public const uint DEV_VRAM = 0x000600C4;
+        public const uint DEV_OPTIMAL_BRIGHTNESS = 0x0005002A;
+        public const uint DEV_STATUS_LED = 0x000600C2;
+        public const uint DEV_BOOT_SOUND = 0x00130022;
 
         static readonly IntPtr Invalid = new IntPtr(-1);
         IntPtr _h = IntPtr.Zero;
@@ -53,14 +58,14 @@ namespace RogControl.Services
             return true;
         }
 
-        byte[] Call(uint method, byte[] args)
+        byte[] Call(uint method, byte[] args, int outSize = 16)
         {
             if (!IsOpen) return null;
             var inb = new byte[8 + args.Length];
             BitConverter.GetBytes(method).CopyTo(inb, 0);
             BitConverter.GetBytes((uint)args.Length).CopyTo(inb, 4);
             Array.Copy(args, 0, inb, 8, args.Length);
-            var outb = new byte[16];
+            var outb = new byte[outSize];
             uint ret;
             if (!DeviceIoControl(_h, CONTROL_CODE, inb, (uint)inb.Length, outb, (uint)outb.Length, out ret, IntPtr.Zero)) return null;
             return outb;
@@ -72,6 +77,14 @@ namespace RogControl.Services
             BitConverter.GetBytes(id).CopyTo(a, 0);
             var r = Call(DSTS, a);
             return r == null ? int.MinValue : BitConverter.ToInt32(r, 0) - 65536;
+        }
+
+        // The whole answer of a device that returns a list (G-Helper DeviceGetLarge), or null.
+        public byte[] DeviceGetBytes(uint id)
+        {
+            var a = new byte[12];
+            BitConverter.GetBytes(id).CopyTo(a, 0);
+            return Call(DSTS, a, 64);
         }
 
         public int DeviceSet(uint id, int value)

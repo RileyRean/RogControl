@@ -321,14 +321,13 @@ namespace RogControl
 
         AppSettings BuildSettings()
         {
-            var cur = _w.Engine.Settings;
             var t = new AppSettings();
             byte r, g, b;
             Hsv(_h, _s, _v, out r, out g, out b);
             t.KeyboardLightingEnabled = true;
             t.KeyboardR = r; t.KeyboardG = g; t.KeyboardB = b;
             t.KeyboardLightingMode = _w.rbKbBreathing.IsChecked == true ? "breathing" : _w.rbKbCycle.IsChecked == true ? "cycle" : _w.rbKbRainbow.IsChecked == true ? "rainbow" : _w.rbKbStrobe.IsChecked == true ? "strobe" : "static";
-            t.KeyboardSpeed = cur.KeyboardSpeed;
+            t.KeyboardSpeed = Math.Max(0, _w.cbKbSpeed.SelectedIndex);
             t.KeyboardSetBrightness = _w.chkKbBright.IsChecked == true;
             t.KeyboardBrightness = (int)_w.slKbBright.Value;
             return t;

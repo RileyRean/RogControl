@@ -218,6 +218,9 @@ namespace RogControl
             slKbBright.Value = Math.Max(0, Math.Min(3, s.KeyboardBrightness));
             txKbBrightVal.Text = ((int)slKbBright.Value).ToString();
             chkKbStart.IsChecked = s.KeyboardApplyOnStart;
+            cbKbSpeed.SelectedIndex = Math.Max(0, Math.Min(2, s.KeyboardSpeed));
+            tbKbOffAc.Text = s.BacklightOffPluggedSeconds.ToString();
+            tbKbOffBat.Text = s.BacklightOffBatterySeconds.ToString();
         }
 
         void LoadGeneral()
@@ -225,6 +228,8 @@ namespace RogControl
             var s = Engine.Settings;
             chkStartWin.IsChecked = s.StartWithWindows; chkStartMin.IsChecked = s.StartMinimized;
             chkCloseTray.IsChecked = s.CloseToTray;
+            chkTopmost.IsChecked = s.AlwaysOnTop;
+            Topmost = s.AlwaysOnTop;
             tbPoll.Text = s.PollSeconds.ToString();
             tbEnforce.Text = s.EnforceMinutes.ToString();
             btnMin.ToolTip = s.CloseToTray ? "Minimize to tray" : "Minimize";
@@ -316,12 +321,16 @@ namespace RogControl
             s.KeyboardSetBrightness = chkKbBright.IsChecked == true;
             s.KeyboardBrightness = (int)slKbBright.Value;
             s.KeyboardApplyOnStart = chkKbStart.IsChecked == true;
+            s.KeyboardSpeed = Math.Max(0, cbKbSpeed.SelectedIndex);
+            s.BacklightOffPluggedSeconds = I(tbKbOffAc, 0, 0, 3600);
+            s.BacklightOffBatterySeconds = I(tbKbOffBat, 0, 0, 3600);
         }
 
         void SaveGeneral(AppSettings s)
         {
             s.StartWithWindows = chkStartWin.IsChecked == true; s.StartMinimized = chkStartMin.IsChecked == true;
             s.CloseToTray = chkCloseTray.IsChecked == true;
+            s.AlwaysOnTop = chkTopmost.IsChecked == true;
             s.PollSeconds = I(tbPoll, 3, 1, 60);
             s.EnforceMinutes = I(tbEnforce, 10, 0, 1440);
         }
