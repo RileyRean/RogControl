@@ -4,9 +4,172 @@
 
 RogControl is a small Windows tray app built for the **ASUS ROG Strix G16 (G614PW)**; on other laptops it shows what their hardware supports (new, not yet tried on one). It puts power profiles, battery charging, fans, refresh rate and keyboard lighting into one dark window, and hands control back to Windows whenever you ask. It is written in C# with WPF on .NET 10.
 
-> This is a personal project. Features that talk to firmware, the CPU's SMU, the keyboard, fans or the network are verified only on the author's laptop, and recent changes have not all been compiled or tested yet. **Dry run is on by default**: nothing is written until you switch it off.
+> This is a personal project. Features that talk to firmware, the CPU's SMU, the keyboard, fans or the network are verified only on the author's laptop, and recent changes have not all been tried on a real laptop yet. **Dry run is on by default**: nothing is written until you switch it off.
+
+![RogControl's Home page while a game runs: Turbo, chosen by Auto, with temperatures, fans, battery and screen](docs/screenshots/home-turbo.png)
+
+**[Tour](#tour)** · **[Why](#why-it-exists)** · **[How it works](#how-it-works)** · **[FAQ](#faq)** · **[Install](#install-and-update)** · **[All features](#what-it-does)** · **[First run](#first-run)** · **[Troubleshooting](#troubleshooting)** · **[Build](#build)**
 
 What changed in each version is in [CHANGES.md](CHANGES.md). The projects RogControl builds on, and their licenses, are in [CREDITS.md](CREDITS.md).
+
+## Tour
+
+*The pictures show the real window, filled with made-up readings and a pretend game (`SampleGame`). They are not measurements, and the undervolt values are not a recommendation.*
+
+### It picks the mode, and says why
+Home always tells you which mode runs, the reason, and what happens next. In the picture at the top a game is running, so Auto chose Turbo. Here the game has ended and the laptop is quiet again. The coloured band under the graph shows which mode ran when.
+
+![Home in Silent: nothing demanding is running, and it goes to Turbo when a game or heavy work starts](docs/screenshots/home-silent.png)
+
+### One table decides what happens
+Each column is a situation, each row is something the laptop does in it. The column that applies now is marked. Change a cell, press **Apply**, and that is what happens from then on.
+
+![The Automation page: a table with the situations on battery, weak charger, everyday, gaming and heavy work](docs/screenshots/automation.png)
+
+### Fan curves you can drag or type
+The graph and the text boxes follow each other. The dashed line is the temperature right now, and the red area is where the fans always run at 100%.
+
+![The fan curve editor with the safety temperature marked](docs/screenshots/fans.png)
+
+### Undervolt per core, never above 0
+Each core can have its own offset. Positive values are blocked, because they would raise the voltage.
+
+![The Curve Optimizer page with one box per core, grouped by CCD](docs/screenshots/undervolt.png)
+
+<details>
+<summary><b>More pictures:</b> history, CPU cores, laptop settings, tray panel</summary>
+
+**History:** temperatures, clocks, load, power and fan speeds of the last hour, or a saved recording.
+
+![Graphs of temperature, clock, load and power](docs/screenshots/history-graphs.png)
+
+**CPU cores:** every core with its clock, load and temperature.
+
+![A tile for each CPU core](docs/screenshots/history-cores.png)
+
+**Laptop:** screen, graphics, battery and keyboard.
+
+![The Laptop page](docs/screenshots/laptop.png)
+
+**Tray panel:** a left click on the tray icon.
+
+<img src="docs/screenshots/tray-panel.png" alt="The tray panel with the mode, temperatures, profile and dry run" width="360">
+
+</details>
+
+## Why it exists
+
+A gaming laptop needs opposite things during a day: quiet and cool while you read, everything it has while you play. The switches for that are spread over Windows settings, the maker's app and separate tuning tools. RogControl puts them in one place and changes them for you.
+
+- **One program, because the parts affect each other.** For example, Windows locks the power mode while energy saver is on, so energy saver has to go off *before* the switch to Turbo. Separate tools do not know about each other; two of them that control the same fans or charge limit fight over it.
+- **It explains itself.** Automatic switching is only useful when you can see why it happened, so Home, Automation and the tray panel show the reason and what comes next.
+- **Trying it is safe.** Dry run is on until you switch it off: you can look at everything, and the log shows what it *would* have done.
+- **It gives back what it took.** **Settings, Undo** has one button that hands control back to Windows.
+
+## How it works
+
+Every few seconds (3 by default) RogControl goes through the same round:
+
+```mermaid
+flowchart LR
+    read["<b>Read</b><br/>temperatures, load,<br/>battery, charger"] --> look["<b>Recognise</b><br/>battery, weak charger,<br/>game, heavy work"]
+    look --> decide["<b>Decide</b><br/>your table in Automation,<br/>or the mode you picked"]
+    decide --> dry{"Dry run?"}
+    dry -- "on" --> log["Only write it<br/>in the log"]
+    dry -- "off" --> apply["<b>Apply</b><br/>power mode, energy saver,<br/>refresh rate, fans, charge limit"]
+    log --> show["<b>Show</b> the reason<br/>and what comes next"]
+    apply --> show
+    show --> read
+```
+
+1. **What is going on?** On battery or a weak charger comes first. Otherwise it looks for a running game (from your Steam library and game folders), heavy work such as rendering, or a high CPU or GPU load.
+2. **What should happen?** The table in Automation says. A mode you pick by hand (Silent, Balanced or Turbo) always wins, until you press Auto again.
+3. **Not too nervous.** Turbo starts about 12 seconds after a game or load begins; the way back waits 2 minutes, so a loading screen does not switch the laptop back and forth. Both times can be changed. Unplugging the charger or picking a mode by hand counts at once.
+4. **How it reaches the hardware.** Windows settings go through Windows. Fans, charge limit and GPU mode go through the ASUS driver that ASUS' own software uses. CPU temperature, undervolt and AMD power limits go through PawnIO, a signed driver.
+
+**Safety, in short:** when RogControl drives the fans, they go to 100% at the safety temperature whatever the curve says; fan writes stay locked until a self-test passes; an undervolt is never positive and waits 5 minutes after a start; and if the PC goes down with one active, the crash guard stops applying it until you say so.
+
+The parts of the program and how they connect are under [How it fits together](#how-it-fits-together).
+
+## FAQ
+
+<details>
+<summary><b>I installed it and nothing changes. Is it broken?</b></summary>
+
+No, **Dry run** is on. Switch it off at the bottom left of the window. Until then RogControl only writes `[DRYRUN]` lines into the log (Settings, When something is wrong).
+</details>
+
+<details>
+<summary><b>Does it work on my laptop?</b></summary>
+
+It is made for the ASUS ROG Strix G16 (G614PW) with a Ryzen 9 9955HX. On other laptops it checks at every start what the hardware has and hides the rest, but nobody has tried that on a real one yet. Fans, charge limit and function keys need an ASUS laptop; undervolt and CPU power limits need an AMD Ryzen. **Settings, App, What this laptop supports** shows what was found.
+</details>
+
+<details>
+<summary><b>Can I use it on an Intel processor?</b></summary>
+
+It is not supported. There is no undervolt and there are no CPU power limits for Intel.
+</details>
+
+<details>
+<summary><b>Do I have to remove Armoury Crate or G-Helper?</b></summary>
+
+You do not have to remove them, but do not let two programs control the same thing. Close the other one, or turn off its power mode, fan and charge limit control. Keep the ASUS System Control Interface installed: RogControl needs its driver.
+</details>
+
+<details>
+<summary><b>How is it different from G-Helper?</b></summary>
+
+G-Helper supports many more ASUS models and has been used by far more people. If you want something proven, use it. RogControl learned its ASUS commands from it, and adds the situation table, automatic energy saver switching, a per-core Curve Optimizer with an automatic stability test, and recordings. See [CREDITS.md](CREDITS.md).
+</details>
+
+<details>
+<summary><b>Why does it need administrator rights and a driver?</b></summary>
+
+Windows allows changes to power plans, firmware settings and the processor only to administrators. PawnIO is the signed driver that reads the CPU temperature and talks to the processor. Without it RogControl still starts, but has no CPU temperature, no linked fans, no undervolt and no AMD power limits.
+</details>
+
+<details>
+<summary><b>Can undervolting damage my laptop?</b></summary>
+
+RogControl only lowers the voltage, it never raises it. The real risk is a crash or freeze, which can cost you unsaved work. Start with -5 to -10, test for a day, and go down in small steps. The CPU forgets the values at every restart. There is no warranty, see [License](#license).
+</details>
+
+<details>
+<summary><b>Why did it switch to Turbo when I was not playing?</b></summary>
+
+Home says why. Usually it is heavy work, an installation or update, or a load above the limit. The lists and limits are in **Automation, How a situation is recognised**. To stop it for now, pick Silent or Balanced by hand.
+</details>
+
+<details>
+<summary><b>My game was not recognised.</b></summary>
+
+Games are found in your Steam library and a few usual folders. Add its folder or program name in **Automation, How a situation is recognised, Games**. A high load switches to Turbo even without that.
+</details>
+
+<details>
+<summary><b>What happens when I close it?</b></summary>
+
+The X hides it in the tray and it keeps working. **Exit** in the tray menu ends it: the boost values from before are put back and the fans go back to the laptop's own control. An undervolt or power limits already sent stay until Windows restarts, so use **Settings, Undo** first if you want those gone as well (power limits need the restart).
+</details>
+
+<details>
+<summary><b>Windows SmartScreen warns about the setup.</b></summary>
+
+The setup is not signed with a paid certificate. Choose **More info**, **Run anyway**. Each release also has a `.sha256` file, so you can check that the download is complete and unchanged.
+</details>
+
+<details>
+<summary><b>Does it send data anywhere?</b></summary>
+
+There is no account and no telemetry. It goes online for updates: winget looks for .NET and PawnIO updates once a day (can be switched off), and GitHub is asked for a new RogControl only if you turn that on or press **Check now**. y-cruncher is downloaded only when you ask for it. Settings, logs and recordings stay in `%ProgramData%\RogControl`.
+</details>
+
+<details>
+<summary><b>How do I remove it cleanly?</b></summary>
+
+Press **Hand control back to Windows** (Settings, Undo), then uninstall it in Windows Settings, Apps, Installed apps.
+</details>
 
 ## Requirements
 - An **AMD Ryzen** processor. RogControl is built for AMD only (made on the Ryzen 9 9955HX of the G614PW): the CPU section, Curve Optimizer, SMU power limits, chip quality and the y-cruncher download use AMD's SMU, CPPC registers and Zen builds. There is no Intel support.
@@ -21,13 +184,13 @@ What changed in each version is in [CHANGES.md](CHANGES.md). The projects RogCon
    - **Moving from an unzipped copy:** close it first (right-click the tray icon, **Exit**), then run the setup. Settings and profiles are kept, because they are in `%ProgramData%\RogControl`. If you use Start with Windows, start the installed RogControl once with dry run off, so that it points to the new folder; then the old folder can go.
    - **Uninstall** in Windows Settings, Apps, Installed apps. It removes the program, the shortcuts and the autostart task, and asks whether to delete the settings too (No by default). Use **Hand control back to Windows** (Settings, Undo) before you uninstall.
    - **Without the setup:** download `RogControl.zip`, unzip it to `C:\Program Files\RogControl` (recommended: only administrators can change files there), or at least to a folder of its own; not straight into Downloads or a folder with other programs, because an update replaces the folder's contents. RogControl runs as administrator, so the starter locks a folder of its own that other programs could change (only administrators may write) and warns when it cannot. Start `RogControl.exe` (not `RogControl.App.exe`). The first start installs the .NET 10 Desktop Runtime and PawnIO with winget if they are missing; a small window shows what is being installed.
-2. In **Settings, Updates**, open **Update settings**, enter the repository (`RileyRean/RogControl`) and a read-only access token (the repository is private), choose how often to check, and press **Save update settings**. The token box hides what you type.
+2. Updates: **Settings, Updates, Check now** works right after the install. To check by itself, open **Update settings**, choose how often, and press **Save update settings**. The access token can stay empty; it is only needed if you point RogControl at a private repository. The token box hides what you type.
 3. **Check now** looks at the latest release. **Install update** downloads it, checks the checksum (and the signature, once the version carries a release key; see Publishing a release), closes RogControl, keeps your old version in `<folder>.previous`, copies the new files and starts it again through `RogControl.exe`, which first installs anything the new version needs (for example a newer .NET). Nothing is downloaded or installed while dry run is on. Pre-release versions are never offered.
 4. **Prerequisites** (Settings, Updates) shows the .NET and PawnIO versions, the last winget check and updates waiting for the next start. **Look for updates now** asks winget at once; **Install updates now** restarts RogControl through the starter and installs them. Dry run does not apply to prerequisites, because they change no laptop setting.
 
 **Updating from version 18 or older (.NET 8):** use Install update as usual. The old updater starts `RogControl.exe`, which is now the starter, so the .NET 10 Desktop Runtime is installed with winget before the new version starts. If winget cannot install it, the starter says so and shows the command to run; the previous version stays in `<folder>.previous`.
 
-The token is stored as plain text in `settings.json`, so use a token that can only read.
+If you use a token, it is stored as plain text in `settings.json`, so use one that can only read.
 
 ## What it does
 
