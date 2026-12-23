@@ -125,8 +125,11 @@ namespace RogControl.Services
                 if (t != null && t.RunningCore.HasValue)
                 {
                     var c = t.Cores.FirstOrDefault(x => x.Core == t.RunningCore.Value);
-                    bool pcDown = t.RunningBootUtc.HasValue ? TuningGuard.OtherBoot(t.RunningBootUtc.Value) : t.RunningSince.ToUniversalTime() < TuningGuard.BootUtc.AddMinutes(-1);
-                    if (c != null && pcDown)
+                    bool pcDown = t.RunningBootUtc.HasValue ? TuningGuard.OtherBoot(t.RunningBootUtc.Value, t.RunningSince) : t.RunningSince.ToUniversalTime() < TuningGuard.BootUtc.AddMinutes(-1);
+                    // Every crash during a step counts against the value under test, whatever Windows recorded. Only when Windows
+                    // shut down normally (RogControl had been ended during the step) is the value tested again.
+                    bool normal = pcDown && TuningGuard.LastStop == CrashCause.None;
+                    if (c != null && pcDown && !normal)
                     {
                         Fail(t, c, t.RunningValue, "the PC crashed, froze or restarted");
                         t.WaitingAfterCrash = true;
@@ -452,7 +455,7 @@ namespace RogControl.Services
             if (t.WaitingAfterCrash)
             {
                 // The crash is explained by the test; the crash guard may let other tuning run again.
-                TuningGuard.Clear();
+                TuningGuard.Clear("test");
                 t.WaitingAfterCrash = false;
             }
             RunTune();
@@ -481,6 +484,8 @@ namespace RogControl.Services
                 Thread.Sleep(500);
             }
             if (r == null) Log.Info("CPU test: Curve Optimizer set back to " + string.Join(" ", vals));
+            // While test values may still be on the CPU, a crash keeps counting as one of the test.
+            if (r == null) TuningGuard.Testing("");
             else Log.Warn("CPU test: Curve Optimizer NOT fully set back to " + string.Join(" ", vals) + " (" + r + "). The test values stay active until the PC restarts or the undervolt is applied again.");
         }
 
@@ -568,6 +573,7 @@ namespace RogControl.Services
             t.RunningValue = value;
             t.RunningSince = DateTime.Now;
             t.RunningBootUtc = TuningGuard.BootUtc;
+            TuningGuard.Testing("core " + (c.Core + 1) + " at " + value);
             Save();
             var since = DateTime.UtcNow;
             string sent = UndervoltService.SendVector(vec, _e.Settings);

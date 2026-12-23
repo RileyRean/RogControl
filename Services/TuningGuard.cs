@@ -3,6 +3,9 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Linq;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace RogControl.Services
 {
@@ -12,28 +15,36 @@ namespace RogControl.Services
     //    across a normal shut down, so the app start is the safer clock).
     // 2) Crash guard: a marker file is written when values are sent to the CPU or firmware. The SMU and the firmware keep
     //    negative Curve Optimizer values and power limits until Windows restarts, also after RogControl closed, so the
-    //    marker stays while any of them is active: it is removed when nothing RogControl sent is active any more, or when
-    //    Windows shuts down or restarts normally. A normal exit with values still active leaves it with an 'exited' line;
-    //    at the next Windows start the System log then decides (Kernel-Power 41 or EventLog 6008 after that exit = crash).
+    //    marker stays while any of them is active and is removed when nothing RogControl sent is active any more. A normal exit
+    //    adds an 'exited' line and a Windows shut down an 'ending' line (another program may still cancel that shut down).
     //    A marker from this Windows start (app restarted, for example by the updater) is never a crash: its 'active' line
-    //    says what is still on the CPU. If the marker is still there after Windows has restarted without a normal shut
-    //    down, the PC went down while the values were active (crash, freeze, power button), so nothing is applied
-    //    automatically until the user confirms in Tuning, Undervolt.
+    //    says what is still on the CPU. A marker of an earlier start is judged from the Windows System log (CrashRules): what
+    //    Windows wrote at the start that followed says whether that session ended normally, and if not, what points to the
+    //    tuning, to the graphics driver or to nothing in particular.
+    // 3) After a crash the values that were active are not applied automatically until the user answers in Tuning, Undervolt.
+    //    One exception: a graphics driver blue screen lets them apply again once, unless there was another crash in the last
+    //    7 days or a Curve Optimizer test was running. Every crash is kept in tuning-history.json.
     public static class TuningGuard
     {
         static readonly DateTime AppStartUtc = Process.GetCurrentProcess().StartTime.ToUniversalTime();
         static readonly object Gate = new object();
-        static bool _checked, _suspect;
-        static DateTime _suspectAt;
+        static bool _checked;
+        // What was active at the crash the user has not answered yet: only that is held back.
+        static bool _suspectCurve, _suspectLimits;
+        static CrashRecord _suspect;
+        static CrashCause? _lastStop;
 
         // What RogControl sent in this Windows start and is still active. Curve Optimizer: _curveAll after a negative
         // all-core value (cleared by 0 on every core), CurveCores for negative per-core values (key: the SMU core mask).
         // Power limits (SMU or ASUS firmware) stay until the next restart, so _limits is never cleared while Windows runs.
         public const uint AllCores = 0xFFFFFFFF;
         static bool _curveAll, _limits, _windowsEnding;
-        static readonly HashSet<uint> CurveCores = new HashSet<uint>();
+        static readonly Dictionary<uint, int> CurveCores = new Dictionary<uint, int>();
         static readonly HashSet<uint> ZeroCores = new HashSet<uint>();
-        // The 'active' line last written to the marker (null = no marker written by this process, or removed).
+        // For the crash history: the values in words, since when the curve is as it is, and the Curve Optimizer test step.
+        static string _allText = "", _limitsText = "", _test = "";
+        static DateTime _curveSince = DateTime.UtcNow;
+        // The marker text last written, without its times (null = no marker written by this process, or removed).
         static string _written;
 
         static bool ActiveLocked { get { return _curveAll || CurveCores.Count > 0 || _limits; } }
@@ -46,6 +57,9 @@ namespace RogControl.Services
         // Kept until the user confirms, so a later normal shut down cannot clear the suspicion (that would allow
         // crash, safe boot, normal exit, crash again ... instead of stopping after the first crash).
         static string CrashPath { get { return Path.Combine(Log.Dir, "tuning-crash.txt"); } }
+
+        static string HistoryPath { get { return Path.Combine(Log.Dir, "tuning-history.json"); } }
+        static readonly JsonSerializerOptions Json = new JsonSerializerOptions { Converters = { new JsonStringEnumConverter() } };
 
         public static DateTime BootUtc { get { return DateTime.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64); } }
 
@@ -61,13 +75,19 @@ namespace RogControl.Services
 
         public static bool DelayPassed(int minutes) { return MinutesSinceStart >= minutes; }
 
-        // True when the last session with active undervolt or limits ended without RogControl closing normally.
-        public static bool SuspectedCrash
-        {
-            get { Check(); lock (Gate) return _suspect; }
-        }
+        // True while a crash with active undervolt or limits waits for the user's answer.
+        public static bool SuspectedCrash { get { Check(); lock (Gate) return _suspect != null; } }
+        public static bool CurveSuspected { get { Check(); lock (Gate) return _suspectCurve; } }
+        public static bool LimitsSuspected { get { Check(); lock (Gate) return _suspectLimits; } }
+        // The crash that waits for an answer, or null.
+        public static CrashRecord Suspect { get { Check(); lock (Gate) return _suspect; } }
+        public static DateTime SuspectedAt { get { var c = Suspect; return c == null ? DateTime.MinValue : c.AtUtc.ToLocalTime(); } }
 
-        public static DateTime SuspectedAt { get { Check(); lock (Gate) return _suspectAt; } }
+        // How the last Windows session with values active ended, or null when no values were active then.
+        public static CrashCause? LastStop { get { Check(); lock (Gate) return _lastStop; } }
+
+        // Since when the Curve Optimizer values on the CPU are what they are now.
+        public static DateTime CurveSinceUtc { get { Check(); lock (Gate) return _curveSince; } }
 
         static void Check()
         {
@@ -77,135 +97,266 @@ namespace RogControl.Services
                 _checked = true;
                 try
                 {
-                    if (File.Exists(CrashPath))
-                    {
-                        // A crash found in an earlier session that the user has not confirmed yet.
-                        _suspect = true;
-                        _suspectAt = ReadTime(CrashPath).ToLocalTime();
-                        Log.Warn("Crash guard: still waiting for your confirmation after the crash of " + _suspectAt.ToString("yyyy-MM-dd HH:mm") + ". Nothing is applied automatically until you confirm in Tuning, Undervolt.");
-                    }
+                    // A crash found in an earlier session that the user has not answered yet.
+                    if (File.Exists(CrashPath)) ReadSuspect();
                     if (!File.Exists(MarkerPath)) return;
-                    DateTime? boot, exited;
-                    string active;
-                    DateTime armed = ReadMarker(MarkerPath, out boot, out active, out exited);
-                    // Written during an earlier Windows start: the previous session did not end with a normal Windows shut down.
-                    // The boot time tells it apart even when the PC restarted seconds after the write; markers of older
-                    // versions have no boot time and are judged by the write time.
-                    bool down = boot.HasValue ? OtherBoot(boot.Value) : armed < BootUtc.AddMinutes(-1);
-                    if (!down)
-                    {
-                        // Same Windows start (RogControl was closed or restarted, for example by the updater): not a crash.
-                        // The values RogControl sent before are still on the CPU. A marker without an 'active' line comes
-                        // from an older version, which removed it at every normal exit: assume both kinds are active.
-                        if (active == null) { _curveAll = true; _limits = true; }
-                        else
-                        {
-                            if (active.IndexOf("curve", StringComparison.Ordinal) >= 0) _curveAll = true;
-                            if (active.IndexOf("limits", StringComparison.Ordinal) >= 0) _limits = true;
-                        }
-                        if (ActiveLocked)
-                        {
-                            Log.Info("Crash guard: still active from earlier in this Windows start: " + ActiveText() + "; the marker stays until Windows restarts or they are set back");
-                            WriteMarker(null);
-                        }
-                        else DeleteMarker();
-                        return;
-                    }
-                    if (_suspect) return;
-                    if (exited.HasValue)
-                    {
-                        // RogControl closed normally with values active, and Windows went on without it. A normal shut down
-                        // leaves no Kernel-Power 41 or EventLog 6008; when the log cannot be read, it counts as a crash.
-                        string why;
-                        if (!UnexpectedShutdownSince(exited.Value, out why))
-                        {
-                            Log.Info("Crash guard: RogControl closed normally at " + exited.Value.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + " with undervolt or power limits active, and Windows shut down normally afterwards (" + why + "): no crash");
-                            DeleteMarker();
-                            return;
-                        }
-                        Log.Warn("Crash guard: RogControl had closed normally with undervolt or power limits active, but Windows did not shut down normally afterwards (" + why + ")");
-                    }
-                    _suspect = true;
-                    _suspectAt = armed.ToLocalTime();
-                    File.WriteAllText(CrashPath, armed.ToString("o", CultureInfo.InvariantCulture));
-                    Log.Warn("Crash guard: undervolt or power limits were active when Windows last stopped (" + _suspectAt.ToString("yyyy-MM-dd HH:mm") + ") and Windows did not shut down normally. Nothing is applied automatically until you confirm in Tuning, Undervolt.");
+                    var m = ReadMarker(MarkerPath);
+                    // Written during an earlier Windows start? Markers of very old versions have no boot time and are judged by
+                    // the write time.
+                    bool down = m.Boot.HasValue ? CrashRules.OtherBoot(m.Boot.Value, m.Armed, BootUtc, Uptime) : m.Armed < BootUtc.AddMinutes(-1);
+                    // A marker without an 'active' line comes from an older version: assume both kinds are active.
+                    bool curve = m.Active == null || m.Active.Contains("curve"), limits = m.Active == null || m.Active.Contains("limits");
+                    if (down) Judge(m, curve, limits);
+                    else Resume(m, curve, limits);
                 }
                 catch (Exception ex) { Log.Warn("Crash guard check failed: " + ex.Message); }
             }
         }
 
+        // Same Windows start (RogControl was closed or restarted, for example by the updater): not a crash. The values
+        // RogControl sent before are still on the CPU, unless the PC was off in between (Fast Startup, hibernation).
+        static void Resume(Marker m, bool curve, bool limits)
+        {
+            if (m.Closed.HasValue && PoweredOffSince(m.Closed.Value))
+            {
+                Log.Info("Crash guard: the PC was off since RogControl closed, so the CPU has forgotten the values; marker removed");
+                DeleteMarker();
+                return;
+            }
+            _curveAll = curve;
+            _limits = limits;
+            _allText = m.CurveText;
+            _limitsText = m.LimitsText;
+            _curveSince = m.Since ?? m.Armed;
+            if (ActiveLocked)
+            {
+                Log.Info("Crash guard: still active from earlier in this Windows start: " + ActiveText() + "; the marker stays until Windows restarts or they are set back");
+                WriteMarker(null);
+            }
+            else DeleteMarker();
+        }
+
+        // Windows started again since the marker was written: how did that session end?
+        static void Judge(Marker m, bool curve, bool limits)
+        {
+            DateTime last = m.Closed.HasValue && m.Closed.Value > m.Armed ? m.Closed.Value : m.Armed;
+            var events = ReadEvents(last);
+            var start = events == null ? null : CrashRules.NextStart(events, last);
+            var v = CrashRules.Judge(events, last, m.Ending, false);
+            // A fatal processor error is written at the start after the crash.
+            if (v.Cause != CrashCause.None && WheaBetween(m.Since ?? m.Armed, start.HasValue ? start.Value.AddMinutes(15) : DateTime.UtcNow) == true)
+                v = CrashRules.Judge(events, last, m.Ending, true);
+            _lastStop = v.Cause;
+            if (v.Cause == CrashCause.None)
+            {
+                Log.Info("Crash guard: undervolt or power limits were active, and Windows shut down normally: no crash");
+                DeleteMarker();
+                return;
+            }
+            var c = new CrashRecord
+            {
+                AtUtc = v.AtUtc, Cause = v.Cause, Bugcheck = v.Bugcheck, ProcessorError = v.ProcessorError, Test = m.Test.Length > 0,
+                Values = string.Join("; ", new[] { curve ? "Curve Optimizer " + m.CurveText : "", limits ? "power limits " + m.LimitsText : "", m.Test.Length > 0 ? "test of " + m.Test : "" }.Select(x => x.Trim()).Where(x => x.Length > 0))
+            };
+            string what = "Crash guard: the PC went down around " + c.AtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + " with " + c.Values + " active. Cause: " + c.Cause
+                + (c.Bugcheck != 0 ? ", blue screen 0x" + c.Bugcheck.ToString("X") : "") + (c.ProcessorError ? ", processor hardware error in the Windows log" : "") + (v.LogRead ? "" : ", the Windows log did not help") + ". ";
+            var history = ReadHistory();
+            c.Passed = CrashRules.FreePass(v, c.Test, history);
+            bool saved = AddHistory(history ?? new List<CrashRecord>(), c); // an unreadable file starts again, without a free pass
+            // Without a record the next crash would get a free pass too.
+            if (c.Passed && saved)
+            {
+                Log.Warn(what + "The values may be applied again this once; another crash within " + CrashRules.PassDays + " days holds them back.");
+                DeleteMarker();
+                return;
+            }
+            c.Passed = false;
+            _suspectCurve |= curve;
+            _suspectLimits |= limits;
+            _suspect = c;
+            Log.Warn(what + "They are not applied automatically until you answer in Tuning, Undervolt.");
+            WriteSuspect();
+            // Only after the record is on the disk; otherwise the next start judges the marker again.
+            DeleteMarker();
+        }
+
+        static void WriteSuspect()
+        {
+            ConfigService.WriteAtomic(CrashPath, _suspect.AtUtc.ToString("o", CultureInfo.InvariantCulture) + Environment.NewLine
+                + ActiveLine(_suspectCurve, _suspectLimits) + Environment.NewLine + "record " + JsonSerializer.Serialize(_suspect, Json));
+        }
+
+        // Older versions wrote the time only: then everything is held back.
+        static void ReadSuspect()
+        {
+            _suspectCurve = _suspectLimits = true;
+            string[] lines = File.ReadAllLines(CrashPath);
+            _suspect = new CrashRecord { AtUtc = lines.Length > 0 ? Time(lines[0]) ?? File.GetLastWriteTimeUtc(CrashPath) : File.GetLastWriteTimeUtc(CrashPath) };
+            string active = lines.FirstOrDefault(l => l.StartsWith("active", StringComparison.Ordinal)), record = lines.FirstOrDefault(l => l.StartsWith("record ", StringComparison.Ordinal));
+            if (active != null && (active.Contains("curve") || active.Contains("limits"))) { _suspectCurve = active.Contains("curve"); _suspectLimits = active.Contains("limits"); }
+            try { if (record != null) _suspect = JsonSerializer.Deserialize<CrashRecord>(record.Substring(7), Json) ?? _suspect; }
+            catch (JsonException ex) { Log.Debug("Crash guard record: " + ex.Message); }
+            Log.Warn("Crash guard: still waiting for your answer after the crash of " + _suspect.AtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + ". The values active then are not applied automatically until you answer in Tuning, Undervolt.");
+        }
+
+        // ---------- crash history ----------
+
+        // Oldest first; null when the file is there but cannot be read.
+        static List<CrashRecord> ReadHistory()
+        {
+            try
+            {
+                if (!File.Exists(HistoryPath)) return new List<CrashRecord>();
+                var l = JsonSerializer.Deserialize<List<CrashRecord>>(File.ReadAllText(HistoryPath), Json);
+                return l == null || l.Contains(null) ? null : l;
+            }
+            catch (Exception ex) { Log.Warn("Crash history could not be read: " + ex.Message); return null; }
+        }
+
+        static bool AddHistory(List<CrashRecord> history, CrashRecord c)
+        {
+            history.Add(c);
+            while (history.Count > 20) history.RemoveAt(0);
+            return SaveHistory(history);
+        }
+
+        static bool SaveHistory(List<CrashRecord> history)
+        {
+            try { ConfigService.WriteAtomic(HistoryPath, JsonSerializer.Serialize(history, Json)); _history = history; return true; }
+            catch (Exception ex) { Log.Warn("Crash history not saved: " + ex.Message); return false; }
+        }
+
+        static List<CrashRecord> _history;
+
+        // The PC crashes with values active, newest first.
+        public static List<CrashRecord> History
+        {
+            get
+            {
+                Check();
+                lock (Gate)
+                {
+                    if (_history == null) _history = ReadHistory() ?? new List<CrashRecord>();
+                    return _history.AsEnumerable().Reverse().ToList();
+                }
+            }
+        }
+
+        // The last crash after which the values were allowed to apply again, until the user closes that notice.
+        public static CrashRecord PassNotice
+        {
+            get { var c = History.FirstOrDefault(); return c != null && c.Passed && !c.Seen ? c : null; }
+        }
+
+        public static void ClosePassNotice()
+        {
+            Check();
+            lock (Gate)
+            {
+                var h = ReadHistory();
+                if (h == null) return;
+                foreach (var c in h.Where(x => x.Passed)) c.Seen = true;
+                SaveHistory(h);
+            }
+        }
+
+        // ---------- Windows log ----------
+
+        static TimeSpan Uptime { get { return TimeSpan.FromMilliseconds(Environment.TickCount64); } }
+
         static string Wevtutil { get { return Path.Combine(Environment.SystemDirectory, "wevtutil.exe"); } }
 
-        static string Iso(DateTime utc) { return utc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.000Z", CultureInfo.InvariantCulture); }
+        static string Iso(DateTime utc) { return utc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture); }
 
-        // True when the System log has an unexpected shut down (Kernel-Power 41 or EventLog 6008, both written at the next
-        // start) between the exit and a little after this start, or when the log cannot be read (fail closed).
-        static bool UnexpectedShutdownSince(DateTime exitedUtc, out string why)
+        // The XML form is not translated, unlike the text form. Null when the log could not be read.
+        static List<SystemEvent> Query(string which, DateTime fromUtc, DateTime? toUtc, int count)
         {
-            string span = " and TimeCreated[@SystemTime>='" + Iso(exitedUtc.AddMinutes(-1)) + "' and @SystemTime<='" + Iso(BootUtc.AddMinutes(15)) + "']";
-            var checks = new[] { new[] { "Microsoft-Windows-Kernel-Power", "41" }, new[] { "EventLog", "6008" } };
-            foreach (var c in checks)
+            string filter = "*[System[(" + which + ") and TimeCreated[@SystemTime>='" + Iso(fromUtc) + "'" + (toUtc.HasValue ? " and @SystemTime<='" + Iso(toUtc.Value) + "'" : "") + "]]]";
+            try
             {
-                string filter = "*[System[Provider[@Name='" + c[0] + "'] and (EventID=" + c[1] + ")" + span + "]]";
                 string output;
-                int code;
-                try { code = Proc.Run(Wevtutil, "qe System /q:\"" + filter + "\" /c:1 /f:xml", out output, 10000); }
-                catch (Exception ex) { why = "the Windows log could not be read: " + ex.Message; return true; }
-                if (code != 0) { why = "the Windows log could not be read (wevtutil " + code + ")"; return true; }
-                // The XML form is not translated, unlike the text form.
-                if (output != null && output.IndexOf("<Event", StringComparison.Ordinal) >= 0) { why = c[0] + " event " + c[1] + " in the Windows log"; return true; }
+                int code = Proc.Run(Wevtutil, "qe System /q:\"" + filter + "\" /c:" + count + " /f:xml", out output, 10000);
+                if (code == 0) return CrashRules.Parse(output);
+                Log.Warn("Crash guard: the Windows log could not be read (wevtutil " + code + ")");
             }
-            why = "no unexpected shut down in the Windows log";
-            return false;
+            catch (Exception ex) { Log.Warn("Crash guard: the Windows log could not be read: " + ex.Message); }
+            return null;
         }
 
-        // True when bootUtc (a BootUtc saved earlier) belongs to another Windows start than this one. A few seconds are
-        // allowed for clock corrections; a restart takes far longer than that.
-        public static bool OtherBoot(DateTime bootUtc)
+        // Windows starts, unexpected shut downs and blue screens, oldest first.
+        static List<SystemEvent> ReadEvents(DateTime sinceUtc)
         {
-            return Math.Abs((bootUtc.ToUniversalTime() - BootUtc).TotalSeconds) > 10;
+            return Query("(Provider[@Name='" + CrashRules.KernelPower + "'] and EventID=41) or (Provider[@Name='" + CrashRules.EventLogSource + "'] and (EventID=6005 or EventID=6008))"
+                + " or (Provider[@Name='" + CrashRules.BlueScreen + "'] and EventID=1001)", sinceUtc, null, 200);
         }
 
-        // Marker format: the write time, then "boot <BootUtc>" on a second line (older versions wrote the time only),
-        // "active <curve> <limits>" (what is still on the CPU; missing in older versions) and, after a normal exit with values
-        // still active, "exited <time>".
-        static DateTime ReadMarker(string path, out DateTime? boot, out string active, out DateTime? exited)
+        // Processor errors only (18 fatal, 19 corrected), as in the Curve Optimizer test. Null when the log could not be read.
+        public static bool? WheaBetween(DateTime fromUtc, DateTime toUtc)
         {
-            boot = null;
-            exited = null;
-            active = null;
+            var l = Query("Provider[@Name='Microsoft-Windows-WHEA-Logger'] and (EventID=18 or EventID=19)", fromUtc, toUtc, 1);
+            return l == null ? (bool?)null : l.Count > 0;
+        }
+
+        // Kernel-Boot 27 is written at every start, also after Fast Startup and hibernation, where the uptime keeps counting.
+        static bool PoweredOffSince(DateTime utc)
+        {
+            var l = Query("Provider[@Name='Microsoft-Windows-Kernel-Boot'] and EventID=27", utc, null, 1);
+            return l != null && l.Count > 0;
+        }
+
+        // True when a note written at writtenUtc, with the BootUtc of that moment, belongs to an earlier Windows start.
+        public static bool OtherBoot(DateTime bootUtc, DateTime writtenUtc)
+        {
+            return CrashRules.OtherBoot(bootUtc.ToUniversalTime(), writtenUtc.ToUniversalTime(), BootUtc, Uptime);
+        }
+
+        // ---------- marker ----------
+
+        // Marker format: the write time, then one line each: "boot <BootUtc>", "active [curve] [limits]" (what is still on the
+        // CPU), "since <time>", "curve <text>", "limits <text>", "test <text>" and "exited <time>" or "ending <time>".
+        sealed class Marker
+        {
+            public DateTime Armed;
+            public DateTime? Boot, Since, Closed;
+            public bool Ending;
+            public string Active, CurveText = "", LimitsText = "", Test = "";
+        }
+
+        static DateTime? Time(string s)
+        {
             DateTime t;
+            return DateTime.TryParse(s.Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out t) ? t : (DateTime?)null;
+        }
+
+        static Marker ReadMarker(string path)
+        {
+            var m = new Marker();
             string[] lines = File.ReadAllLines(path);
             foreach (string l in lines)
             {
                 string x = l.Trim();
-                if (x == "active" || x.StartsWith("active ", StringComparison.Ordinal)) { active = x.Substring(6); continue; }
-                if (x.StartsWith("exited ", StringComparison.Ordinal))
+                int space = x.IndexOf(' ');
+                string rest = space < 0 ? "" : x.Substring(space + 1);
+                switch (space < 0 ? x : x.Substring(0, space))
                 {
-                    if (DateTime.TryParse(x.Substring(7), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out t)) exited = t;
-                    continue;
+                    case "boot": m.Boot = Time(rest); break;
+                    case "active": m.Active = rest; break;
+                    case "since": m.Since = Time(rest); break;
+                    case "curve": m.CurveText = rest; break;
+                    case "limits": m.LimitsText = rest; break;
+                    case "test": m.Test = rest; break;
+                    case "exited":
+                    case "ending": m.Closed = Time(rest); m.Ending = rest.Length > 0 && x.StartsWith("ending", StringComparison.Ordinal); break;
                 }
-                if (!x.StartsWith("boot ", StringComparison.Ordinal)) continue;
-                if (DateTime.TryParse(x.Substring(5), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out t)) boot = t;
             }
-            if (lines.Length == 0 || !DateTime.TryParse(lines[0].Trim(), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out t))
-                t = File.GetLastWriteTimeUtc(path);
-            return t;
+            m.Armed = (lines.Length == 0 ? null : Time(lines[0])) ?? File.GetLastWriteTimeUtc(path);
+            return m;
         }
 
-        static DateTime ReadTime(string path)
+        // Automatic power limits are allowed when the delay has passed and no crash with power limits waits for an answer.
+        public static bool LimitsAllowed(bool crashGuardOn, int delayMinutes)
         {
-            DateTime t;
-            string text = File.ReadAllText(path).Trim();
-            if (!DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out t))
-                t = File.GetLastWriteTimeUtc(path);
-            return t;
-        }
-
-        // Automatic apply (at start, after sleep, timers) is allowed when the delay has passed and no crash is suspected.
-        public static bool AutoAllowed(bool crashGuardOn, int delayMinutes)
-        {
-            if (crashGuardOn && SuspectedCrash) return false;
+            if (crashGuardOn && LimitsSuspected) return false;
             return DelayPassed(delayMinutes);
         }
 
@@ -224,8 +375,12 @@ namespace RogControl.Services
             Check();
             lock (Gate)
             {
-                if (key == AllCores) { _curveAll = true; CurveCores.Clear(); ZeroCores.Clear(); }
-                else { CurveCores.Add(key); ZeroCores.Remove(key); }
+                string before = CurveText();
+                int old;
+                bool same = CurveCores.TryGetValue(key, out old) && old == counts;
+                if (key == AllCores) { _curveAll = true; _allText = "all cores " + counts.ToString(CultureInfo.InvariantCulture); CurveCores.Clear(); ZeroCores.Clear(); }
+                else { CurveCores[key] = counts; ZeroCores.Remove(key); AllReplaced(); }
+                if (key == AllCores ? before != CurveText() : !same) _curveSince = DateTime.UtcNow;
                 Update();
             }
         }
@@ -241,24 +396,51 @@ namespace RogControl.Services
                 else
                 {
                     CurveCores.Remove(key);
-                    if (_curveAll)
-                    {
-                        ZeroCores.Add(key);
-                        if (ZeroCores.Count >= Math.Max(1, CpuTopology.Cores.Count)) { _curveAll = false; ZeroCores.Clear(); }
-                    }
+                    if (_curveAll) { ZeroCores.Add(key); AllReplaced(); }
                 }
                 Update();
             }
         }
 
+        // Under Gate: every core has got its own value since the all-core one, so that one is gone.
+        static void AllReplaced()
+        {
+            if (_curveAll && ZeroCores.Count + CurveCores.Count >= Math.Max(1, CpuTopology.Cores.Count)) { _curveAll = false; ZeroCores.Clear(); }
+        }
+
         // Before a power limit goes to the SMU or the ASUS firmware: active until Windows restarts.
-        public static void LimitsSending()
+        // values: the limits in words, for the crash history (null = keep the last text).
+        public static void LimitsSending(string values = null)
         {
             Check();
             lock (Gate)
             {
                 _limits = true;
+                if (values != null) _limitsText = values;
                 Update();
+            }
+        }
+
+        // No limit of the first send in this Windows start arrived: there is nothing to watch.
+        public static void LimitsNotSent()
+        {
+            Check();
+            lock (Gate)
+            {
+                _limits = false;
+                _limitsText = "";
+                Update();
+            }
+        }
+
+        // A Curve Optimizer test step begins (what it tests) or the test ended (""): a crash meanwhile never gets a free pass.
+        public static void Testing(string what)
+        {
+            Check();
+            lock (Gate)
+            {
+                _test = what ?? "";
+                if (ActiveLocked) Update();
             }
         }
 
@@ -270,32 +452,46 @@ namespace RogControl.Services
             return l.Count == 0 ? "nothing" : string.Join(" and ", l);
         }
 
-        static string ActiveLine()
+        static string ActiveLine(bool curve, bool limits) { return "active" + (curve ? " curve" : "") + (limits ? " limits" : ""); }
+
+        static string CurveText()
         {
-            return "active" + (_curveAll || CurveCores.Count > 0 ? " curve" : "") + (_limits ? " limits" : "");
+            if (CurveCores.Count == 0) return _curveAll ? _allText : "";
+            int lo = CurveCores.Values.Min(), hi = CurveCores.Values.Max();
+            return "per core " + lo.ToString(CultureInfo.InvariantCulture) + (lo == hi ? "" : " to " + hi.ToString(CultureInfo.InvariantCulture));
+        }
+
+        // The marker without its first two lines and the closing one.
+        static string Body()
+        {
+            bool curve = _curveAll || CurveCores.Count > 0;
+            var l = new List<string> { ActiveLine(curve, _limits), "since " + _curveSince.ToString("o", CultureInfo.InvariantCulture) };
+            if (curve) l.Add("curve " + CurveText());
+            if (_limits) l.Add("limits " + _limitsText);
+            if (_test.Length > 0) l.Add("test " + _test);
+            return string.Join(Environment.NewLine, l);
         }
 
         // Under Gate: the marker follows the active values (written when they change, removed when nothing is active).
         static void Update()
         {
             if (!ActiveLocked) { if (_written != null) { DeleteMarker(); Log.Info("Crash guard: nothing RogControl sent is active any more; marker removed"); } return; }
-            if (_written != ActiveLine()) WriteMarker(null);
+            if (_written != Body()) WriteMarker(null);
         }
 
         // Under Gate.
-        static void WriteMarker(DateTime? exitedUtc)
+        static void WriteMarker(string closing)
         {
-            // Windows is shutting down: values end with it, so a write now (a test putting values back, a timer re-apply)
-            // must not leave a marker that the next start would read as a crash.
-            if (_windowsEnding) return;
+            // Also for a write while Windows shuts down (a test putting values back, a timer re-apply).
+            if (_windowsEnding) closing = "ending";
             try
             {
                 // Written through to the disk, so it is there even when the PC goes down right after the write.
-                string line = ActiveLine();
+                string line = Body();
                 ConfigService.WriteAtomic(MarkerPath, DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) + Environment.NewLine
                     + "boot " + BootUtc.ToString("o", CultureInfo.InvariantCulture) + Environment.NewLine
                     + line
-                    + (exitedUtc.HasValue ? Environment.NewLine + "exited " + exitedUtc.Value.ToString("o", CultureInfo.InvariantCulture) : ""));
+                    + (closing != null ? Environment.NewLine + closing + " " + DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) : ""));
                 _written = line;
             }
             catch (Exception ex) { Log.Debug("Crash guard marker not written: " + ex.Message); }
@@ -318,19 +514,22 @@ namespace RogControl.Services
             {
                 if (_windowsEnding) return;
                 if (!ActiveLocked) { DeleteMarker(); return; }
-                WriteMarker(DateTime.UtcNow);
+                WriteMarker("exited");
                 Log.Info("Crash guard: " + ActiveText() + " stay active until Windows restarts; the marker is kept");
             }
         }
 
-        // Windows shuts down or restarts (SessionEnding with reason Shutdown): the values end with it, so this is no crash.
-        // Removed at once, because Windows may end the process before OnExit has finished.
+        // Windows wants to shut down or restart (SessionEnding with reason Shutdown). Another program may still stop that, and
+        // the values stay on the CPU then, while RogControl has closed. So the marker stays, and the next start looks in the
+        // Windows log. Written at once, because Windows may end the process before OnExit has finished.
         public static void WindowsShutdown()
         {
+            Check();
             lock (Gate)
             {
                 _windowsEnding = true;
-                DeleteMarker();
+                if (ActiveLocked) WriteMarker("ending");
+                else DeleteMarker();
             }
         }
 
@@ -347,19 +546,23 @@ namespace RogControl.Services
             }
         }
 
-        // The user confirmed that the settings are fine: automatic apply resumes. Only the crash record is cleared; the live
-        // marker stays (written again for this Windows start) while values RogControl sent are active.
-        public static void Clear()
+        // The user answered: automatic apply resumes. answer: "other" (something else caused it), "changed" (the values were
+        // changed) or "test" (the Curve Optimizer test goes on). Only the crash record is cleared; the live marker stays while
+        // values RogControl sent are active.
+        public static void Clear(string answer)
         {
             Check();
             lock (Gate)
             {
-                _suspect = false;
-                if (ActiveLocked) WriteMarker(null);
-                else DeleteMarker();
+                var h = ReadHistory();
+                var c = _suspect == null || h == null ? null : h.LastOrDefault(x => x.AtUtc == _suspect.AtUtc);
+                if (c != null) { c.Answer = answer; SaveHistory(h); }
+                _suspect = null;
+                _suspectCurve = _suspectLimits = false;
+                if (!ActiveLocked) DeleteMarker();
+                try { if (File.Exists(CrashPath)) File.Delete(CrashPath); } catch (Exception ex) { Log.Warn("Crash guard record not removed: " + ex.Message); }
             }
-            try { if (File.Exists(CrashPath)) File.Delete(CrashPath); } catch (Exception ex) { Log.Warn("Crash guard record not removed: " + ex.Message); }
-            Log.Info("Crash guard cleared by the user: undervolt and power limits may be applied automatically again");
+            Log.Info("Crash guard cleared (" + answer + "): undervolt and power limits may be applied automatically again");
         }
     }
 }

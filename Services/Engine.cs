@@ -77,7 +77,7 @@ namespace RogControl.Services
                 else Log.Info("Transparency and animations were still off from the last session: " + VisualEffects.Restore());
             }
             // Read the crash-guard marker before anything can apply (and so overwrite) it.
-            if (TuningGuard.SuspectedCrash) Log.Info("Undervolt and power limits stay off until the crash guard is cleared in Tuning, Undervolt");
+            if (TuningGuard.SuspectedCrash) Log.Info("What was active at the crash stays off until the crash guard is answered in Tuning, Undervolt");
             Acpi.TryOpen();
             FnKeyService.ApplyLater(Settings, Acpi, "at start");
             BoostGuard.SnapshotIfNeeded();
@@ -293,6 +293,8 @@ namespace RogControl.Services
             }
             catch (Exception ex) { StageFailed("energy saver read and CPU statistics", ex); }
 
+            WheaWatch.Tick();
+
             try { await UndervoltAtStart(s, dry); }
             catch (Exception ex) { StageFailed("undervolt at start", ex); }
 
@@ -346,9 +348,9 @@ namespace RogControl.Services
                 _uvStartDone = true;
                 UvStartStatus = "";
             }
-            else if (s.UvCrashGuard && TuningGuard.SuspectedCrash)
+            else if (s.UvCrashGuard && TuningGuard.CurveSuspected)
             {
-                UvStartStatus = "Undervolt NOT applied: the PC went down while it was active (" + TuningGuard.SuspectedAt.ToString("dd.MM. HH:mm") + "). Confirm in Tuning, Undervolt to resume.";
+                UvStartStatus = "Undervolt NOT applied: the PC went down while it was active (" + TuningGuard.SuspectedAt.ToString("dd.MM. HH:mm") + "). Answer in Tuning, Undervolt to resume.";
             }
             else if (TuningGuard.DelayPassed(s.UvStartDelayMinutes))
             {

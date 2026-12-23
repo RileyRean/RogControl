@@ -72,6 +72,8 @@ namespace RogControl.Services
             sb.AppendLine("AMD SMU: " + (smu.Ready ? smu.Describe() : smu.Error));
             sb.AppendLine("Curve Optimizer: " + (s.UvAck ? (s.UvPerCore ? "per core " + string.Join(" ", UndervoltService.Planned(s)) : "all cores " + s.UvOffset) + ", apply at start " + s.UvApplyOnStart : "not set up") + "; last result: " + e.Undervolt.Status);
             sb.AppendLine("Safety: start delay " + s.UvStartDelayMinutes + " min (counted " + TuningGuard.MinutesSinceStart.ToString("0") + " min so far), crash guard " + (s.UvCrashGuard ? "on" : "off") + (TuningGuard.SuspectedCrash ? ", CRASH SUSPECTED at " + TuningGuard.SuspectedAt.ToString("yyyy-MM-dd HH:mm") : ""));
+            foreach (var h in TuningGuard.History.Take(5))
+                sb.AppendLine("  PC crash with values active " + h.AtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + ": " + h.Cause + (h.Bugcheck != 0 ? " 0x" + h.Bugcheck.ToString("X") : "") + (h.ProcessorError ? " WHEA" : "") + (h.Test ? " during a test" : "") + (h.Passed ? ", applied again" : "") + (h.Answer.Length > 0 ? ", answer: " + h.Answer : "") + "; " + h.Values);
             sb.AppendLine("CPU load: " + (double.IsNaN(e.Cpu.TotalLoad) ? "n/a" : e.Cpu.TotalLoad.ToString("0") + "%") + ", average core clock: " + (clocks.Count == 0 ? "n/a" : (clocks.Average() / 1000.0).ToString("0.00") + " GHz") + ", hottest sensor: " + (double.IsNaN(e.Cpu.MaxTemp) ? "n/a" : e.Cpu.MaxTemp.ToString("0") + " C"));
             sb.AppendLine();
 

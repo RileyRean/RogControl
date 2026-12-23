@@ -23,6 +23,8 @@ namespace RogControl
         readonly TextBlock _why = new TextBlock { FontSize = 18, FontWeight = FontWeights.Medium, Foreground = Ui.OnMode, TextWrapping = TextWrapping.Wrap };
         readonly TextBlock _next = new TextBlock { FontSize = 18, Foreground = Ui.OnMode, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 18) };
         readonly Border _notice = new Border { CornerRadius = new CornerRadius(10), Background = UiExtras.Br("#2D3137"), Padding = new Thickness(20, 14, 20, 14), Margin = new Thickness(0, 0, 0, 14), Visibility = Visibility.Collapsed };
+        readonly TextBlock _noticeTitle = new TextBlock { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+        readonly TextBlock _noticeText = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap };
         readonly TempGraph _graph = new TempGraph();
         readonly TextBlock[] _value = new TextBlock[5], _one = new TextBlock[5], _two = new TextBlock[5];
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -32,7 +34,7 @@ namespace RogControl
             _w = w;
             _e = w.Engine;
 
-            // The PC went down with an undervolt or power limits on: nothing is applied by itself until this is answered.
+            // The PC went down with an undervolt or power limits on, or Windows logged a processor error.
             var open = Ui.Primary(new Button { Content = "Open Undervolt" });
             open.Click += (s, a) => Shell.Open("Tuning", "Undervolt");
             var row = new DockPanel();
@@ -41,8 +43,8 @@ namespace RogControl
             open.VerticalAlignment = VerticalAlignment.Center;
             row.Children.Add(open);
             row.Children.Add(Ui.Stack(
-                new TextBlock { Text = "The PC went down while an undervolt or power limits were active", FontWeight = FontWeights.SemiBold, Foreground = Ui.Bad, TextWrapping = TextWrapping.Wrap },
-                new TextBlock { Text = "Check your values and allow them again there.", Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap }));
+                _noticeTitle,
+                _noticeText));
             _notice.Child = row;
             Children.Add(_notice);
 
@@ -83,6 +85,30 @@ namespace RogControl
             Refresh();
         }
 
+        void Notice(bool guardOn)
+        {
+            var crash = guardOn ? TuningGuard.Suspect : null;
+            var pass = crash == null ? TuningGuard.PassNotice : null;
+            bool whea = crash == null && WheaWatch.Warning;
+            _notice.Visibility = crash != null || whea || pass != null ? Visibility.Visible : Visibility.Collapsed;
+            _noticeTitle.Foreground = crash != null ? Ui.Bad : Ui.Warn;
+            if (crash != null)
+            {
+                _noticeTitle.Text = Loc.T("The PC went down while an undervolt or power limits were active");
+                _noticeText.Text = CrashText.Reason(crash) + " " + Loc.T("Check your values and allow them again there.");
+            }
+            else if (whea)
+            {
+                _noticeTitle.Text = Loc.T("The undervolt is probably too low");
+                _noticeText.Text = CrashText.Whea;
+            }
+            else if (pass != null)
+            {
+                _noticeTitle.Text = Loc.T("The PC crashed, but probably not because of your tuning");
+                _noticeText.Text = CrashText.Pass(pass);
+            }
+        }
+
         static FrameworkElement Key(string text, Brush b, DoubleCollection dash)
         {
             var p = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(18, 0, 0, 0) };
@@ -100,7 +126,7 @@ namespace RogControl
             _name.Text = NowText.ModeName(e);
             _why.Text = NowText.Why(e);
             _next.Text = NowText.Next(e);
-            _notice.Visibility = TuningGuard.SuspectedCrash && s.UvCrashGuard ? Visibility.Visible : Visibility.Collapsed;
+            Notice(s.UvCrashGuard);
 
             var cpu = e.Cpu;
             double load = cpu == null ? double.NaN : cpu.TotalLoad;

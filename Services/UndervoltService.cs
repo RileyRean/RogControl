@@ -93,6 +93,8 @@ namespace RogControl.Services
                 }
                 sb.Append("Per core " + string.Join(" ", plan) + ": " + (bad.Count == 0 ? "all accepted." : string.Join("; ", bad) + "."));
             }
+            // These are the user's own values: a crash from now on is no longer one of the Curve Optimizer test.
+            if (ok) TuningGuard.Testing("");
             AppliedAt = DateTime.Now;
             string msg = sb + " " + DateTime.Now.ToString("HH:mm:ss") + ". The SMU forgets the values at a restart.";
             if (ok) Log.Info("Curve Optimizer set: " + sb);
