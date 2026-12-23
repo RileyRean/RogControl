@@ -30,7 +30,7 @@ namespace RogControl
         readonly Canvas _marks = new Canvas { Width = Size, Height = Size, IsHitTestVisible = false };
         readonly Ellipse _marker = new Ellipse { Width = 14, Height = 14, Stroke = Brushes.White, StrokeThickness = 2, Fill = Brushes.Transparent };
         readonly Slider _val = new Slider { Minimum = 0, Maximum = 100, Width = Size, Value = 100, Margin = new Thickness(0, 8, 0, 0) };
-        readonly Border _preview = new Border { Width = 54, Height = 54, CornerRadius = new CornerRadius(6), BorderBrush = UiExtras.Br("#6B7380"), BorderThickness = new Thickness(1) };
+        readonly Border _preview = new Border { Width = 54, Height = 54, CornerRadius = new CornerRadius(6), BorderBrush = UiExtras.Br("#808895"), BorderThickness = new Thickness(1) };
         readonly TextBlock _hexText = new TextBlock { FontFamily = Ui.Font, FontSize = 18, Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         readonly WrapPanel _recent = new WrapPanel { MaxWidth = 260 };
         readonly WrapPanel _favs = new WrapPanel { MaxWidth = 260 };
@@ -238,7 +238,7 @@ namespace RogControl
             var b = new Border
             {
                 Width = 26, Height = 26, CornerRadius = new CornerRadius(5), Margin = new Thickness(0, 0, 6, 6), Cursor = Cursors.Hand,
-                BorderBrush = UiExtras.Br("#6B7380"), BorderThickness = new Thickness(1), Background = UiExtras.Br("#" + hex), ToolTip = "#" + hex
+                BorderBrush = UiExtras.Br("#808895"), BorderThickness = new Thickness(1), Background = UiExtras.Br("#" + hex), ToolTip = "#" + hex
             };
             Action pick = () =>
             {

@@ -27,6 +27,7 @@ The first step towards other laptops: features follow the hardware. The ranges, 
 - **Vivobook and similar models:** the firmware mode uses their own control, as in G-Helper.
 - **Per-core undervolt** is only offered when every core of the chip is active. On processors with some cores switched off (for example 12 cores on two CCDs) a value could reach the wrong core, so they get one value for all cores.
 - **What this laptop supports** also lists the processor, the graphics, undervolt, the AMD power limits and the ASUS firmware.
+- **Clearer controls:** the outlines of buttons, fields, lists and sliders are lighter, so they stand out on the cards. The self-test uses the same title size and grey as the other cards, the graph tooltip in History matches the one on Home, and disabled lists fade like other controls.
 
 ## 30.0.1
 

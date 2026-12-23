@@ -8,12 +8,12 @@
         <!-- Greys of the interface (Views/UiKit.cs has the same values for code). The colour of the power mode is the only strong colour. -->
         <SolidColorBrush x:Key='DkBg' Color='#1D2024'/>
         <SolidColorBrush x:Key='DkHover' Color='#3A4049'/>
-        <SolidColorBrush x:Key='DkBorder' Color='#6B7380'/>
+        <SolidColorBrush x:Key='DkBorder' Color='#808895'/>
         <SolidColorBrush x:Key='DkAccent' Color='#F0F1F3'/>
         <SolidColorBrush x:Key='DkSelected' Color='#4A515C'/>
 
-        <!-- Control borders: light enough (#6B7380) to see the edge of a box on the dark cards. -->
-        <SolidColorBrush x:Key='DkControlBorder' Color='#6B7380'/>
+        <!-- Control borders: light enough (#808895, 3.7:1 on a card) to see the edge of a box on the dark cards. -->
+        <SolidColorBrush x:Key='DkControlBorder' Color='#808895'/>
 
         <Style TargetType='TextBlock'><Setter Property='Foreground' Value='#F0F1F3'/></Style>
 
@@ -38,7 +38,7 @@
                     <ControlTemplate TargetType='CheckBox'>
                         <Grid Background='Transparent'>
                             <Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>
-                            <Border x:Name='Box' Width='38' Height='22' CornerRadius='11' Background='{StaticResource DkBg}' BorderBrush='#808895' BorderThickness='1' VerticalAlignment='Top' Margin='0,0,0,0'>
+                            <Border x:Name='Box' Width='38' Height='22' CornerRadius='11' Background='{StaticResource DkBg}' BorderBrush='{StaticResource DkControlBorder}' BorderThickness='1' VerticalAlignment='Top' Margin='0,0,0,0'>
                                 <Ellipse x:Name='Tick' Width='14' Height='14' Fill='#B2B9C3' HorizontalAlignment='Left' Margin='3,0'/>
                             </Border>
                             <ContentPresenter Grid.Column='1' Margin='12,0,0,0' VerticalAlignment='Center'>
@@ -71,7 +71,7 @@
                     <ControlTemplate TargetType='RadioButton'>
                         <Grid Background='Transparent'>
                             <Grid.ColumnDefinitions><ColumnDefinition Width='Auto'/><ColumnDefinition Width='*'/></Grid.ColumnDefinitions>
-                            <Ellipse x:Name='O' Width='18' Height='18' Fill='{StaticResource DkBg}' Stroke='#808895' StrokeThickness='1' VerticalAlignment='Top' Margin='0,1,0,0'/>
+                            <Ellipse x:Name='O' Width='18' Height='18' Fill='{StaticResource DkBg}' Stroke='{StaticResource DkControlBorder}' StrokeThickness='1' VerticalAlignment='Top' Margin='0,1,0,0'/>
                             <Ellipse x:Name='D' Width='8' Height='8' Fill='#F0F1F3' VerticalAlignment='Top' Margin='0,6,0,0' HorizontalAlignment='Center' Visibility='Collapsed'/>
                             <ContentPresenter Grid.Column='1' Margin='10,0,0,0' VerticalAlignment='Center'>
                                 <ContentPresenter.Resources>
@@ -176,7 +176,7 @@
                             </Popup>
                         </Grid>
                         <ControlTemplate.Triggers>
-                            <Trigger Property='IsEnabled' Value='False'><Setter TargetName='Root' Property='Opacity' Value='0.5'/></Trigger>
+                            <Trigger Property='IsEnabled' Value='False'><Setter TargetName='Root' Property='Opacity' Value='0.45'/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -243,7 +243,7 @@
             <Setter Property='Template'>
                 <Setter.Value>
                     <ControlTemplate TargetType='Button'>
-                        <Border x:Name='B' Background='Transparent' BorderBrush='#6B7380' BorderThickness='1' CornerRadius='6' Padding='{TemplateBinding Padding}'>
+                        <Border x:Name='B' Background='Transparent' BorderBrush='{StaticResource DkControlBorder}' BorderThickness='1' CornerRadius='6' Padding='{TemplateBinding Padding}'>
                             <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -388,7 +388,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType='Slider'>
                         <Grid Background='Transparent'>
-                            <Border Height='4' CornerRadius='2' Background='#6B7380' VerticalAlignment='Center' Margin='2,0'/>
+                            <Border Height='4' CornerRadius='2' Background='{StaticResource DkControlBorder}' VerticalAlignment='Center' Margin='2,0'/>
                             <Track x:Name='PART_Track'>
                                 <Track.DecreaseRepeatButton>
                                     <RepeatButton Command='Slider.DecreaseLarge' Focusable='False'>
