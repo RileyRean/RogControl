@@ -6,6 +6,12 @@ What changed in each version, newest first. The text of a version can be copied 
 
 The first step towards other laptops: features follow the hardware. The ranges, commands and fan rules of the ASUS ROG G614PW are unchanged, and tests now keep them that way. Not yet run on a real laptop, neither the G614PW nor another one.
 
+- **Crash guard, fewer false alarms:** after a crash it reads what Windows recorded and says whether your tuning is the likely cause, probably not the cause, or unclear. After a graphics driver blue screen your values are applied again once, with a notice; a second crash within 7 days holds them back. Freezes and sudden restarts still hold them back, because a too low undervolt often looks like that.
+- **During the Curve Optimizer test** every crash counts against the value being tested, whatever Windows recorded.
+- **No longer taken for a PC crash:** RogControl ended or crashed and Windows shut down normally later, a crash in a later Windows session, a clock correction, and power limits that were all refused. Only what was active is held back: a crash with only power limits active no longer stops the undervolt.
+- **Fixed, a missed crash:** when you cancelled a Windows shut down, RogControl had closed and the crash guard was off while the values stayed on the CPU.
+- **Early warning:** while an undervolt is active, RogControl looks every 10 minutes for processor hardware errors in the Windows log and warns on Home and in Tuning, Undervolt.
+- The warning shows when the PC went down instead of when the values were sent, and which values were active. The last crashes are listed under **How the start delay and crash guard work**.
 - **PCs of other makers:** the ASUS parts (fans, charge limit, function keys, keyboard, firmware mode, Eco, GPU mode switch) are hidden, and Tuning, Fans says why. On an ASUS laptop whose ASUS driver is missing they stay visible.
 - **No NVIDIA GPU needed:** load, temperature and power of AMD and Intel graphics are read through LibreHardwareMonitor. Linked fans work without an NVIDIA GPU: graphics inside the processor count with its temperature. A separate AMD GPU that reports no temperature leaves the fans to the firmware.
 - **Core kinds:** on processors with different cores, History, CPU cores and Tuning, Undervolt name each P-core, E-core and low-power E-core (AMD's compact cores count as E-cores).

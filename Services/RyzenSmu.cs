@@ -620,6 +620,14 @@ namespace RogControl.Services
             return SmuResult.NotSupported;
         }
 
+        // True when a limit certainly did not reach the SMU. Failed and Timeout are not certain, and the current limits send
+        // two commands but report one answer.
+        public static bool LimitNotSent(SmuLimit l, SmuResult r)
+        {
+            if (l == SmuLimit.Tdc || l == SmuLimit.Edc) return r == SmuResult.OutOfRange || r == SmuResult.NotReady;
+            return r != SmuResult.Ok && r != SmuResult.Failed && r != SmuResult.Timeout;
+        }
+
         public static string Text(SmuResult r)
         {
             switch (r)

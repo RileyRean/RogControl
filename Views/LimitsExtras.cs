@@ -20,9 +20,17 @@ namespace RogControl
     {
         readonly MainWindow _w;
         readonly TextBox _box = Ui.Number();
-        readonly CheckBox _guard = Ui.Check("Crash guard: if the PC went down while undervolt or power limits were active, apply nothing automatically until I confirm");
+        readonly CheckBox _guard = Ui.Check("Crash guard: if the PC went down while undervolt or power limits were active, do not apply them automatically until I answer");
         readonly TextBlock _alert = new TextBlock { Foreground = Ui.Bad, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
-        readonly Button _clear = new Button { Content = "I checked my settings - allow automatic apply again", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
+        // The answers to a suspected crash. Both let the values apply again; without an answer they stay off.
+        readonly Button _other = new Button { Content = "It was something else, apply again", Margin = new Thickness(0) };
+        readonly Button _changed = new Button { Content = "I changed the values, apply again", Margin = new Thickness(8, 0, 0, 0) };
+        readonly StackPanel _answers = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        // A crash that was let pass, and processor errors without a crash.
+        readonly TextBlock _pass = new TextBlock { Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+        readonly Button _passOk = new Button { Content = "OK, hide this", HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 6, 0, 0) };
+        readonly TextBlock _whea = new TextBlock { Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+        readonly TextBlock _history = Ui.Note("");
         readonly TextBlock _status = Ui.Status();
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
 
@@ -41,16 +49,24 @@ namespace RogControl
                 row.Children.Add(b);
             }
 
+            _answers.Children.Add(_other);
+            _answers.Children.Add(_changed);
+
             Child = Ui.Stack(
                 Ui.Title("Start-up safety for undervolt and power limits"),
                 Ui.Note("Automatic undervolt and power-limit writes wait this long after Windows or RogControl started, so a value that crashes the PC crashes after the boot and leaves time to turn it off. The buttons that send at once are never delayed."),
                 row,
                 _guard,
                 _alert,
-                _clear,
+                _answers,
+                _pass,
+                _passOk,
+                _whea,
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("Start delay: when 'apply automatically' is ticked for the Curve Optimizer (above) or the power limits are switched on (Power limits), RogControl waits this many minutes after Windows - or RogControl, whichever started later - before it applies them. 0 applies them at once. After sleep they are applied again straight away."),
-                    Ui.Note("Crash guard: RogControl leaves a marker while values it sent are active. The CPU keeps undervolt values and power limits until Windows restarts, also after RogControl closed, so the marker stays until they are set back or Windows shuts down or restarts normally. A marker left over after a restart without a normal shut down means the PC crashed, froze or was switched off with the power button while the values were active.")),
+                    Ui.Note("Crash guard: RogControl leaves a marker while values it sent are active. The CPU keeps undervolt values and power limits until Windows restarts, also after RogControl closed, so the marker stays until they are set back or the PC restarts. After a restart RogControl reads in the Windows log whether the PC had shut down normally and, if not, what Windows recorded."),
+                    Ui.Note("After a graphics driver blue screen the values are applied again once, with a notice. After any other crash, a second one within 7 days, or a crash during the Curve Optimizer test they wait for your answer. A freeze or a sudden restart leaves no reason in the log, and a too low undervolt often looks like that."),
+                    _history),
                     "How the start delay and crash guard work"),
                 _status);
 
@@ -62,7 +78,9 @@ namespace RogControl
                 Log.Info("Crash guard " + (st.UvCrashGuard ? "on" : "off"));
                 Refresh();
             };
-            _clear.Click += (s, a) => { TuningGuard.Clear(); Refresh(); };
+            _other.Click += (s, a) => { TuningGuard.Clear("other"); Refresh(); };
+            _changed.Click += (s, a) => { TuningGuard.Clear("changed"); Refresh(); };
+            _passOk.Click += (s, a) => { TuningGuard.ClosePassNotice(); Refresh(); };
             _box.LostFocus += (s, a) => Commit();
             _box.KeyDown += (s, a) =>
             {
@@ -98,13 +116,17 @@ namespace RogControl
             var s = _w.Engine.Settings;
             if (!_box.IsKeyboardFocused) _box.Text = s.UvStartDelayMinutes.ToString(CultureInfo.InvariantCulture);
             _guard.IsChecked = s.UvCrashGuard;
-            bool suspect = TuningGuard.SuspectedCrash;
-            _alert.Text = suspect
-                ? "The PC went down while undervolt or power limits were active (" + TuningGuard.SuspectedAt.ToString("yyyy-MM-dd HH:mm") + ") and RogControl did not close normally."
-                    + (s.UvCrashGuard ? " Nothing is applied automatically until you confirm. Make the Curve Optimizer values less negative or lower the limits first if the crash was not caused by something else." : " The crash guard is off, so the values are applied anyway.")
-                : "";
-            _alert.Visibility = suspect ? Visibility.Visible : Visibility.Collapsed;
-            _clear.Visibility = suspect ? Visibility.Visible : Visibility.Collapsed;
+            var crash = TuningGuard.Suspect;
+            _alert.Text = crash == null ? "" : CrashText.Suspect(crash) + " " + Loc.T(s.UvCrashGuard
+                ? "They are not applied automatically until you answer. If you are not sure, make the undervolt less negative first."
+                : "The crash guard is off, so the values are applied anyway.");
+            _alert.Visibility = _answers.Visibility = crash != null ? Visibility.Visible : Visibility.Collapsed;
+            var pass = crash == null ? TuningGuard.PassNotice : null;
+            _pass.Text = pass == null ? "" : CrashText.Pass(pass);
+            _pass.Visibility = _passOk.Visibility = pass != null ? Visibility.Visible : Visibility.Collapsed;
+            _whea.Text = WheaWatch.Warning ? CrashText.Whea : "";
+            _whea.Visibility = WheaWatch.Warning ? Visibility.Visible : Visibility.Collapsed;
+            _history.Text = CrashText.History(TuningGuard.History);
             string uv = s.UvApplyOnStart && s.UvAck
                 ? (_w.Engine.UvStartStatus.Length > 0 ? _w.Engine.UvStartStatus : "Undervolt at start is on.")
                 : "Undervolt at start is off.";
@@ -627,7 +649,8 @@ namespace RogControl
             var ticked = rows.Where(r => { PlEntry x; return snap.Entries.TryGetValue(r.Key, out x) && x.Use; }).ToList();
             if (ticked.Count == 0) return "Nothing is ticked.";
             // Armed before the first write: a crash during or right after it must be put down to these limits.
-            if (!dry) TuningGuard.LimitsSending();
+            bool before = TuningGuard.LimitsActive, maybeSent = false;
+            if (!dry) TuningGuard.LimitsSending(string.Join(", ", ticked.Select(r => r.Title + " " + Snap(r, snap.Entries[r.Key].Value) + " " + r.Unit)));
             foreach (var r in ticked)
             {
                 var e = snap.Entries[r.Key];
@@ -643,6 +666,7 @@ namespace RogControl
                 {
                     var res = RyzenSmu.Shared.SetLimit(r.Smu.Value, v);
                     answer = RyzenSmu.Text(res);
+                    maybeSent |= !RyzenSmu.LimitNotSent(r.Smu.Value, res);
                 }
                 else
                 {
@@ -650,12 +674,15 @@ namespace RogControl
                     else
                     {
                         int res = acpi.DeviceSet(r.Id, v);
+                        maybeSent = true;
                         answer = res == 1 ? "accepted" : "answer " + res;
                     }
                 }
                 Log.Info(r.Title + " set to " + v + " " + r.Unit + ": " + answer);
                 sb.Append(r.Title + " " + v + " " + r.Unit + ": " + answer + ". ");
             }
+            // Every limit was refused: a crash from now on has nothing to do with them.
+            if (!dry && !before && !maybeSent) TuningGuard.LimitsNotSent();
             return sb.ToString();
         }
 
@@ -701,7 +728,7 @@ namespace RogControl
         {
             var s = _w.Engine.Settings;
             if (_busy || !PowerLimitStore.Data.Enabled || s.DryRun) return;
-            if (!TuningGuard.AutoAllowed(s.UvCrashGuard, s.UvStartDelayMinutes)) return;
+            if (!TuningGuard.LimitsAllowed(s.UvCrashGuard, s.UvStartDelayMinutes)) return;
             if (_applied && (DateTime.Now - _last).TotalMinutes < 5) return;
             _busy = true;
             try
