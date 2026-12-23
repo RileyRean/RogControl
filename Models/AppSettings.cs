@@ -195,6 +195,10 @@ namespace RogControl.Models
         // Seconds without input until the keyboard backlight goes off, 0 = never (Services/RogExtras.cs).
         public int BacklightOffPluggedSeconds { get; set; } = 0;
         public int BacklightOffBatterySeconds { get; set; } = 0;
+        // Win key: 0 works normally, 1 locked while a game runs, 2 always locked (Services/SpecialKeys.cs).
+        public int WinKeyLock { get; set; } = 0;
+        // What the ROG key does: "" leave it alone, "open", "mode", "screenshot", "play", "mute".
+        public string RogKeyAction { get; set; } = "";
         // The panel's optimal brightness: -1 leave alone, 0 off, 1 on, 2 on battery only.
         public int OptimalBrightness { get; set; } = -1;
         // Last value sent for the memory of the AMD graphics; the firmware does not always report it. Never from a profile.
@@ -242,6 +246,8 @@ namespace RogControl.Models
             UvStartDelayMinutes = Math.Max(0, Math.Min(240, UvStartDelayMinutes));
             BacklightOffPluggedSeconds = Math.Max(0, Math.Min(3600, BacklightOffPluggedSeconds));
             BacklightOffBatterySeconds = Math.Max(0, Math.Min(3600, BacklightOffBatterySeconds));
+            WinKeyLock = Math.Max(0, Math.Min(2, WinKeyLock));
+            RogKeyAction = RogKeyAction ?? "";
             OptimalBrightness = Math.Max(-1, Math.Min(2, OptimalBrightness));
             ChargeLimitPercent = Math.Max(60, Math.Min(80, ChargeLimitPercent));
             PluggedMinutesBeforeLimit = Math.Max(0, Math.Min(100000, PluggedMinutesBeforeLimit));

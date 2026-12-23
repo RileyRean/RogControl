@@ -98,6 +98,11 @@ namespace RogControl.Services
                 if (app != null) app.Dispatcher.BeginInvoke(new Action(CycleMode));
             };
             FnKeyHook.DryRunOn = () => _win.Engine.Settings.DryRun;
+            RogKey.ToggleWindow = () =>
+            {
+                var app = System.Windows.Application.Current;
+                if (app != null) app.Dispatcher.BeginInvoke(new Action(() => { if (_win.IsVisible && _win.IsActive) _win.Hide(); else _win.ShowFromTray(); }));
+            };
         }
 
         void CycleMode()
@@ -233,6 +238,7 @@ namespace RogControl.Services
             // At exit: the software Fn keys (if running) end with the tray; F1-F11 are plain keys again.
             FnKeyHook.CycleMode = null;
             FnKeyHook.DryRunOn = null;
+            RogKey.ToggleWindow = null;
             try { FnKeyHook.Stop(); } catch (Exception ex) { Log.Debug("Function keys: stopping the hook at exit failed: " + ex.Message); }
             _icon.Visible = false;
             _icon.Dispose();

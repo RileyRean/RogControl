@@ -10,7 +10,7 @@ using System.Threading.Tasks;
 namespace RogControl.Services
 {
     // Windows services through WMI (Win32_Service), for the two groups below.
-    static class Services
+    static class WinServices
     {
         public sealed class Info { public string Name, State, StartMode; }
 
@@ -67,7 +67,7 @@ namespace RogControl.Services
         // Names of the running ones and how many are installed. Throws when Windows does not answer.
         public static List<string> Running(out int installed)
         {
-            var l = Services.Read(Names);
+            var l = WinServices.Read(Names);
             installed = l.Count;
             return l.Where(x => x.State != "Stopped").Select(x => x.Name).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
         }
@@ -81,13 +81,13 @@ namespace RogControl.Services
 
         public static void StopAll()
         {
-            var on = Services.Read(Names).Where(x => x.State != "Stopped").ToList();
+            var on = WinServices.Read(Names).Where(x => x.State != "Stopped").ToList();
             var saved = Saved() ?? new Dictionary<string, string>();
             foreach (var s in on) if (!saved.ContainsKey(s.Name)) saved[s.Name] = s.StartMode;
             ConfigService.WriteAtomic(FilePath, JsonSerializer.Serialize(saved));
             // Disabled first, so none is started again while the others stop.
-            foreach (var s in on) { Services.Mode(s.Name, "Disabled"); Services.Stop(s.Name); }
-            bool all = Services.WaitStopped(on.Select(x => x.Name), 15);
+            foreach (var s in on) { WinServices.Mode(s.Name, "Disabled"); WinServices.Stop(s.Name); }
+            bool all = WinServices.WaitStopped(on.Select(x => x.Name), 15);
             Log.Info("ASUS services stopped and disabled: " + string.Join(", ", on.Select(x => x.Name)) + (all ? "" : " (not all of them have stopped yet)"));
         }
 
@@ -96,13 +96,13 @@ namespace RogControl.Services
         public static void StartAll()
         {
             var saved = Saved();
-            var todo = Services.Read(Names).Where(x => saved != null ? saved.ContainsKey(x.Name) : x.StartMode == "Disabled").ToList();
+            var todo = WinServices.Read(Names).Where(x => saved != null ? saved.ContainsKey(x.Name) : x.StartMode == "Disabled").ToList();
             bool ok = true;
             foreach (var s in todo)
             {
                 string mode = saved != null ? saved[s.Name] : "Auto";
-                ok &= Services.Mode(s.Name, mode == "Disabled" ? "Manual" : mode);
-                ok &= Services.Start(s.Name);
+                ok &= WinServices.Mode(s.Name, mode == "Disabled" ? "Manual" : mode);
+                ok &= WinServices.Start(s.Name);
             }
             if (ok && saved != null) File.Delete(FilePath);
             Log.Info("ASUS services started: " + string.Join(", ", todo.Select(x => x.Name)) + (ok ? "" : " (not all of them)"));
@@ -127,11 +127,11 @@ namespace RogControl.Services
             {
                 try
                 {
-                    var on = Services.Read(Names).Where(x => x.State == "Running").Select(x => x.Name).ToList();
+                    var on = WinServices.Read(Names).Where(x => x.State == "Running").Select(x => x.Name).ToList();
                     if (on.Count == 0) return;
                     ConfigService.WriteAtomic(FilePath, string.Join(Environment.NewLine, on));
-                    foreach (var n in Names.Where(on.Contains)) Services.Stop(n);
-                    Services.WaitStopped(on, 8);
+                    foreach (var n in Names.Where(on.Contains)) WinServices.Stop(n);
+                    WinServices.WaitStopped(on, 8);
                     Log.Info("Eco: NVIDIA services stopped");
                 }
                 catch (Exception ex) { Log.Warn("Eco: NVIDIA services could not be stopped: " + ex.Message); }
@@ -148,7 +148,7 @@ namespace RogControl.Services
                     if (!File.Exists(FilePath)) return;
                     var off = File.ReadAllLines(FilePath).Select(x => x.Trim()).Where(Names.Contains).ToList();
                     bool ok = true;
-                    foreach (var n in Names.Reverse().Where(off.Contains)) ok &= Services.Start(n);
+                    foreach (var n in Names.Reverse().Where(off.Contains)) ok &= WinServices.Start(n);
                     if (ok) { File.Delete(FilePath); Log.Info("NVIDIA services started again"); }
                 }
                 catch (Exception ex) { Log.Warn("NVIDIA services could not be started: " + ex.Message); }

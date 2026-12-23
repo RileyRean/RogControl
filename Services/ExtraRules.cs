@@ -85,6 +85,13 @@ namespace RogControl.Services
         // Keyboard backlight: whether it should be dark now. timeout 0 = never switched off.
         public static bool BacklightDark(double idleSeconds, int timeoutSeconds) { return timeoutSeconds > 0 && idleSeconds >= timeoutSeconds; }
 
+        // Win key: the choice (0 works normally, 1 locked while a game runs, 2 always locked).
+        public static bool WinKeyLocked(int choice, bool gaming) { return choice == 2 || (choice == 1 && gaming); }
+
+        // Event numbers of the ROG key (G-Helper InputDispatcher.HandleEvent, 'm4'): 56 most laptops, 95 Z13, 134 and 139 the
+        // Armoury Crate key (F12) of older and ProArt ones.
+        public static bool IsRogKey(int id) { return id == 56 || id == 95 || id == 134 || id == 139; }
+
         // Optimal brightness: the choice (-1 leave alone, 0 off, 1 on, 2 on battery only) as the value the firmware gets, or -1.
         public static int OptimalBrightness(int choice, bool onBattery) { return choice == 2 ? (onBattery ? 1 : 0) : choice == 0 || choice == 1 ? choice : -1; }
 

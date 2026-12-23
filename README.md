@@ -315,6 +315,11 @@ Colour values can be typed in. **Local dimming** (Mini-LED) appears when the pan
 
 The keyboard card also sets the **animation speed** and switches the **backlight off** after a number of seconds without keyboard or mouse input, separately for plugged in and on battery (0 = never); the next input switches it on again.
 
+**Special keys and touch pad** (used at once, not in dry run; only what the PC has is shown):
+- **Win key**, on every PC: works normally, locked while a detected game runs, or always locked. Locked, its shortcuts do nothing either; Ctrl+Esc still opens Start.
+- **Touch pad**, on every laptop with a Windows precision touch pad: on or off, following the touch pad key of the keyboard.
+- **ROG key**, on ASUS laptops: open or hide RogControl, next power mode, screenshot, play or pause, or mute. The card shows when the key was pressed last, so you can check that yours is recognised. Armoury Crate reacts to it too while its services run.
+
 ### System
 G-Helper's extras, in Laptop. They act at once, change nothing until you use them, and only log in dry run.
 

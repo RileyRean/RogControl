@@ -46,7 +46,7 @@ namespace RogControl
                 Column("Screen", () => new VrrCard(w), () => Needs(new BacklightCard(w), c => SupportRules.Any(c.LocalDimming, c.Overdrive)), () => new DisplayColorCard(w)),
                 Column("Graphics", () => Needs(new GpuModeCard(w), c => c.Mux), () => Needs(new EcoCard(w), c => c.Nvidia == Support.No ? Support.No : c.Eco), () => new GpuSensorCard(w)),
                 Column("Battery", () => Needs(Take(w.cardHealth), c => c.Battery), () => Needs(Take(w.cardCharge), c => c.Asus == Support.No ? Support.No : c.Battery)),
-                Column("Keyboard", () => Needs(new FnKeysCard(w), c => c.Asus), () => Needs(KeyboardCard(w), c => c.Lighting)),
+                Column("Keyboard", () => Needs(new FnKeysCard(w), c => c.Asus), () => new SpecialKeysCard(w), () => Needs(KeyboardCard(w), c => c.Lighting)),
                 Column("System", () => Needs(new FirmwareExtrasCard(w), c => SupportRules.Any(c.IgpuMemory, c.OptimalBrightness, c.StatusLed, c.BootSound)), () => new SleepLidCard(w), () => Needs(new AsusServicesCard(w), c => c.Asus))));
 
             Shell.AddPlace(w, "History", HistoryIcon, "History", null,

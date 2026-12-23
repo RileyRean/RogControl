@@ -24,7 +24,7 @@ namespace RogControl.Services
         }
 
         public Support Asus, Nvidia, Undervolt, CpuLimits, MidFan, LocalDimming, Overdrive, Mux, Eco, FirmwareMode, ChargerType, Battery, Lighting, RateSwitching, SaverOnAc;
-        public Support IgpuMemory, OptimalBrightness, StatusLed, BootSound;
+        public Support IgpuMemory, OptimalBrightness, StatusLed, BootSound, TouchPad, RogKey;
         public List<int> Rates = new List<int>();
         public string Cpu = "", Gpus = "";
         public DateTime At = DateTime.MinValue;
@@ -130,7 +130,9 @@ namespace RogControl.Services
                 int all, lighting;
                 KeyboardLightingService.Count(out all, out lighting);
                 Lighting = SupportRules.Lighting(all, lighting);
+                RogKey = SupportRules.RogKey(Asus, all, KeyboardLightingService.InputCount());
             });
+            Part("touch pad", () => TouchPad = SupportRules.TouchPad(RogControl.Services.TouchPad.Present(), RogControl.Services.TouchPad.Enabled.HasValue, Battery));
             SaverOnAc = PowerNative.EnergySaverWorksOnAc ? Support.Yes : Support.No;
         }
 
@@ -178,6 +180,8 @@ namespace RogControl.Services
                 R("Battery", Battery),
                 R("USB-C charger detection", ChargerType),
                 R("Keyboard lighting", Lighting),
+                R("Touch pad switch", TouchPad),
+                R("ROG key", RogKey),
                 R("Memory for the AMD graphics", IgpuMemory),
                 R("Optimal display brightness", OptimalBrightness),
                 R("Status LEDs", StatusLed),

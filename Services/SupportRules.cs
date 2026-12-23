@@ -57,6 +57,19 @@ namespace RogControl.Services
             return asusDevices == 0 ? Support.No : Support.Unknown;
         }
 
+        // The keyboard interface that reports the ROG key. Whether the key itself is there cannot be asked.
+        public static Support RogKey(Support asus, int asusDevices, int inputDevices)
+        {
+            return WithAsus(asus, inputDevices > 0 ? Support.Yes : asusDevices == 0 ? Support.No : Support.Unknown);
+        }
+
+        // found: a precision touch pad is among the input devices. A touch pad that is switched off can be missing there, so on
+        // a laptop Windows' own state counts too. Other touch pads cannot be switched and count as No.
+        public static Support TouchPad(bool found, bool hasState, Support battery)
+        {
+            return found || (hasState && battery != Support.No) ? Support.Yes : Support.No;
+        }
+
         // Switching the refresh rate needs at least two rates to choose from.
         public static Support Switching(ICollection<int> rates)
         {

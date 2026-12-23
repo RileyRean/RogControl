@@ -249,10 +249,23 @@ namespace RogControl.Services
 
         static void Chord(ushort mod, ushort vk) { Send(new[] { Key(mod, false), Key(vk, false), Key(vk, true), Key(mod, true) }); }
 
+        // For the ROG key and the touch pad switch (SpecialKeys.cs).
+        public static void PrintScreen() { Tap(VK_SNAPSHOT); }
+        public static void PlayPause() { Tap(VK_MEDIA_PLAY_PAUSE); }
+        public static void MuteSound() { Tap(VK_VOLUME_MUTE); }
+
+        // Windows' shortcut that toggles a precision touch pad: Ctrl+Win+F24, held for a moment as G-Helper does.
+        public static void TouchPadShortcut()
+        {
+            Send(new[] { Key(VK_LWIN, false), Key(VK_LCONTROL, false), Key(VK_F24, false) });
+            Thread.Sleep(50);
+            Send(new[] { Key(VK_F24, true), Key(VK_LCONTROL, true), Key(VK_LWIN, true) });
+        }
+
         static INPUT Key(ushort vk, bool up)
         {
             // Media keys, Print Screen and Win are extended keys; letters are not.
-            bool ext = vk != VK_P;
+            bool ext = vk != VK_P && vk != VK_LCONTROL && vk != VK_F24;
             var i = new INPUT { type = INPUT_KEYBOARD };
             i.u.ki = new KEYBDINPUT { wVk = vk, dwFlags = (ext ? KEYEVENTF_EXTENDEDKEY : 0) | (up ? KEYEVENTF_KEYUP : 0) };
             return i;
@@ -303,7 +316,7 @@ namespace RogControl.Services
         const uint LLKHF_INJECTED = 0x10, LLKHF_ALTDOWN = 0x20;
         const uint VK_F1 = 0x70, VK_F11 = 0x7A;
         const int VK_SHIFT = 0x10, VK_CONTROL = 0x11, VK_MENU = 0x12, VK_RWIN = 0x5C;
-        const ushort VK_LWIN = 0x5B, VK_P = 0x50, VK_SNAPSHOT = 0x2C, VK_VOLUME_MUTE = 0xAD;
+        const ushort VK_LWIN = 0x5B, VK_P = 0x50, VK_SNAPSHOT = 0x2C, VK_VOLUME_MUTE = 0xAD, VK_MEDIA_PLAY_PAUSE = 0xB3, VK_LCONTROL = 0xA2, VK_F24 = 0x87;
         const uint INPUT_KEYBOARD = 1, KEYEVENTF_EXTENDEDKEY = 0x0001, KEYEVENTF_KEYUP = 0x0002;
 
         delegate IntPtr HookProc(int nCode, IntPtr wParam, IntPtr lParam);

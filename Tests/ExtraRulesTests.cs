@@ -106,6 +106,35 @@ namespace RogControl.Tests
         }
 
         [Theory]
+        [InlineData(0, true, false)]
+        [InlineData(1, true, true)]
+        [InlineData(1, false, false)]
+        [InlineData(2, false, true)]
+        public void WinKey_IsLockedOnlyWhenChosen(int choice, bool gaming, bool locked) { Assert.Equal(locked, ExtraRules.WinKeyLocked(choice, gaming)); }
+
+        [Fact]
+        public void RogKey_IsNotMistakenForOtherKeys()
+        {
+            Assert.All(new[] { 56, 95, 134, 139 }, id => Assert.True(ExtraRules.IsRogKey(id)));
+            // Microphone key, mode key, keyboard backlight, touch pad, Fn+Esc.
+            Assert.All(new[] { 0, 124, 174, 196, 197, 107, 78 }, id => Assert.False(ExtraRules.IsRogKey(id)));
+        }
+
+        [Fact]
+        public void SpecialKeys_AreShownWhereTheyExist()
+        {
+            Assert.Equal(Support.Yes, SupportRules.RogKey(Support.Yes, 3, 1));
+            Assert.Equal(Support.Unknown, SupportRules.RogKey(Support.Yes, 3, 0));
+            Assert.Equal(Support.No, SupportRules.RogKey(Support.Yes, 0, 0));
+            // An ASUS mouse or keyboard on a PC of another maker.
+            Assert.Equal(Support.No, SupportRules.RogKey(Support.No, 2, 1));
+            Assert.Equal(Support.Yes, SupportRules.TouchPad(true, false, Support.No));
+            Assert.Equal(Support.Yes, SupportRules.TouchPad(false, true, Support.Yes));
+            Assert.Equal(Support.No, SupportRules.TouchPad(false, true, Support.No));
+            Assert.Equal(Support.No, SupportRules.TouchPad(false, false, Support.Yes));
+        }
+
+        [Theory]
         [InlineData(-1, true, -1)]
         [InlineData(0, true, 0)]
         [InlineData(1, false, 1)]

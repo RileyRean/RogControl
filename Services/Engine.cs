@@ -135,6 +135,14 @@ namespace RogControl.Services
             FnKeyService.ApplyLater(Settings, Acpi, "re-applied");
         }
 
+        // Every tick and when the choice changes (SpecialKeys.cs); does nothing while all is as chosen.
+        public void SpecialKeysNow()
+        {
+            var s = Settings;
+            WinKeyLock.Tick(s.WinKeyLock, Game != null, s.DryRun);
+            RogKey.Tick(SystemCheck.Now.RogKey == Support.No ? RogKey.Leave : s.RogKeyAction, s.DryRun);
+        }
+
         public void ReapplyPower()
         {
             Power.RequestReapply();
@@ -274,6 +282,8 @@ namespace RogControl.Services
                 else { Game = null; Heavy = null; }
             }
             catch (Exception ex) { StageFailed("game scan", ex); }
+            try { SpecialKeysNow(); }
+            catch (Exception ex) { StageFailed("Win key lock and ROG key", ex); }
             // Windows graphics preference 'High performance' for detected games (or put back when the setting is off).
             try
             {
@@ -455,6 +465,7 @@ namespace RogControl.Services
             try { TuningGuard.AppExit(); } catch (Exception ex) { Log.Warn("Crash guard at exit: " + ex.Message); }
             try { SystemEvents.PowerModeChanged -= OnPowerMode; } catch { }
             try { Fans.Restore(Acpi, Settings.DryRun); } catch { }
+            try { WinKeyLock.Stop(); RogKey.Stop(); } catch { }
             try { KeyboardTimeout.Stop(); } catch { }
             try { Clamshell.Restore(); } catch { }
             try { Power.RestoreEnergySaver(Settings.DryRun, "at exit"); } catch { }

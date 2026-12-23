@@ -205,7 +205,7 @@ namespace RogControl
         {
             if (n.StartsWith("Uv", StringComparison.Ordinal)) return "undervolt";
             if (n.StartsWith("Fan", StringComparison.Ordinal) || n.StartsWith("MidFan", StringComparison.Ordinal) || n.EndsWith("FanCurve", StringComparison.Ordinal)) return "fans";
-            if (n.StartsWith("Keyboard", StringComparison.Ordinal) || n.StartsWith("BacklightOff", StringComparison.Ordinal) || n == "SavedColors") return "keyboard";
+            if (n.StartsWith("Keyboard", StringComparison.Ordinal) || n.StartsWith("BacklightOff", StringComparison.Ordinal) || n == "WinKeyLock" || n == "RogKeyAction" || n == "SavedColors") return "keyboard";
             if (n.StartsWith("Charge", StringComparison.Ordinal) || n.StartsWith("Calibration", StringComparison.Ordinal) || n.StartsWith("PluggedMinutes", StringComparison.Ordinal) || n.StartsWith("AsusBattery", StringComparison.Ordinal)) return "battery";
             if (n.StartsWith("GpuWake", StringComparison.Ordinal) || n == "GpuPollSeconds" || n == "GameGpuPreference" || n == "EcoInSaver" || n == "EcoStopNvServices" || n == "EcoCloseGpuApps") return "graphics";
             if (n.StartsWith("Hz", StringComparison.Ordinal) || n.StartsWith("Display", StringComparison.Ordinal) || n.StartsWith("Vrr", StringComparison.Ordinal) || n == "OptimalBrightness") return "display";

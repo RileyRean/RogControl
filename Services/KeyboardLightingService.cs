@@ -87,6 +87,26 @@ namespace RogControl.Services
             lock (SendGate) return SendFeature(InputId, data);
         }
 
+        // The ASUS keyboard interfaces with report 0x5A, which also carries the events of the special keys.
+        public static int InputCount() { return With(ReportType.Feature, InputId).Count; }
+
+        // Opened for reading those events (RogKey). The greeting switches them on (G-Helper AsusHid.InitInput).
+        public static List<HidStream> OpenInput()
+        {
+            var hello = new byte[15];
+            hello[0] = InputId;
+            System.Text.Encoding.ASCII.GetBytes("ASUS Tech.Inc.").CopyTo(hello, 1);
+            SendInputReport(hello);
+            var list = new List<HidStream>();
+            foreach (var d in With(ReportType.Feature, InputId))
+            {
+                HidStream s;
+                try { if (d.GetMaxInputReportLength() > 0 && d.TryOpen(out s)) list.Add(s); }
+                catch (Exception ex) { Log.Debug("ROG key: a keyboard interface did not open: " + ex.Message); }
+            }
+            return list;
+        }
+
         // Backlight level 0 (off) .. 3 (full), same packet G-Helper sends to the laptop keyboard.
         public string SetBrightness(int level) { return SendBacklightLevel(level); }
 
