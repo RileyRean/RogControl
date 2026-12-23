@@ -1,0 +1,310 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using RogControl.Services;
+
+namespace RogControl
+{
+    // Laptop, System and Graphics: the extras G-Helper has under 'Extra' (its Extra.cs). Every switch here acts at once.
+
+    // Laptop, System: settings the ASUS firmware keeps itself. A row the firmware does not answer is not shown.
+    public class FirmwareExtrasCard : Border
+    {
+        // Order of the list; the setting is the index minus 1 (-1 leave alone, 0 off, 1 on, 2 on battery only).
+        static readonly string[] BrightnessChoices = { "Leave it alone", "Off", "On", "On battery only" };
+
+        readonly MainWindow _w;
+        readonly ComboBox _memory = new ComboBox { Width = 140, Margin = new Thickness(0, 0, 8, 0) };
+        readonly Button _setMemory = new Button { Content = "Set" };
+        readonly ComboBox _brightness = new ComboBox { Width = 180 };
+        readonly CheckBox _bootSound = Ui.Check("Boot sound");
+        readonly CheckBox _led = Ui.Check("Status LEDs");
+        readonly StackPanel _memoryRow, _brightnessRow;
+        readonly TextBlock _status = Ui.Status();
+        VramOptions _options = new VramOptions();
+        bool _loading;
+
+        public FirmwareExtrasCard(MainWindow w)
+        {
+            _w = w;
+            GeneralExtras.Style(this);
+            foreach (var c in BrightnessChoices) _brightness.Items.Add(new ComboBoxItem { Content = c });
+            _memoryRow = Ui.Stack(
+                Ui.Row("Memory for the AMD graphics", _memory, _setMemory),
+                Ui.Note("Taken from the laptop's RAM. Auto lets the firmware decide. It counts from the next restart."));
+            _brightnessRow = Ui.Stack(
+                Ui.Row("Optimal display brightness", _brightness),
+                Ui.Note("The screen dims itself to save power, depending on what it shows."));
+            _setMemory.Click += (s, a) => SetMemory();
+            _brightness.SelectionChanged += (s, a) =>
+            {
+                if (_loading || _brightness.SelectedIndex < 0) return;
+                _w.Engine.Settings.OptimalBrightness = _brightness.SelectedIndex - 1;
+                _w.Engine.SettingsChanged();
+            };
+            _bootSound.Click += (s, a) => Switch(_bootSound, "Boot sound", AsusAcpi.DEV_BOOT_SOUND, 1);
+            _led.Click += (s, a) => Switch(_led, "Status LEDs", AsusAcpi.DEV_STATUS_LED, 7);
+            Child = Ui.Stack(
+                Ui.Title("Firmware settings"),
+                Ui.Note("Switched in the ASUS firmware at once, like G-Helper does."),
+                _memoryRow, _brightnessRow, _bootSound, _led, _status);
+            SettingsEvents.Replaced += Load;
+            SystemCheck.Changed += () => Dispatcher.BeginInvoke(new Action(Load));
+            Load();
+        }
+
+        static Visibility Shown(Support s) { return s == Support.No ? Visibility.Collapsed : Visibility.Visible; }
+
+        void Load()
+        {
+            var c = SystemCheck.Now;
+            var acpi = _w.Engine.Acpi;
+            bool open = acpi.TryOpen();
+            _loading = true;
+            try
+            {
+                _memoryRow.Visibility = Shown(c.IgpuMemory);
+                _brightnessRow.Visibility = Shown(c.OptimalBrightness);
+                _bootSound.Visibility = Shown(c.BootSound);
+                _led.Visibility = Shown(c.StatusLed);
+                _brightness.SelectedIndex = _w.Engine.Settings.OptimalBrightness + 1;
+                _bootSound.IsChecked = open && acpi.DeviceGet(AsusAcpi.DEV_BOOT_SOUND) == 1;
+                _led.IsChecked = open && acpi.DeviceGet(AsusAcpi.DEV_STATUS_LED) > 0;
+                _bootSound.IsEnabled = _led.IsEnabled = open;
+
+                _options = VramOptions.Parse(open ? acpi.DeviceGetBytes(AsusAcpi.DEV_VRAM) : null);
+                _memory.Items.Clear();
+                foreach (int v in _options.Values) _memory.Items.Add(new ComboBoxItem { Content = _options.Label(v) });
+                // Some firmware answers 0 for the current value; then the one RogControl sent last counts, as in G-Helper.
+                int now = _options.Current != 0 ? _options.Current : _w.Engine.Settings.IgpuMemory;
+                _memory.SelectedIndex = Array.IndexOf(_options.Values, now);
+                _memory.IsEnabled = _setMemory.IsEnabled = _options.Values.Length > 0;
+            }
+            finally { _loading = false; }
+        }
+
+        void SetMemory()
+        {
+            if (_memory.SelectedIndex < 0 || _memory.SelectedIndex >= _options.Values.Length) return;
+            int v = _options.Values[_memory.SelectedIndex];
+            string label = _options.Label(v);
+            if (_w.Engine.Settings.DryRun) { Log.Info("[DRYRUN] Would set the memory for the AMD graphics to " + label); _status.Text = Loc.T("Dry run is on, so nothing was changed."); return; }
+            if (MessageBox.Show(Loc.F("Reserve {0} of the RAM for the AMD graphics? Windows and programs have that much less, and it counts from the next restart.", label),
+                Loc.T("Memory for the AMD graphics"), MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            int r = _w.Engine.Acpi.DeviceSet(AsusAcpi.DEV_VRAM, v);
+            Log.Info("Memory for the AMD graphics set to " + label + " (" + v + "): firmware answered " + r);
+            if (r == 1) { _w.Engine.Settings.IgpuMemory = v; _w.Engine.SettingsChanged(); }
+            _status.Text = r == 1 ? Loc.T("Saved. Restart the laptop to use it.") : Loc.F("The firmware did not accept it (answer {0}).", r);
+        }
+
+        void Switch(CheckBox box, string name, uint id, int onValue)
+        {
+            bool on = box.IsChecked == true;
+            if (_w.Engine.Settings.DryRun)
+            {
+                box.IsChecked = !on;
+                Log.Info("[DRYRUN] Would switch " + name + " " + (on ? "on" : "off"));
+                _status.Text = Loc.T("Dry run is on, so nothing was changed.");
+                return;
+            }
+            int r = _w.Engine.Acpi.DeviceSet(id, on ? onValue : 0);
+            Log.Info(name + " switched " + (on ? "on" : "off") + ": firmware answered " + r);
+            _status.Text = r == 1 ? "" : Loc.F("The firmware did not accept it (answer {0}).", r);
+            if (r != 1) box.IsChecked = !on;
+        }
+    }
+
+    // Laptop, System: what Windows does with the lid closed and while it sleeps (Services/WindowsPower.cs).
+    public class SleepLidCard : Border
+    {
+        readonly MainWindow _w;
+        readonly CheckBox _lid = Ui.Check("Keep running with the lid closed while plugged in with an external screen");
+        readonly CheckBox _network = Ui.Check("No network while the laptop sleeps (Modern Standby)");
+        readonly CheckBox _link = Ui.Check("No PCIe power saving while plugged in");
+        readonly TextBox _hibernate = Ui.Number();
+        readonly Button _setHibernate = new Button { Content = "Set" };
+        readonly TextBlock _status = Ui.Status();
+        bool _busy;
+
+        public SleepLidCard(MainWindow w)
+        {
+            _w = w;
+            GeneralExtras.Style(this);
+            _lid.Click += (s, a) =>
+            {
+                _w.Engine.Settings.ClamshellMode = _lid.IsChecked == true;
+                _w.Engine.SettingsChanged();
+            };
+            // Windows' usual values, for when the user's own are the same as what the box switches on.
+            _network.Click += async (s, a) => await Toggle(_network, WindowsPower.StandbyNetwork, 0, 1, 2);
+            _link.Click += async (s, a) => await Toggle(_link, WindowsPower.LinkState, null, 2, null);
+            _setHibernate.Click += async (s, a) => await SetHibernate();
+            Child = Ui.Stack(
+                Ui.Title("Sleep and lid"),
+                Ui.Note("Changes the active Windows power plan at once. Unticking a box, or 'Hand control back to Windows', brings your own values back."),
+                _lid,
+                _network,
+                _link,
+                Ui.Row("Hibernate after sleeping on battery for", _hibernate, new TextBlock { Text = "minutes (0 = never)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) }, _setHibernate),
+                Ui.Advanced(Ui.Stack(
+                    Ui.Note("Lid: without an external screen, or on battery, your own lid action applies. It also comes back when RogControl closes."),
+                    Ui.Note("Network: saves battery during sleep, but mail and downloads wait until you wake the laptop."),
+                    Ui.Note("PCIe: can help against stutter or a drive that drops out, and uses a little more power."),
+                    Ui.Note("Hibernation writes the memory to the drive and uses no battery at all. It has to be available in Windows.")), "What these do"),
+                _status);
+            SettingsEvents.Replaced += Load;
+            Load();
+        }
+
+        void Load()
+        {
+            _lid.IsChecked = _w.Engine.Settings.ClamshellMode;
+            var n = WindowsPower.Read(WindowsPower.StandbyNetwork);
+            _network.IsEnabled = n != null;
+            _network.IsChecked = n != null && n[0] == 0 && n[1] == 0;
+            var l = WindowsPower.Read(WindowsPower.LinkState);
+            _link.IsEnabled = l != null;
+            _link.IsChecked = l != null && l[0] == 0;
+            var h = WindowsPower.Read(WindowsPower.HibernateAfter);
+            _hibernate.IsEnabled = _setHibernate.IsEnabled = h != null;
+            _hibernate.Text = h == null ? "" : (h[1] / 60).ToString(CultureInfo.InvariantCulture);
+        }
+
+        // Ticked: 0 for plugged in, and for battery too when dcOn is given. Unticked: the user's own values, or the usual ones when
+        // those would leave the box ticked.
+        async Task Toggle(CheckBox box, WindowsPower.Item item, int? dcOn, int acOff, int? dcOff)
+        {
+            bool on = box.IsChecked == true;
+            await Work(item.Setting + " " + (on ? "off" : "back"), () =>
+            {
+                if (on) return WindowsPower.Write(item, 0, dcOn);
+                bool ok = !WindowsPower.Changed(item) || WindowsPower.Restore(item);
+                var now = WindowsPower.Read(item);
+                bool still = now != null && now[0] == 0 && (!dcOn.HasValue || now[1] == 0);
+                return still ? WindowsPower.Write(item, acOff, dcOff) : ok;
+            });
+        }
+
+        async Task SetHibernate()
+        {
+            int m;
+            if (!int.TryParse((_hibernate.Text ?? "").Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out m) || m < 0 || m > 1440) { _status.Text = Loc.T("Type 0 to 1440 minutes."); return; }
+            await Work("hibernate on battery after " + m + " min", () => WindowsPower.Write(WindowsPower.HibernateAfter, null, m * 60));
+        }
+
+        async Task Work(string what, Func<bool> change)
+        {
+            if (_busy) { Load(); return; }
+            if (_w.Engine.Settings.DryRun) { Log.Info("[DRYRUN] Would change the Windows power plan: " + what); Load(); _status.Text = Loc.T("Dry run is on, so nothing was changed."); return; }
+            _busy = true;
+            try { _status.Text = await Task.Run(change) ? Loc.T("Done.") : Loc.T("Windows did not accept it. The log has the details."); }
+            finally { _busy = false; Load(); }
+        }
+    }
+
+    // Laptop, System: ASUS' background services, stopped or started as a group (Services/ServiceControl.cs).
+    public class AsusServicesCard : Border
+    {
+        readonly MainWindow _w;
+        readonly TextBlock _state = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
+        readonly TextBlock _names = Ui.Note("");
+        readonly Button _stop = new Button { Content = "Stop them" };
+        readonly Button _start = new Button { Content = "Start them" };
+        List<string> _running;
+        int _installed;
+        string _error;
+
+        public AsusServicesCard(MainWindow w)
+        {
+            _w = w;
+            GeneralExtras.Style(this);
+            _stop.Click += async (s, a) =>
+            {
+                if (!Dry("stop and disable the ASUS services") && MessageBox.Show(
+                    Loc.T("Stop and disable the ASUS services? They stay off after a restart, until you press 'Start them'. Armoury Crate and MyASUS stop working, and some Fn keys may too. RogControl does not need them."),
+                    Loc.T("ASUS services"), MessageBoxButton.YesNo, MessageBoxImage.Warning) == MessageBoxResult.Yes) await Run(AsusServices.StopAll);
+            };
+            _start.Click += async (s, a) => { if (!Dry("start the ASUS services")) await Run(AsusServices.StartAll); };
+            Child = Ui.Stack(
+                Ui.Title("ASUS services"),
+                Ui.Note("Background programs of Armoury Crate and MyASUS. Armoury Crate can overwrite what RogControl sets; stopping its services prevents that."),
+                _state,
+                Ui.Buttons(_stop, _start),
+                Ui.Advanced(_names, "Which ones are running"));
+            Loc.Changed += Show;
+            var _ = Run(null);
+        }
+
+        bool Dry(string what)
+        {
+            if (!_w.Engine.Settings.DryRun) return false;
+            Log.Info("[DRYRUN] Would " + what);
+            _state.Text = Loc.T("Dry run is on, so nothing was changed.");
+            return true;
+        }
+
+        async Task Run(Action change)
+        {
+            _stop.IsEnabled = _start.IsEnabled = false;
+            _state.Text = Loc.T(change == null ? "Checking..." : "Working...");
+            _error = null;
+            try
+            {
+                await Task.Run(() =>
+                {
+                    if (change != null) change();
+                    _running = AsusServices.Running(out _installed);
+                });
+            }
+            catch (Exception ex) { _error = ex.Message; Log.Warn("ASUS services: " + ex.Message); }
+            Show();
+        }
+
+        void Show()
+        {
+            bool known = _error == null && _running != null;
+            _stop.IsEnabled = known && _running.Count > 0;
+            _start.IsEnabled = known && _running.Count < _installed;
+            _names.Text = known && _running.Count > 0 ? string.Join(", ", _running) : Loc.T("None");
+            _state.Text = _error != null ? Loc.F("Windows did not answer: {0}", _error)
+                : _running == null ? Loc.T("Checking...")
+                : _installed == 0 ? Loc.T("No ASUS services are installed.")
+                : Loc.F("Running: {0} of {1}", _running.Count, _installed);
+        }
+    }
+
+    // Laptop, Graphics: what makes it easier for Eco to switch the NVIDIA GPU off (Services/PowerManager.cs ApplyGpu).
+    public class EcoCard : Border
+    {
+        readonly MainWindow _w;
+        readonly CheckBox _close = Ui.Check("Close programs that use the NVIDIA GPU");
+        readonly CheckBox _services = Ui.Check("Stop NVIDIA's services while the GPU is off");
+
+        public EcoCard(MainWindow w)
+        {
+            _w = w;
+            GeneralExtras.Style(this);
+            _close.Click += (s, a) => { _w.Engine.Settings.EcoCloseGpuApps = _close.IsChecked == true; _w.Engine.SettingsChanged(); };
+            _services.Click += (s, a) => { _w.Engine.Settings.EcoStopNvServices = _services.IsChecked == true; _w.Engine.SettingsChanged(); };
+            Child = Ui.Stack(
+                Ui.Title("Before Eco switches the NVIDIA GPU off"),
+                Ui.Note("Eco can fail while something still uses the GPU. Both choices are saved at once and count from the next switch to Eco."),
+                _close,
+                GeneralExtras.Warning("Programs are asked to close and ended after 3 seconds, so unsaved work in them is lost."),
+                _services,
+                Ui.Note("They start again a few seconds after the GPU is back on."));
+            SettingsEvents.Replaced += Load;
+            Load();
+        }
+
+        void Load()
+        {
+            _close.IsChecked = _w.Engine.Settings.EcoCloseGpuApps;
+            _services.IsChecked = _w.Engine.Settings.EcoStopNvServices;
+        }
+    }
+}

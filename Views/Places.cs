@@ -11,7 +11,7 @@ namespace RogControl
     //   Home
     //   Automation
     //   Tuning:   Fans, Power limits, Undervolt
-    //   Laptop:   screen and battery, graphics and keyboard
+    //   Laptop:   screen, battery and system, graphics and keyboard
     //   History:  Graphs, CPU cores
     //   Settings: App, Profiles, Updates, When something is wrong, Undo
     // Texts in other files name these places, so a renamed place or tab needs those texts and Services/LocSk.cs changed too.
@@ -44,9 +44,10 @@ namespace RogControl
 
             Shell.AddPlace(w, "Laptop", LaptopIcon, "Laptop", null, Pair("",
                 Column("Screen", () => new VrrCard(w), () => Needs(new BacklightCard(w), c => SupportRules.Any(c.LocalDimming, c.Overdrive)), () => new DisplayColorCard(w)),
-                Column("Graphics", () => Needs(new GpuModeCard(w), c => c.Mux), () => new GpuSensorCard(w)),
+                Column("Graphics", () => Needs(new GpuModeCard(w), c => c.Mux), () => Needs(new EcoCard(w), c => c.Nvidia == Support.No ? Support.No : c.Eco), () => new GpuSensorCard(w)),
                 Column("Battery", () => Needs(Take(w.cardHealth), c => c.Battery), () => Needs(Take(w.cardCharge), c => c.Asus == Support.No ? Support.No : c.Battery)),
-                Column("Keyboard", () => Needs(new FnKeysCard(w), c => c.Asus), () => Needs(KeyboardCard(w), c => c.Lighting))));
+                Column("Keyboard", () => Needs(new FnKeysCard(w), c => c.Asus), () => new SpecialKeysCard(w), () => Needs(KeyboardCard(w), c => c.Lighting)),
+                Column("System", () => Needs(new FirmwareExtrasCard(w), c => SupportRules.Any(c.IgpuMemory, c.OptimalBrightness, c.StatusLed, c.BootSound)), () => new SleepLidCard(w), () => Needs(new AsusServicesCard(w), c => c.Asus))));
 
             Shell.AddPlace(w, "History", HistoryIcon, "History", null,
                 Page("Graphs", () => new StatsView(w)),

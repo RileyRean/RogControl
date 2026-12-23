@@ -1,0 +1,84 @@
+using System;
+using System.Diagnostics;
+using System.Linq;
+using NvAPIWrapper.GPU;
+using NvAPIWrapper.Native;
+using NvAPIWrapper.Native.GPU;
+using NvAPIWrapper.Native.GPU.Structures;
+
+namespace RogControl.Services
+{
+    // Clock offsets and the core clock limit of the laptop's NVIDIA GPU, the way G-Helper sets them (Gpu/NVidia/NvidiaGpuControl.cs):
+    // offsets through NVAPI (NvAPIWrapper.Net), the limit with 'nvidia-smi -lgc'. The driver keeps them until Windows or the
+    // driver restarts, or the GPU is switched off (Eco). Every call wakes a sleeping GPU, so nothing here runs on a timer.
+    public static class NvidiaClocks
+    {
+        // The name of the laptop's NVIDIA GPU as Windows lists it ("" when there is none). Does not wake the GPU.
+        public static string Name { get { return GpuAdapters.Now.Names.FirstOrDefault(n => n.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) >= 0) ?? ""; } }
+
+        static PhysicalGPU Gpu() { return PhysicalGPU.GetPhysicalGPUs().FirstOrDefault(g => g.SystemType == SystemType.Laptop); }
+
+        // null = leave that clock as it is. Returns "accepted" or why not.
+        public static string SetOffsets(int? core, int? memory)
+        {
+            if (!core.HasValue && !memory.HasValue) return "nothing to set";
+            try
+            {
+                var gpu = Gpu();
+                if (gpu == null) return "no NVIDIA laptop GPU answered";
+                if (!NvClockRules.Allowed(gpu.FullName, core, memory)) return "refused: outside the range for " + gpu.FullName;
+                var clocks = new[] { Entry(PublicClockDomain.Graphics, core), Entry(PublicClockDomain.Memory, memory) }.Where(c => c.HasValue).Select(c => c.Value).ToArray();
+                // No voltage entry, on purpose: only clock speeds are ever sent.
+                var state = new PerformanceStates20InfoV1.PerformanceState20(PerformanceStateId.P0_3DPerformance, clocks, new PerformanceStates20BaseVoltageEntryV1[0]);
+                GPUApi.SetPerformanceStates20(gpu.Handle, new PerformanceStates20InfoV1(new[] { state }, (uint)clocks.Length, 0));
+                return "accepted";
+            }
+            catch (Exception ex) { return "failed: " + ex.Message; }
+        }
+
+        static PerformanceStates20ClockEntryV1? Entry(PublicClockDomain domain, int? mhz)
+        {
+            return mhz.HasValue ? new PerformanceStates20ClockEntryV1(domain, new PerformanceStates20ParameterDelta(mhz.Value * 1000)) : (PerformanceStates20ClockEntryV1?)null;
+        }
+
+        // null removes the limit.
+        public static string SetLimit(int? mhz)
+        {
+            if (mhz.HasValue && !NvClockRules.LimitAllowed(mhz.Value)) return "refused: outside " + NvClockRules.LimitMin + " to " + NvClockRules.LimitMax + " MHz";
+            string o;
+            int c = Proc.Run("nvidia-smi", mhz.HasValue ? "-lgc 0," + mhz.Value : "-rgc", out o, 15000);
+            return c == 0 ? "accepted" : "failed (" + c + "): " + o;
+        }
+
+        // Closes the programs that use the NVIDIA GPU (Eco cannot switch it off while they do). A program is asked to close first
+        // and ended after 3 seconds. Windows' own processes are left alone (GpuAppRules).
+        public static void CloseApps()
+        {
+            try
+            {
+                var gpu = Gpu();
+                if (gpu == null) return;
+                string windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                var apps = gpu.GetActiveApplications().Where(p => { try { return GpuAppRules.MayClose(p.ProcessName, p.SessionId, PathOf(p), windows); } catch { return false; } }).ToList();
+                foreach (var p in apps) { try { p.CloseMainWindow(); } catch { } }
+                var until = DateTime.UtcNow.AddSeconds(3);
+                foreach (var p in apps)
+                {
+                    string name = "?";
+                    try
+                    {
+                        name = p.ProcessName;
+                        bool closed = p.WaitForExit((int)Math.Max(1, (until - DateTime.UtcNow).TotalMilliseconds));
+                        if (!closed) p.Kill();
+                        Log.Info("Eco: " + name + (closed ? " closed" : " ended") + ", because it used the NVIDIA GPU");
+                    }
+                    catch (Exception ex) { Log.Warn("Eco: " + name + " could not be closed: " + ex.Message); }
+                    finally { p.Dispose(); }
+                }
+            }
+            catch (Exception ex) { Log.Warn("Eco: the programs on the NVIDIA GPU could not be listed: " + ex.Message); }
+        }
+
+        static string PathOf(Process p) { try { return p.MainModule.FileName; } catch { return null; } }
+    }
+}

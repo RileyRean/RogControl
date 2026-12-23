@@ -24,6 +24,7 @@ namespace RogControl.Services
         }
 
         public Support Asus, Nvidia, Undervolt, CpuLimits, MidFan, LocalDimming, Overdrive, Mux, Eco, FirmwareMode, ChargerType, Battery, Lighting, RateSwitching, SaverOnAc;
+        public Support IgpuMemory, OptimalBrightness, StatusLed, BootSound, TouchPad, RogKey;
         public List<int> Rates = new List<int>();
         public string Cpu = "", Gpus = "";
         public DateTime At = DateTime.MinValue;
@@ -102,6 +103,11 @@ namespace RogControl.Services
                 Eco = has(AsusAcpi.DEV_GPU_ECO);
                 FirmwareMode = SupportRules.Any(has(AsusAcpi.DEV_PERF_MODE), has(AsusAcpi.DEV_VIVO_MODE));
                 ChargerType = has(AsusAcpi.DEV_CHARGER_MODE);
+                OptimalBrightness = has(AsusAcpi.DEV_OPTIMAL_BRIGHTNESS);
+                StatusLed = has(AsusAcpi.DEV_STATUS_LED);
+                BootSound = has(AsusAcpi.DEV_BOOT_SOUND);
+                var vram = open ? acpi.DeviceGetBytes(AsusAcpi.DEV_VRAM) : null;
+                IgpuMemory = SupportRules.WithAsus(Asus, vram == null ? Support.Unknown : VramOptions.Parse(vram).Values.Length > 0 ? Support.Yes : Support.No);
             });
             Part("graphics", () =>
             {
@@ -124,7 +130,9 @@ namespace RogControl.Services
                 int all, lighting;
                 KeyboardLightingService.Count(out all, out lighting);
                 Lighting = SupportRules.Lighting(all, lighting);
+                RogKey = SupportRules.RogKey(Asus, all, KeyboardLightingService.InputCount());
             });
+            Part("touch pad", () => TouchPad = SupportRules.TouchPad(RogControl.Services.TouchPad.Present(), RogControl.Services.TouchPad.Enabled.HasValue, Battery));
             SaverOnAc = PowerNative.EnergySaverWorksOnAc ? Support.Yes : Support.No;
         }
 
@@ -171,7 +179,13 @@ namespace RogControl.Services
                 R("Panel overdrive", Overdrive),
                 R("Battery", Battery),
                 R("USB-C charger detection", ChargerType),
-                R("Keyboard lighting", Lighting)
+                R("Keyboard lighting", Lighting),
+                R("Touch pad switch", TouchPad),
+                R("ROG key", RogKey),
+                R("Memory for the AMD graphics", IgpuMemory),
+                R("Optimal display brightness", OptimalBrightness),
+                R("Status LEDs", StatusLed),
+                R("Boot sound", BootSound)
             };
         }
 

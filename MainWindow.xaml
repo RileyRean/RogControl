@@ -149,6 +149,14 @@
                                 <RadioButton x:Name='rbKbRainbow' GroupName='kbmode' Content='Rainbow'/>
                                 <RadioButton x:Name='rbKbStrobe' GroupName='kbmode' Content='Strobe'/>
                             </WrapPanel>
+                            <StackPanel Orientation='Horizontal' Margin='0,8,0,0'>
+                                <TextBlock Text='Animation speed' Margin='0,0,10,0' VerticalAlignment='Center'/>
+                                <ComboBox x:Name='cbKbSpeed' Width='140'>
+                                    <ComboBoxItem Content='Slow'/>
+                                    <ComboBoxItem Content='Normal'/>
+                                    <ComboBoxItem Content='Fast'/>
+                                </ComboBox>
+                            </StackPanel>
                             <CheckBox x:Name='chkKbBright' Content='Also set the backlight level when applying (0 = off, 3 = full)' Margin='0,16,0,4'/>
                             <StackPanel Orientation='Horizontal'>
                                 <Slider x:Name='slKbBright' Minimum='0' Maximum='3' Width='240' TickFrequency='1' IsSnapToTickEnabled='True' TickPlacement='BottomRight' ValueChanged='SlKbBright_Changed'/>
@@ -156,6 +164,13 @@
                             </StackPanel>
                             <TextBlock Text='If the box is off, brightness stays with the keyboard keys. The level is sent the same way G-Helper sends it.' Foreground='#B2B9C3' Margin='0,10,0,0' TextWrapping='Wrap'/>
                             <CheckBox x:Name='chkKbStart' Content='Re-apply the keyboard colour at startup and after sleep' Margin='0,14,0,0'/>
+                            <TextBlock Text='Backlight off without input' FontWeight='SemiBold' Margin='0,16,0,4'/>
+                            <WrapPanel>
+                                <TextBlock Text='Plugged in' Margin='0,0,10,0' VerticalAlignment='Center'/><TextBox x:Name='tbKbOffAc' Width='70'/>
+                                <TextBlock Text='On battery' Margin='20,0,10,0' VerticalAlignment='Center'/><TextBox x:Name='tbKbOffBat' Width='70'/>
+                                <TextBlock Text='seconds (0 = never)' Foreground='#B2B9C3' Margin='10,0,0,0' VerticalAlignment='Center'/>
+                            </WrapPanel>
+                            <TextBlock Text='The next key press or mouse movement switches it on again, at the level of the slider above. Works without the lighting controls.' Foreground='#B2B9C3' Margin='0,6,0,0' TextWrapping='Wrap'/>
                             <WrapPanel Margin='0,12,0,0'>
                                 <Button Content='Send the saved colour again' Click='BtnKbApply_Click'/>
                                 <Button Content='Test the keyboard' ToolTip='Looks for the keyboard; changes nothing' Click='BtnKbTest_Click'/>
@@ -167,6 +182,7 @@
                             <CheckBox x:Name='chkStartWin' Content='Start with Windows (scheduled task, runs elevated)'/>
                             <CheckBox x:Name='chkStartMin' Content='Start hidden in tray'/>
                             <CheckBox x:Name='chkCloseTray' Content='Close (X) and minimize hide RogControl to the tray instead of exiting or using the taskbar'/>
+                            <CheckBox x:Name='chkTopmost' Content='Keep the window always on top'/>
                             <StackPanel Orientation='Horizontal' Margin='0,10'>
                                 <TextBlock Text='Polling interval (seconds)' Margin='0,0,10,0' VerticalAlignment='Center'/><TextBox x:Name='tbPoll' Width='70'/>
                             </StackPanel>
