@@ -240,7 +240,7 @@ namespace RogControl
                 Child = new Border
                 {
                     Background = UiExtras.Br("#1D2024"),
-                    BorderBrush = UiExtras.Br("#6B7380"),
+                    BorderBrush = UiExtras.Br("#808895"),
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(8),
                     Padding = new Thickness(4),

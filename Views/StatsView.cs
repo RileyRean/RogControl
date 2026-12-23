@@ -501,8 +501,8 @@ namespace RogControl
             if (_mouse.HasValue && cur.HasValue && cur.Value >= start && cur.Value <= end) DrawTip(dc, _owner.At(cur.Value), _mouse.Value, w, h);
         }
 
-        static readonly Brush TipBack = Freeze(new SolidColorBrush(Color.FromArgb(0xF2, 0x1F, 0x1F, 0x23)));
-        static readonly Pen TipEdge = Freeze(new Pen(UiExtras.Br("#6B7380"), 1));
+        static readonly Brush TipBack = Freeze(new SolidColorBrush(Color.FromArgb(0xF2, 0x16, 0x18, 0x1B)));
+        static readonly Pen TipEdge = Freeze(new Pen(UiExtras.Br("#808895"), 1));
 
         static Brush Freeze(Brush b) { b.Freeze(); return b; }
 
