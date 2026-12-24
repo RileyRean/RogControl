@@ -11,7 +11,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Laptop, Graphics: how often the graphics sensors are read.
+    // Settings, App: how often the graphics sensors are read.
     public class GpuSensorCard : Border
     {
         readonly MainWindow _w;
@@ -42,6 +42,7 @@ namespace RogControl
     public class SupportCard : Border
     {
         readonly Grid _rows = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+        readonly TextBlock _missing = Ui.HideEmpty(new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
         readonly TextBlock _status = Ui.Status();
 
         public SupportCard()
@@ -60,7 +61,8 @@ namespace RogControl
             Child = Ui.Stack(
                 Ui.Title("What this laptop supports", again),
                 Ui.Note("RogControl checks this at every start and hides settings for parts that are not there. The screen is checked again when you connect or change one. Checking only reads, and hiding a setting does not change its saved value."),
-                _rows,
+                _missing,
+                Ui.Advanced(_rows, "Everything that was checked"),
                 _status);
             SystemCheck.Changed += () => Dispatcher.BeginInvoke(new Action(Show));
             Loc.Changed += Show;
@@ -80,6 +82,8 @@ namespace RogControl
                 Put(new TextBlock { Text = Loc.T(r.Name), TextWrapping = TextWrapping.Wrap }, i, 0);
                 Put(new TextBlock { Text = state + (r.Detail.Length == 0 ? "" : ": " + (r.State == Support.No ? Loc.F("only {0}", r.Detail) : r.Detail)), Foreground = r.State == Support.Yes ? Ui.Text : Ui.Muted, TextWrapping = TextWrapping.Wrap }, i, 1);
             }
+            var gone = c.Rows().Where(r => r.State == Support.No).Select(r => Loc.T(r.Name)).ToList();
+            _missing.Text = c.At == DateTime.MinValue ? "" : gone.Count == 0 ? Loc.T("Nothing is missing.") : Loc.F("Not on this laptop: {0}.", string.Join(", ", gone));
             _status.Text = c.At == DateTime.MinValue ? Loc.T("Checking...") : Loc.F("Checked at {0}.", c.At.ToString("HH:mm:ss"));
         }
 
@@ -111,6 +115,7 @@ namespace RogControl
             _verbose.Click += (s, a) => { _w.Engine.Settings.VerboseLog = _verbose.IsChecked == true; _w.Engine.SettingsChanged(); };
             Child = Ui.Stack(
                 Ui.Title("Log"),
+                Ui.AtOnce(),
                 Ui.Note("The log is also saved in %ProgramData%\\RogControl\\log.txt."),
                 _verbose,
                 fold);

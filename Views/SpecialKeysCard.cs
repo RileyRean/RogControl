@@ -47,7 +47,8 @@ namespace RogControl
             _pad.Click += async (s, a) => await SetPad();
             Child = Ui.Stack(
                 Ui.Title("Special keys and touch pad"),
-                Ui.Note("A choice is used at once. Only what this PC has is shown."),
+                Ui.AtOnce(),
+                Ui.Note("Only what this PC has is shown."),
                 Ui.Row("Win key", _win),
                 Ui.Note("Locked, it does nothing, also in shortcuts such as Win+D. Ctrl+Esc still opens Start."),
                 _games, _padRow, _rogRow, _status);

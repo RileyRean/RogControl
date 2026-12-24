@@ -5,7 +5,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // What the crash guard found, in words (Home, Tuning Undervolt).
+    // What the crash guard found, in words (Home, Tuning, Safety).
     public static class CrashText
     {
         static string When(CrashRecord c) { return c.AtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm"); }

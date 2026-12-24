@@ -9,11 +9,14 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Laptop, System and Graphics: the extras G-Helper has under 'Extra' (its Extra.cs). Every switch here acts at once.
+    // Laptop and Automation: the extras G-Helper has under 'Extra' (its Extra.cs). Every switch here acts at once.
 
-    // Laptop, System: settings the ASUS firmware keeps itself. A row the firmware does not answer is not shown.
+    // Settings the ASUS firmware keeps itself, in one card for each place (Views/Places.cs): memory for the AMD graphics,
+    // display brightness, and lights and sound. A row the firmware does not answer is not shown.
     public class FirmwareExtrasCard : Border
     {
+        public enum Part { Graphics, Screen, LightsAndSound }
+
         // Order of the list; the setting is the index minus 1 (-1 leave alone, 0 off, 1 on, 2 on battery only).
         static readonly string[] BrightnessChoices = { "Leave it alone", "Off", "On", "On battery only" };
 
@@ -28,7 +31,7 @@ namespace RogControl
         VramOptions _options = new VramOptions();
         bool _loading;
 
-        public FirmwareExtrasCard(MainWindow w)
+        public FirmwareExtrasCard(MainWindow w, Part part)
         {
             _w = w;
             GeneralExtras.Style(this);
@@ -48,10 +51,9 @@ namespace RogControl
             };
             _bootSound.Click += (s, a) => Switch(_bootSound, "Boot sound", AsusAcpi.DEV_BOOT_SOUND, 1);
             _led.Click += (s, a) => Switch(_led, "Status LEDs", AsusAcpi.DEV_STATUS_LED, 7);
-            Child = Ui.Stack(
-                Ui.Title("Firmware settings"),
-                Ui.Note("Switched in the ASUS firmware at once, like G-Helper does."),
-                _memoryRow, _brightnessRow, _bootSound, _led, _status);
+            Child = part == Part.Graphics ? Ui.Stack(Ui.Title("AMD graphics"), _memoryRow, _status)
+                : part == Part.Screen ? Ui.Stack(Ui.Title("Optimal brightness"), Ui.AtOnce(), _brightnessRow, _status)
+                : Ui.Stack(Ui.Title("Lights and sound"), Ui.AtOnce(), _bootSound, _led, _status);
             SettingsEvents.Replaced += Load;
             SystemCheck.Changed += () => Dispatcher.BeginInvoke(new Action(Load));
             Load();
@@ -118,7 +120,7 @@ namespace RogControl
         }
     }
 
-    // Laptop, System: what Windows does with the lid closed and while it sleeps (Services/WindowsPower.cs).
+    // Laptop, Battery and sleep: what Windows does with the lid closed and while it sleeps (Services/WindowsPower.cs).
     public class SleepLidCard : Border
     {
         readonly MainWindow _w;
@@ -145,7 +147,8 @@ namespace RogControl
             _setHibernate.Click += async (s, a) => await SetHibernate();
             Child = Ui.Stack(
                 Ui.Title("Sleep and lid"),
-                Ui.Note("Changes the active Windows power plan at once. Unticking a box, or 'Hand control back to Windows', brings your own values back."),
+                Ui.AtOnce(),
+                Ui.Note("They change the active Windows power plan. Unticking a box, or 'Hand control back to Windows', brings your own values back."),
                 _lid,
                 _network,
                 _link,
@@ -206,7 +209,7 @@ namespace RogControl
         }
     }
 
-    // Laptop, System: ASUS' background services, stopped or started as a group (Services/ServiceControl.cs).
+    // Laptop, System, Services: ASUS' background services, stopped or started as a group (Services/ServiceControl.cs).
     public class AsusServicesCard : Border
     {
         readonly MainWindow _w;
@@ -277,26 +280,26 @@ namespace RogControl
         }
     }
 
-    // Laptop, Graphics: what makes it easier for Eco to switch the NVIDIA GPU off (Services/PowerManager.cs ApplyGpu).
-    public class EcoCard : Border
+    // Automation, What each mode does: what makes it easier for Eco to switch the NVIDIA GPU off (Services/PowerManager.cs ApplyGpu).
+    public class EcoHelpers : StackPanel
     {
         readonly MainWindow _w;
         readonly CheckBox _close = Ui.Check("Close programs that use the NVIDIA GPU");
         readonly CheckBox _services = Ui.Check("Stop NVIDIA's services while the GPU is off");
 
-        public EcoCard(MainWindow w)
+        public EcoHelpers(MainWindow w)
         {
             _w = w;
-            GeneralExtras.Style(this);
             _close.Click += (s, a) => { _w.Engine.Settings.EcoCloseGpuApps = _close.IsChecked == true; _w.Engine.SettingsChanged(); };
             _services.Click += (s, a) => { _w.Engine.Settings.EcoStopNvServices = _services.IsChecked == true; _w.Engine.SettingsChanged(); };
-            Child = Ui.Stack(
-                Ui.Title("Before Eco switches the NVIDIA GPU off"),
+            foreach (var part in new UIElement[]
+            {
                 Ui.Note("Eco can fail while something still uses the GPU. Both choices are saved at once and count from the next switch to Eco."),
                 _close,
                 GeneralExtras.Warning("Programs are asked to close and ended after 3 seconds, so unsaved work in them is lost."),
                 _services,
-                Ui.Note("They start again a few seconds after the GPU is back on."));
+                Ui.Note("They start again a few seconds after the GPU is back on.")
+            }) Children.Add(part);
             SettingsEvents.Replaced += Load;
             Load();
         }

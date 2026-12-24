@@ -105,7 +105,7 @@ namespace RogControl.Models
         public bool GpuCurveEnabled { get; set; } = false;
         public List<GpuCurvePoint> GpuCurve { get; set; } = new List<GpuCurvePoint>();
 
-        // The risk box for raised NVIDIA clock offsets (Tuning, Power limits). Never taken from a profile.
+        // The risk box for raised NVIDIA clock offsets (Tuning, NVIDIA GPU). Never taken from a profile.
         public bool GpuClockAck { get; set; } = false;
 
         // Updates from GitHub Releases. UpdateMode is "off" or "timer"; UpdateUnit is hours, days, weeks or months.
@@ -175,7 +175,7 @@ namespace RogControl.Models
         // Favourite colours saved in the colour picker (hex RRGGBB, at most 10).
         public List<string> SavedColors { get; set; } = new List<string>();
 
-        // Tuning, Undervolt: the last choices for the tests.
+        // Tuning, Core tests: the last choices for the tests.
         public double CpuScanSecondsPerCore { get; set; } = 30;
         public double CpuAllCoreSeconds { get; set; } = 120;
         public double CpuTuneMinutes { get; set; } = 6;

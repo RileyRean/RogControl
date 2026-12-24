@@ -4,7 +4,7 @@ namespace RogControl.Services
     public enum SmuLimit { Stapm, Fast, Slow, Tctl, Tdc, Edc }
 
     // The allowed range of every SMU limit, checked by RyzenSmu.SetLimit as the last guard before the hardware, whatever the
-    // Power limits tab or a power-limits file asks for: power 1..145 W, Tctl 60..95 C, currents 1..240 A (the tab's own
+    // window or a power-limits file asks for: power 1..145 W, Tctl 60..95 C, currents 1..240 A (the window's own
     // ranges, UXTU's Dragon/Fire Range 'Extreme' preset). Pure, so the automated tests (Tests/) cover it.
     public static class SmuLimitRules
     {

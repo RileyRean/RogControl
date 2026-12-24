@@ -72,8 +72,9 @@ namespace RogControl
         }
     }
 
-    // Tuning, Undervolt: Curve Optimizer undervolt sent straight to the AMD SMU, for all cores or per core.
-    public class CurveOptimizerCard : Border
+    // Tuning, Processor: Curve Optimizer undervolt sent straight to the AMD SMU, for all cores or per core. The bar at the bottom
+    // only saves the values. They go to the processor with 'Send now', or at start when that is ticked.
+    public class CurveOptimizerCard : Border, IPendingSource
     {
         readonly Engine _e;
         readonly TextBlock _cpu = new TextBlock { Text = "Checking the CPU...", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 4) };
@@ -88,8 +89,9 @@ namespace RogControl
         readonly List<TextBox> _cores = new List<TextBox>();
         readonly TextBlock _warn = new TextBlock { Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
         readonly CheckBox _extended = Ui.Check("Allow offsets below -50, down to -100 (beyond the usual Curve Optimizer range)");
-        readonly CheckBox _start = Ui.Check("Apply automatically at start (after the start delay below) and after sleep");
+        readonly CheckBox _start = Ui.Check("Apply automatically at start (after the start delay) and after sleep");
         readonly TextBlock _status = Ui.Status();
+        readonly Button _now = new Button { Content = "Send now", ToolTip = "Sends the saved values to the processor at once, without waiting for the start delay" };
         readonly Button _read = new Button { Content = "Read from CPU", IsEnabled = false };
         readonly Expander _limits;
         string _loaded = "";
@@ -103,11 +105,21 @@ namespace RogControl
             _all = NegativeBox.Make(64, warn);
             _min = NegativeBox.Make(64, warn);
 
-            var save = new Button { Content = "Save only" };
-            var apply = new Button { Content = "Save and send to the CPU" };
             var reset = new Button { Content = "Send 0 to all cores now", ToolTip = "Sends offset 0 (stock voltage curve) to every core at once; the saved settings are not changed" };
-            save.Click += (s, a) => { Save(); _status.Text = "Saved " + DateTime.Now.ToString("HH:mm:ss") + ". Nothing was sent."; };
-            apply.Click += async (s, a) => { Save(); await Run(false); };
+            _now.Click += async (s, a) =>
+            {
+                if (Changes().Count > 0) { _status.Text = Loc.T("Press Apply at the bottom first; this button sends the saved values."); return; }
+                await Run(false);
+            };
+            _ack.Click += (s, a) =>
+            {
+                var st = _e.Settings;
+                st.UvAck = _ack.IsChecked == true;
+                _now.IsEnabled = st.UvAck;
+                _e.SettingsChanged();
+                _loaded = Saved(st);
+                Log.Info("Curve Optimizer: risk box " + (st.UvAck ? "ticked" : "cleared"));
+            };
             reset.Click += async (s, a) => await Run(true);
             _read.Click += async (s, a) =>
             {
@@ -165,11 +177,11 @@ namespace RogControl
             };
 
             Child = Ui.Stack(
-                Ui.Title("Curve Optimizer (experimental)", save, Ui.Primary(apply), _read),
+                Ui.Title("Curve Optimizer", true, _now, _read),
                 Ui.Note("A negative offset lowers the CPU voltage at each clock: less heat and often more boost. Start small (for example -5), test stability for a while, then go lower in small steps."),
                 new TextBlock
                 {
-                    Text = "Too much undervolt makes the PC crash or freeze, usually at idle or under light load. The CPU forgets the values at a restart; the start delay and crash guard below decide when they are applied again. Dry run only logs what would be sent.",
+                    Text = "Too much undervolt makes the PC crash or freeze, usually at idle or under light load. The CPU forgets the values at a restart; the start delay and crash guard (Tuning, Safety) decide when they are applied again. Dry run only logs what would be sent.",
                     Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4)
                 },
                 _cpu,
@@ -192,6 +204,7 @@ namespace RogControl
             // values changed elsewhere (for example 'Use these results' of the core test) or all settings were replaced.
             Shell.WhenShown(this, () => { if (Saved(_e.Settings) != _loaded) Load(); else ShowStatus(); });
             SettingsEvents.Replaced += Load;
+            PendingBar.Register(this);
             Load();
             Task.Run(() => RyzenSmu.Shared.Describe()).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() => ShowCpu())));
         }
@@ -268,7 +281,7 @@ namespace RogControl
         void Load()
         {
             var s = _e.Settings;
-            _ack.IsChecked = s.UvAck;
+            _ack.IsChecked = _now.IsEnabled = s.UvAck;
             _extended.IsChecked = s.UvExtendedRange;
             NegativeBox.Floor = s.UvFloor;
             _modeAll.IsChecked = !s.UvPerCore;
@@ -298,10 +311,42 @@ namespace RogControl
             return string.Join("|", s.UvAck, s.UvPerCore, s.UvOffset, s.UvMin, s.UvApplyOnStart, string.Join(" ", s.UvCoreOffsets));
         }
 
+        // ---------- the bar at the bottom ----------
+
+        public List<PendingChange> Changes()
+        {
+            var list = new List<PendingChange>();
+            var s = _e.Settings;
+            // Changed elsewhere and not shown here yet: the boxes hold old values, not the user's.
+            if (Saved(s) != _loaded) return list;
+            Action<string, string, string> add = (name, old, now) => { if (old != now) list.Add(new PendingChange { Name = name, Old = old, New = now }); };
+            bool per = _modeCore.IsChecked == true;
+            add("Undervolt", s.UvPerCore ? "One offset per core" : "Same offset for all cores", per ? "One offset per core" : "Same offset for all cores");
+            add("Undervolt, all cores", Text(s.UvOffset), Text(NegativeBox.Parse(_all.Text, 0)));
+            // A core without a saved value of its own uses the one for all cores.
+            var was = _cores.Select((t, i) => i < s.UvCoreOffsets.Count ? s.UvCoreOffsets[i] : s.UvOffset).ToList();
+            var now = _cores.Select(t => NegativeBox.Parse(t.Text, 0)).ToList();
+            if (per || s.UvCoreOffsets.Count > 0) add("Undervolt per core", string.Join(" ", was.Select(Text)), string.Join(" ", now.Select(Text)));
+            add("Lowest allowed undervolt", Text(s.UvMin), Text(NegativeBox.Parse(_min.Text, -30)));
+            add("Undervolt at start", s.UvApplyOnStart ? "On" : "Off", _start.IsChecked == true ? "On" : "Off");
+            return list;
+        }
+
+        static string Text(int v) { return v.ToString(CultureInfo.InvariantCulture); }
+
+        public string Problem() { return null; }
+
+        public void Apply()
+        {
+            Save();
+            _status.Text = Loc.T(_e.Settings.UvAck ? "Saved. 'Send now' sends it to the processor." : "Saved. Tick the box about the risk before it can be sent.");
+        }
+
+        public void Discard() { Load(); }
+
         void Save()
         {
             var s = _e.Settings;
-            s.UvAck = _ack.IsChecked == true;
             s.UvPerCore = _modeCore.IsChecked == true;
             s.UvMin = NegativeBox.Parse(_min.Text, -30);
             s.UvOffset = NegativeBox.Parse(_all.Text, 0);

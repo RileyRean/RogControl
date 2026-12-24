@@ -64,7 +64,7 @@ namespace RogControl
                 s.PowerManagerEnabled = false; s.DisplayEnabled = false; s.FanLinkEnabled = false; s.FanWritesEnabled = false;
                 s.EcoInSaver = false; s.SaverCpuCap = false; s.VrrEnsure = false; s.UvApplyOnStart = false; s.GpuCurveEnabled = false; s.UseEnergySaver = false;
                 s.ChargeLimitEnabled = false; s.FirmwareModeEnabled = false; s.ClamshellMode = false;
-                PowerLimitStore.Data.Enabled = false;
+                PowerLimitStore.Data.SwitchOff();
                 PowerLimitStore.Save();
                 e.SettingsChanged();
                 // Every card copies settings into its controls: load them again, so a later Apply cannot write the old choices back.
