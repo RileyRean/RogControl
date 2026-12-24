@@ -2,6 +2,8 @@
 
 <img src="Assets/logo-256.png" alt="RogControl logo" width="96">
 
+It looks after your PC from the tray. It notices what you're doing and gives the PC the right amount of power: quiet when you read, full power when you play. It always tells you why. You can fine-tune the hardware yourself, and it hands control back to Windows when you ask.
+
 RogControl is a small Windows tray app built for the **ASUS ROG Strix G16 (G614PW)**; on other laptops it shows what their hardware supports (new, not yet tried on one). It puts power profiles, battery charging, fans, refresh rate and keyboard lighting into one dark window, and hands control back to Windows whenever you ask. It is written in C# with WPF on .NET 10.
 
 > This is a personal project. Features that talk to firmware, the CPU's SMU, the keyboard, fans or the network are verified only on the author's laptop, and recent changes have not all been tried on a real laptop yet. **Dry run is on by default**: nothing is written until you switch it off.
