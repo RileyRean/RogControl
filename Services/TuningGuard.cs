@@ -21,7 +21,7 @@ namespace RogControl.Services
     //    says what is still on the CPU. A marker of an earlier start is judged from the Windows System log (CrashRules): what
     //    Windows wrote at the start that followed says whether that session ended normally, and if not, what points to the
     //    tuning, to the graphics driver or to nothing in particular.
-    // 3) After a crash the values that were active are not applied automatically until the user answers in Tuning, Undervolt.
+    // 3) After a crash the values that were active are not applied automatically until the user answers in Tuning, Safety.
     //    One exception: a graphics driver blue screen lets them apply again once, unless there was another crash in the last
     //    7 days or a Curve Optimizer test was running. Every crash is kept in tuning-history.json.
     public static class TuningGuard
@@ -58,6 +58,7 @@ namespace RogControl.Services
 
         static bool ActiveLocked { get { return _curveAll || CurveCores.Count > 0 || _limits || _gpuCurve.Length > 0; } }
         public static bool CurveActive { get { Check(); lock (Gate) return _curveAll || CurveCores.Count > 0; } }
+        public static string LimitsText { get { Check(); lock (Gate) return _limitsText; } }
         public static bool LimitsActive { get { Check(); lock (Gate) return _limits; } }
         // True while negative Curve Optimizer values or power limits RogControl sent in this Windows start are still active.
         public static bool ValuesActive { get { Check(); lock (Gate) return ActiveLocked; } }
@@ -188,7 +189,7 @@ namespace RogControl.Services
             _suspectCurve |= curve;
             _suspectLimits |= limits;
             _suspect = c;
-            Log.Warn(what + "They are not applied automatically until you answer in Tuning, Undervolt.");
+            Log.Warn(what + "They are not applied automatically until you answer in Tuning, Safety.");
             WriteSuspect();
             // Only after the record is on the disk; otherwise the next start judges the marker again.
             DeleteMarker();
@@ -210,7 +211,7 @@ namespace RogControl.Services
             if (active != null && (active.Contains("curve") || active.Contains("limits"))) { _suspectCurve = active.Contains("curve"); _suspectLimits = active.Contains("limits"); }
             try { if (record != null) _suspect = JsonSerializer.Deserialize<CrashRecord>(record.Substring(7), Json) ?? _suspect; }
             catch (JsonException ex) { Log.Debug("Crash guard record: " + ex.Message); }
-            Log.Warn("Crash guard: still waiting for your answer after the crash of " + _suspect.AtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + ". The values active then are not applied automatically until you answer in Tuning, Undervolt.");
+            Log.Warn("Crash guard: still waiting for your answer after the crash of " + _suspect.AtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + ". The values active then are not applied automatically until you answer in Tuning, Safety.");
         }
 
         // ---------- crash history ----------

@@ -27,6 +27,16 @@ namespace RogControl
         static readonly List<IPendingSource> Sources = new List<IPendingSource>();
         public static void Register(IPendingSource s) { Sources.Add(s); }
 
+        static PendingBar _bar;
+        // RogControl changed a setting itself (a safety switch-off) and the control shows it. Without this, choosing the old value
+        // again would look like no change, because the control started with it.
+        public static void Accept(string prop)
+        {
+            if (_bar == null) return;
+            var p = typeof(AppSettings).GetProperty(prop);
+            p.SetValue(_bar._clean, p.GetValue(_bar._w.Engine.Settings));
+        }
+
         readonly MainWindow _w;
         readonly TextBlock _head = new TextBlock { FontWeight = FontWeights.SemiBold, FontSize = 16 };
         readonly TextBlock _list = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, MaxHeight = 62, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
@@ -42,6 +52,7 @@ namespace RogControl
         public PendingBar(MainWindow w)
         {
             _w = w;
+            _bar = this;
             Background = UiExtras.Br("#1D2024");
             Padding = new Thickness(28, 12, 28, 14);
             Visibility = Visibility.Collapsed;

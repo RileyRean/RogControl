@@ -27,14 +27,19 @@ Each column is a situation, each row is something the laptop does in it. The col
 ![The Automation page: a table with the situations on battery, weak charger, everyday, gaming and heavy work](docs/screenshots/automation.png)
 
 ### Fan curves you can drag or type
-The graph and the text boxes follow each other. The dashed line is the temperature right now, and the red area is where the fans always run at 100%.
+The graph and the text box beside it follow each other. The dashed line is the temperature right now, and the red area is where the fans always run at 100%.
 
 ![The fan curve editor with the safety temperature marked](docs/screenshots/fans.png)
 
 ### Undervolt per core, never above 0
 Each core can have its own offset. Positive values are blocked, because they would raise the voltage.
 
-![The Curve Optimizer page with one box per core, grouped by CCD](docs/screenshots/undervolt.png)
+![The Processor page with one box per core, grouped by CCD](docs/screenshots/undervolt.png)
+
+### The NVIDIA GPU on one page
+Power, temperature, clocks and an undervolt curve you can drag or type.
+
+![The NVIDIA GPU page with power limits and the undervolt curve](docs/screenshots/nvidia-gpu.png)
 
 <details>
 <summary><b>More pictures:</b> history, CPU cores, laptop settings, tray panel</summary>
@@ -202,19 +207,19 @@ The menu on the left has six places. Each setting is in one place only.
 |---|---|
 | **Home** | The running mode, why it runs and what comes next, the mode buttons, temperatures of the last 30 minutes, CPU, GPU, fans, battery and screen |
 | **Automation** | What the laptop does in each situation, what each mode does, how a situation is recognised |
-| **Tuning** | Fans, Power limits, Undervolt |
-| **Laptop** | Screen, Graphics, Battery, Keyboard, System (firmware settings, sleep and lid, ASUS services) |
+| **Tuning** | Fans, Processor (undervolt and power limits), NVIDIA GPU (power, clocks and undervolt curve), Core tests, Safety (start delay and crash guard) |
+| **Laptop** | Screen and graphics, Battery and sleep, Keyboard, System (lights and sound, ASUS services) |
 | **History** | Graphs and recordings, CPU cores |
 | **Settings** | App, Profiles, Updates, When something is wrong, Undo |
 
 The bottom of the menu always shows the running mode and the **Dry run** switch (switching it off asks first). The **search box** at the top (Ctrl+F) finds any setting, button or fold-out by its text: pick a result with the mouse or the arrow keys and Enter, and RogControl opens its page and the fold-outs around it and marks it for a moment. Everything works with the keyboard; a light ring shows where you are.
 
-**Changes and Apply:** most settings wait until you apply them. A bar at the bottom lists each change with the old and the new value; **Apply** writes them (in dry run it is called **Save**) and **Discard** puts the old values back. Only what you changed is written, so a value RogControl changed itself meanwhile, for example a safety switch-off, is not overwritten. These act at once and say so: mode buttons, fan response, function keys, display colours, variable refresh rate, local dimming, GPU mode, 'Games use the NVIDIA GPU', start-up safety, recording and language. The Curve Optimizer has its own buttons, so a crash-prone value is never sent along with something else.
+**Changes and Apply:** most settings wait until you apply them. A bar at the bottom lists each change with the old and the new value; **Apply** writes them (in dry run it is called **Save**) and **Discard** puts the old values back. Only what you changed is written, so a value RogControl changed itself meanwhile, for example a safety switch-off, is not overwritten. These act at once and say so: mode buttons, fan response, function keys, display colours, variable refresh rate, local dimming, GPU mode, 'Games use the NVIDIA GPU', start delay and crash guard, recording and language. Applying a Curve Optimizer value only saves it; it is sent with its own button, so a crash-prone value is never sent along with something else. An **Experimental** tag marks what has not been confirmed on real laptops.
 
 Cards show the main settings first; settings most people never change are in fold-outs. Safety warnings are never folded away. Buttons that reset or delete have a red outline.
 
 ### Home
-The panel at the top has the colour of the running mode: Silent blue, Balanced green, Turbo orange. The graph shows the CPU and GPU temperature with the mode that ran as a band underneath; point at it for the values. When the PC went down with an undervolt or power limits on, a warning here leads to Undervolt.
+The panel at the top has the colour of the running mode: Silent blue, Balanced green, Turbo orange. The graph shows the CPU and GPU temperature with the mode that ran as a band underneath; point at it for the values. When the PC went down with an undervolt or power limits on, a warning here leads to Tuning, Safety.
 
 ### Tray icon
 A left click opens a small panel with the mode, temperatures, fans, profile, function keys, energy saver and dry run. A double click opens the window. A right click opens the menu: Open, the four modes, Profile, Function keys, Energy saver, Dry run, **Tools** (Re-apply settings, Reset CPU boost, Run diagnostics) and Exit.
@@ -241,25 +246,32 @@ Auto switches by itself: battery or a weak charger means Silent, a detected game
 Health, capacity and cycle count, plus a charge limit written the same way G-Helper does it. With the limit switched off, RogControl leaves the firmware value alone (a limit set in MyASUS stays), except that it lifts a limit it set itself earlier in the session (also while dry run is on). A battery write self-test must pass first unless you bypass it. A low-wattage charger is detected from the battery driver, the ASUS USB-C flag, or battery drain while plugged in.
 
 ### Fans (experimental)
-CPU, GPU and optional mid fan follow max(CPU, GPU temperature) with curves you edit. Writing to firmware is off by default and gated behind a self-test. The Fan curves card has a graph of each curve: drag a point, or Tab into the graph and use the arrow keys; double-click adds a point and Delete removes one. It shows the safety temperature and the temperature the curve follows now. The text boxes under it stay, because they are faster for exact values (one `temp,percent` per line); the graph and the text follow each other. The **Fan response** card sets how many seconds the temperature is averaged (default 6, like G-Helper), how fast fans spin up and down, and the jump when temperature rises quickly. The safety temperature always forces 100%.
+CPU, GPU and optional mid fan follow max(CPU, GPU temperature) with curves you edit. Writing to firmware is off by default and gated behind a self-test. The Fan curves card has a graph of each curve: drag a point, or Tab into the graph and use the arrow keys; double-click adds a point and Delete removes one. It shows the safety temperature and the temperature the curve follows now. The text box beside it stays, because it is faster for exact values (one `temp,percent` per line), and shows the chosen fan; the graph and the text follow each other. The **Fan response** card sets how many seconds the temperature is averaged (default 6, like G-Helper), how fast fans spin up and down, and the jump when temperature rises quickly. The safety temperature always forces 100%.
 
-### Power limits
-- **ASUS limits** (written through the ASUS ACPI interface, like G-Helper, with G-Helper's ranges): CPU sustained, slow-boost and fast-boost power (5–150 W), CPU temperature target (75–97 °C), GPU Dynamic Boost (5–25 W), the GPU's extra TGP (the range is worked out like G-Helper: the NVIDIA maximum minus the base TGP minus 25 W), GPU temperature target (75–87 °C) and the CPU/GPU power sharing values. Limits must rise from sustained to slow to fast, otherwise nothing is sent.
-- **NVIDIA clocks** (as in G-Helper, through NVIDIA's driver): core clock limit (400–2995 MHz), core clock offset and memory clock offset. The upper ends depend on the GPU: +400 / +1000 MHz on an RTX 5080 or 5090, +300 / +500 on a 5070 Ti, 4080 or 4090, +250 / +500 on others; the lower ends are -250 / -500. Only clock speeds are sent, never a voltage. They are sent once, again after sleep and after Eco, and not every 5 minutes, because each write wakes a sleeping GPU. Switching one off sets it back to the default. A raised offset is only sent after you tick the box about its risk and while the crash guard is on. A graphics driver blue screen while an offset is raised counts as caused by it. While the GPU undervolt curve is on, it replaces the core clock offset.
+### Processor
+One line at the top says whether the start delay is still running and whether the crash guard is on; **Open Safety** leads there. The Curve Optimizer and the power limits wait for **Apply** like everything else. **Send now** sends what is in use without waiting for the start delay.
+
+- **Curve Optimizer** (experimental): the undervolt (PBO), sent directly to the CPU's SMU through PawnIO; no external tool is needed. Use one value for all cores or a value per core (grouped by CCD; **All cores -5** and **All cores +5** move every box, never above 0). Only zero or negative offsets are accepted, down to -50 (where UXTU stops), or down to -100 after you tick 'Allow offsets below -50' and confirm a warning: digits get a minus sign automatically and positive values are blocked. Values below -50 are sent as typed; the CPU may limit them itself, which 'Read values from the CPU' shows. The CPU forgets the values at every restart. **Send 0 to all cores now** undoes it immediately; **Fill every box with 0** only fills the per-core boxes. Per-core values are refused when Windows did not report the core layout clearly, so a value cannot reach the wrong core.
+  Apply saves the values. They go to the processor when you press **Send now**, or by themselves after the start delay and after sleep when **Apply automatically at start** is ticked.
+- **ASUS limits** (written through the ASUS ACPI interface, like G-Helper, with G-Helper's ranges): CPU sustained, slow-boost and fast-boost power (5–150 W), CPU temperature target (75–97 °C) and the CPU/GPU power sharing values. Limits must rise from sustained to slow to fast, otherwise nothing is sent.
 - **CPU SMU limits** (like Universal x86 Tuning Utility): STAPM, slow and fast power, Tctl temperature, TDC and EDC current, capped at UXTU's highest preset for Dragon Range and Fire Range (125 W sustained and slow, 145 W fast, 95 °C, 150–240 A). The card shows the limits the CPU works with right now, read from its PM table like G-Helper does. Because this laptop's firmware already controls the CPU power, the SMU limits are hidden and not sent unless you tick 'show anyway' (G-Helper also uses only one of the two).
-- Limits can be re-applied automatically; that waits for the start-up delay and stops after a suspected crash.
+- The limits have their own switch, are sent again every 5 minutes, wait for the start delay and stop after a suspected crash.
 
-### Undervolt
-The **Curve Optimizer** settings, the **NVIDIA GPU undervolt curve**, **start-up safety**, the **Curve Optimizer test**, the core tests and chip quality, in that order.
+### NVIDIA GPU
+Only shown with an NVIDIA GPU.
 
-- **Curve Optimizer settings:** the **Curve Optimizer** undervolt (PBO), sent directly to the CPU's SMU through PawnIO; no external tool is needed. Use one value for all cores or a value per core (grouped by CCD; **All cores -5** and **All cores +5** move every box, never above 0). Only zero or negative offsets are accepted, down to -50 (where UXTU stops), or down to -100 after you tick 'Allow offsets below -50' and confirm a warning: digits get a minus sign automatically and positive values are blocked. Values below -50 are sent as typed; the CPU may limit them itself, which 'Read values from the CPU' shows. The CPU forgets the values at every restart. **Send 0 to all cores now** undoes it immediately; **Fill every box with 0** only fills the per-core boxes. Per-core values are refused when Windows did not report the core layout clearly, so a value cannot reach the wrong core.
-- **NVIDIA GPU undervolt curve** (experimental, GeForce RTX, only shown with an NVIDIA GPU, not yet run on a real laptop): a graph of voltage against clock with a text box under it, one `mV,MHz` per line, edited like the fan curves.
+- **GPU power and temperature** (ASUS ACPI interface, like G-Helper): the GPU's extra TGP (the range is worked out like G-Helper: the NVIDIA maximum minus the base TGP minus 25 W), Dynamic Boost (5–25 W) and the temperature target (75–87 °C). Its switch counts for the clock settings below too.
+- **GPU core clock:** one choice, because the driver can only follow one: **Stock**, **Clock offset** or **Undervolt curve**. The core clock limit works with all three.
+- **NVIDIA clocks** (as in G-Helper, through NVIDIA's driver): core clock limit (400–2995 MHz), core clock offset and memory clock offset. The upper ends depend on the GPU: +400 / +1000 MHz on an RTX 5080 or 5090, +300 / +500 on a 5070 Ti, 4080 or 4090, +250 / +500 on others; the lower ends are -250 / -500. Only clock speeds are sent, never a voltage. They are sent once, again after sleep and after Eco, and not every 5 minutes, because each write wakes a sleeping GPU. Switching one off sets it back to the default. A raised offset is only sent after you tick the box about its risk and while the crash guard is on. A graphics driver blue screen while an offset is raised counts as caused by it.
+- **Undervolt curve** (experimental, GeForce RTX, not yet run on a real laptop): a graph of voltage against clock with a text box beside it, one `mV,MHz` per line, edited like the fan curves.
   1. Tick the box about the risk, then play or run something heavy for about a minute. RogControl reads the GPU's stock clocks while it works, because at rest the driver can report them about 200 MHz too low.
-  2. Press **Start from the stock curve** and raise the points in small steps (15 MHz), testing each step in a demanding game. The last point is the top: `875,2600` means at most 2600 MHz at 875 mV.
-  3. Tick **Use this curve** and press Apply. Dry run must be off.
+  2. Press **Start from stock** and raise the points in small steps (15 MHz), testing each step in a demanding game. The last point is the top: `875,2600` means at most 2600 MHz at 875 mV.
+  3. Choose **Undervolt curve** and press Apply. Dry run must be off.
 
   Only clock offsets are written, never a voltage. A point below the stock curve changes nothing, so no clock ever needs more voltage than from the factory, and a step more than 400 MHz above stock is refused. The curve waits for the start delay and is not sent while the crash guard is off or a processor test runs. It is sent again after sleep and Eco, and switched off with a notice when it has disappeared from the driver, because that usually means the graphics driver restarted. Do not use MSI Afterburner at the same time. NVIDIA does not document these driver calls, so a driver update can stop them from working.
-- **Start-up safety**: how many minutes after the PC starts the undervolt and power limits are applied (default 5). If the PC went down while they were active, the **crash guard** stops applying them automatically until you answer, so a bad value cannot cause a crash loop. It reads what Windows recorded and says how likely your tuning is the cause: a processor hardware error or blue screen 0x101 or 0x124 points to the tuning; a graphics driver blue screen (0x116, 0x119) points to the GPU undervolt curve or a raised NVIDIA clock offset if one was active, and otherwise probably has another cause, so the values are applied again once, with a notice, unless there was another crash within 7 days; a freeze, a sudden restart or an empty battery leaves no reason and counts as unclear. Only what was active is held back. While an undervolt is active, RogControl also looks every 10 minutes for processor hardware errors in the Windows log and warns before a crash. While the GPU undervolt curve or a raised NVIDIA clock offset is active, it looks every minute whether Windows restarted the NVIDIA driver; if so, both are switched off and set back to stock, with a notice. It watches what RogControl really sent since Windows started (negative Curve Optimizer values, and power limits, which stay until Windows restarts). Closing RogControl, or a shut down that another program cancels, does not end the watch while values are active; at the next Windows start it checks the System log for how that session ended. A normal Windows shut down or restart is never taken for a crash.
+
+### Core tests
+The **Curve Optimizer test**, the single-core and all-core tests and chip quality.
 
 - **Core statistics** (in History, CPU cores): per physical core the clock now, minimum, average and maximum, the hottest temperature (per CCD when there is no per-core sensor), average load and highest power. Every thread's load now, on average and at its highest is in the **Threads** fold-out. Collected from each sensor reading since RogControl started or since **Reset statistics**.
 - **Chip quality**: read straight from the processor: each core's factory-fused 'highest performance' value (CPPC, MSR 0xC00102B0, the value AMD's preferred-core order and Linux's amd-pstate use), the chip rank, the estimated maximum boost clock, side by side with Windows' preferred order, the single-core test clock and the Curve Optimizer result. The SMU's fused factory limits are shown as raw values (format not verified).
@@ -304,6 +316,11 @@ stateDiagram-v2
     end note
 ```
 
+### Safety
+The start delay and the crash guard for everything in Tuning.
+
+How many minutes after the PC starts the undervolt and power limits are applied (default 5). If the PC went down while they were active, the **crash guard** stops applying them automatically until you answer, so a bad value cannot cause a crash loop. It reads what Windows recorded and says how likely your tuning is the cause: a processor hardware error or blue screen 0x101 or 0x124 points to the tuning; a graphics driver blue screen (0x116, 0x119) points to the GPU undervolt curve or a raised NVIDIA clock offset if one was active, and otherwise probably has another cause, so the values are applied again once, with a notice, unless there was another crash within 7 days; a freeze, a sudden restart or an empty battery leaves no reason and counts as unclear. Only what was active is held back. While an undervolt is active, RogControl also looks every 10 minutes for processor hardware errors in the Windows log and warns before a crash. While the GPU undervolt curve or a raised NVIDIA clock offset is active, it looks every minute whether Windows restarted the NVIDIA driver; if so, both are switched off and set back to stock, with a notice. It watches what RogControl really sent since Windows started (negative Curve Optimizer values, and power limits, which stay until Windows restarts). Closing RogControl, or a shut down that another program cancels, does not end the watch while values are active; at the next Windows start it checks the System log for how that session ended. A normal Windows shut down or restart is never taken for a crash.
+
 ### History
 **CPU cores** has a tile per core with load, clock, temperature and its Windows CPU numbers, the threads (grouped by core or in Windows order like Task Manager), and the core statistics. A colour stripe marks the CCD.
 
@@ -314,12 +331,12 @@ stateDiagram-v2
 **Start recording** writes every sample to a CSV file until you stop it (a new file never overwrites an older one); **Save the last 30 minutes** saves what is in memory, handy right after a stutter or a crash of a game. You can also let RogControl record by itself while a game or heavy work runs; if you stop such a recording, it does not start again until the game or heavy work ends. Pick a recording under **Show** to see it again: **Play** replays it (1×, 5×, 20× or 60×), the slider or a click on a graph jumps to a moment. Recordings are in `%ProgramData%\RogControl\recordings` and open in Excel (numbers use a decimal point).
 
 ### Graphics
-The **GPU mode** (MUX: Ultimate or Standard) with the **NVIDIA wake fallback**, and how often the GPU sensors are read.
+The **GPU mode** (MUX: Ultimate or Standard) with the **NVIDIA wake fallback**. How often the GPU sensors are read is in Settings, App.
 
 - **Games use the NVIDIA GPU** (in Automation, Games; off by default): each game RogControl detects gets 'High performance' in Settings > System > Display > Graphics, the same per-app setting Windows writes. A game picks its GPU when it starts, so this counts from the game's next start. Other options in that Windows value are kept. If you change a game's setting in Windows afterwards, your choice stays. Switching it off, or **Hand control back to Windows**, puts back the values from before. Nothing is written while dry run is on.
 - In **Standard** mode the laptop screen is always connected to the AMD GPU: the NVIDIA GPU renders the game and its frames are copied over. For a laptop screen driven only by the NVIDIA GPU (G-Sync, no copy), use **Ultimate** mode (restart needed).
 - **Eco** waits 3 minutes after a game, heavy work or an installation ends before it switches the NVIDIA GPU off, so a game that restarts or a launcher that starts the next program does not switch it off and on. RogControl does not switch Eco or the MUX while a game runs. If a game started while the NVIDIA GPU was off, a notice says it uses the AMD graphics until it is restarted.
-- **Before Eco switches the NVIDIA GPU off** (both off by default): close the programs that use it (asked first, ended after 3 seconds, so unsaved work in them is lost; Windows' own programs are left alone) and stop NVIDIA's two services. The services start again a few seconds after the GPU is back on, when Eco was refused and when RogControl closes.
+- **Before Eco switches the NVIDIA GPU off** (in Automation, both off by default): close the programs that use it (asked first, ended after 3 seconds, so unsaved work in them is lost; Windows' own programs are left alone) and stop NVIDIA's two services. The services start again a few seconds after the GPU is back on, when Eco was refused and when RogControl closes.
 - The NVIDIA wake fallback counts any screen the NVIDIA GPU drives as healthy (for example when the main screen is a USB-C monitor on the AMD graphics).
 
 ### Screen and keyboard
@@ -333,14 +350,14 @@ The keyboard card also sets the **animation speed** and switches the **backlight
 - **ROG key**, on ASUS laptops: open or hide RogControl, next power mode, screenshot, play or pause, or mute. The card shows when the key was pressed last, so you can check that yours is recognised. Armoury Crate reacts to it too while its services run.
 
 ### System
-G-Helper's extras, in Laptop. They act at once, change nothing until you use them, and only log in dry run.
+G-Helper's extras, in Laptop. They act at once, change nothing until you use them, and only log in dry run. Each sits with the part of the laptop it belongs to.
 
-- **Firmware settings** (each only when the firmware knows it): memory reserved for the AMD graphics (counts from the next restart), optimal display brightness (off, on, or on battery only), boot sound and status LEDs.
-- **Sleep and lid:** keep running with the lid closed while plugged in with an external screen; no network during Modern Standby; no PCIe power saving while plugged in; hibernate after a time asleep on battery. These are settings of the active Windows power plan. RogControl saves the values it finds before its first change, and brings them back when you untick a box or use **Hand control back to Windows**. The lid action also comes back when RogControl closes.
-- **ASUS services:** shows how many of the Armoury Crate and MyASUS background services run and stops or starts them all. Stopping also disables them, so they stay off after a restart; some Fn keys may stop working with them.
+- **Firmware settings** (each only when the firmware knows it): memory reserved for the AMD graphics (counts from the next restart) and optimal display brightness (off, on, or on battery only) in Screen and graphics; boot sound and status LEDs in System.
+- **Sleep and lid** (Battery and sleep): keep running with the lid closed while plugged in with an external screen; no network during Modern Standby; no PCIe power saving while plugged in; hibernate after a time asleep on battery. These are settings of the active Windows power plan. RogControl saves the values it finds before its first change, and brings them back when you untick a box or use **Hand control back to Windows**. The lid action also comes back when RogControl closes.
+- **ASUS services** (System): shows how many of the Armoury Crate and MyASUS background services run and stops or starts them all. Stopping also disables them, so they stay off after a restart; some Fn keys may stop working with them.
 
 ### Settings
-- **App:** language, start with Windows, hide to tray, always on top, polling interval, re-check interval.
+- **App:** language, start with Windows, hide to tray, always on top, polling interval, how often the GPU is read, re-check interval.
 - **Language / Jazyk**: English or Slovak (Slovenčina). It applies at once and is saved; profiles do not change it. The log, the Diagnostics report, values you typed and a few status lines and messages stay English (some until their next update or a restart of RogControl).
 - **Start with Windows** creates a logon task that runs as administrator without a prompt. It starts `RogControl.Autostart.exe`, a small native program that removes .NET variables a normal user could set (`COR_`, `COMPlus_`, `DOTNET_`, `CORECLR_`) and then starts `RogControl.exe` from its own folder. An older task is created again at the next start. A local build without that file starts `RogControl.exe` directly, and the log warns about it.
 - **Updates:** RogControl's own updates and the prerequisites (.NET, PawnIO) installed with winget.
@@ -359,12 +376,12 @@ The Diagnostics card below it and the tray menu produce a report: version and .N
 1. Start `RogControl.exe` (it installs PawnIO and .NET if needed), keep dry run on, and look for `[DRYRUN]` lines in the log (Settings, When something is wrong).
 2. Turn dry run off, press **Check boost in Windows** in Automation, and read the values.
 3. Test the charge limit. Test fan writes last, with a stress test running and temperatures in view.
-4. Undervolt: start with -5 to -10 all cores, run a stress test and normal use for a day, then go lower in small steps. Only turn on **Apply at start** once a value has been stable.
+4. Undervolt: start with -5 to -10 all cores, run a stress test and normal use for a day, then go lower in small steps. Only turn on **Apply automatically at start** once a value has been stable.
 
 ## Troubleshooting
 - **No CPU temperature:** PawnIO is missing or the app is not running as administrator.
 - **Crashes:** run the Self-test or the Diagnostics report. Both list the PC's unexpected shut downs and blue screens (Windows System log) and RogControl's own crashes (Windows Application log and `crash-*.txt` next to the settings) of the last 14 days. An error in one part of the window no longer closes RogControl; it is logged and a crash file is written.
-- **Crash after an undervolt:** after the restart the crash guard shows a warning on Home and in Tuning, Undervolt, with what Windows recorded, and does not apply the values. If you are not sure what it was, make the offsets less negative first, then press **I changed the values, apply again** or **It was something else, apply again**.
+- **Crash after an undervolt:** after the restart the crash guard shows a warning on Home and in Tuning, Safety, with what Windows recorded, and does not apply the values. If you are not sure what it was, make the offsets less negative first, then press **I changed the values, apply again** or **It was something else, apply again**.
 - **Firmware mode reads back a different number than requested:** Armoury Crate or another ASUS service is changing it. Close those programs and look at the log.
 - **Some powercfg values show n/a in Diagnostics:** turn on Verbose log, re-apply, and send the log lines that mention powercfg.
 - **Update failed, folder in use:** close RogControl completely, start it again from its folder, then press Install update. Versions after 14.0.0 no longer lock the update folder.
@@ -454,7 +471,7 @@ From the first version with a key, every later release must be signed: unsigned 
 - Settings: `%ProgramData%\RogControl\settings.json`
 - Log: `%ProgramData%\RogControl\log.txt` (rotates at 5 MB)
 - Saved boost values: `boost-original.json` next to the settings
-- Crash guard: `tuning-active.txt` next to the settings while values RogControl sent are active (also after RogControl closed, until Windows shuts down normally), and `tuning-crash.txt` after a suspected crash until you confirm in Tuning, Undervolt. The last 20 PC crashes with active values are in `tuning-history.json`.
+- Crash guard: `tuning-active.txt` next to the settings while values RogControl sent are active (also after RogControl closed, until Windows shuts down normally), and `tuning-crash.txt` after a suspected crash until you confirm in Tuning, Safety. The last 20 PC crashes with active values are in `tuning-history.json`.
 - Stock clocks of the NVIDIA GPU, read under load for the undervolt curve: `gpu-stock-curve.json` next to the settings
 - Profiles: `profiles\*.json` next to the settings
 - RogControl crash details: `crash-*.txt` next to the settings (the last 10)

@@ -44,6 +44,8 @@ namespace RogControl
             {
                 chkFanWrite.IsChecked = Engine.Settings.FanWritesEnabled;
                 chkMid.IsChecked = Engine.Settings.MidFanEnabled;
+                PendingBar.Accept(nameof(AppSettings.FanWritesEnabled));
+                PendingBar.Accept(nameof(AppSettings.MidFanEnabled));
             }));
             ApplyKeyboardLater("at startup");
             var _ = TickAsync();
@@ -415,7 +417,7 @@ namespace RogControl
                 if (p.CanWrite && p.Name != nameof(AppSettings.SettingsVersion)) p.SetValue(s, p.GetValue(def));
             if (hadStart) StartupService.Set(false);
             // Power limits and display colour live in their own files; switch them off as well.
-            PowerLimitStore.Data.Enabled = false;
+            PowerLimitStore.Data.SwitchOff();
             foreach (var pe in PowerLimitStore.Data.Entries.Values) pe.Use = false;
             PowerLimitStore.Save();
             bool colourWasOn = DisplayColorService.Values.Enabled;

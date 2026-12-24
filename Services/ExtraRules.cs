@@ -124,7 +124,7 @@ namespace RogControl.Services
         // Optimal brightness: the choice (-1 leave alone, 0 off, 1 on, 2 on battery only) as the value the firmware gets, or -1.
         public static int OptimalBrightness(int choice, bool onBattery) { return choice == 2 ? (onBattery ? 1 : 0) : choice == 0 || choice == 1 ? choice : -1; }
 
-        // Whether the values in words of the crash guard hold a raised GPU clock. The names are those of the rows in Tuning, Power limits.
+        // Whether the values in words of the crash guard hold a raised GPU clock. The names are those of the rows in Views/LimitsExtras.cs.
         public const string CoreOffsetName = "NVIDIA core clock offset", MemoryOffsetName = "NVIDIA memory clock offset";
         static readonly Regex Raised = new Regex("(" + CoreOffsetName + "|" + MemoryOffsetName + ") [1-9]");
         public static bool GpuClockRaised(string values) { return Raised.IsMatch(values ?? ""); }

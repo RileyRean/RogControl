@@ -11,7 +11,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Tuning, Fans: a graph editor for the CPU, GPU and mid fan curves, above the text boxes (which stay: they are faster for
+    // Tuning, Fans: a graph editor for the CPU, GPU and mid fan curves, beside the text box of the chosen fan (which stays: it is faster for
     // exact values). The graph and the text are kept in step both ways: text that parses (MainWindow.ParseCurve, the same
     // rules Apply uses) redraws the graph, and a point moved in the graph rewrites the text in the same 'temp,percent' format.
     // The editor never saves or sends anything: the bar at the bottom applies the text boxes, and the fan
@@ -54,16 +54,21 @@ namespace RogControl
             _graph.Edited += GraphEdited;
 
             Children.Add(pickRow);
-            Children.Add(_graph);
-            Children.Add(Ui.Note("Drag a point, or Tab into the graph and use the arrow keys (1 \u00B0C or 1 %, with Shift 5); Tab moves to the next point. Double-click adds a point, Delete removes the chosen one. The text below changes with the graph."));
+            var texts = Ui.Stack(new TextBlock { Text = "°C,percent per line", Margin = new Thickness(0, 0, 0, 4) });
+            for (int i = 0; i < 3; i++)
+            {
+                ((Panel)_boxes[i].Parent).Children.Remove(_boxes[i]);
+                System.Windows.Automation.AutomationProperties.SetName(_boxes[i], Names[i]);
+                texts.Children.Add(_boxes[i]);
+            }
+            Children.Add(Ui.Beside(_graph, texts));
+            Children.Add(Ui.Note("Drag a point, or Tab into the graph and use the arrow keys (1 \u00B0C or 1 %, with Shift 5); Tab moves to the next point. Double-click adds a point, Delete removes the chosen one. The text changes with the graph."));
             Children.Add(_status);
 
             for (int i = 0; i < 3; i++)
             {
                 int k = i;
                 _boxes[i].TextChanged += (s, a) => TextEdited(k);
-                // Working in a text box shows its curve in the graph.
-                _boxes[i].GotKeyboardFocus += (s, a) => { if (_cur != k) _pick[k].IsChecked = true; };
             }
             w.tbSafety.TextChanged += (s, a) => _graph.InvalidateVisual();
             w.chkMid.Click += (s, a) => _graph.InvalidateVisual();
@@ -129,6 +134,7 @@ namespace RogControl
         void Show(int k)
         {
             _cur = k;
+            for (int i = 0; i < 3; i++) _boxes[i].Visibility = i == k ? Visibility.Visible : Visibility.Collapsed;
             _graph.ResetSelection();
             _graph.InvalidateVisual();
             ShowStatus();

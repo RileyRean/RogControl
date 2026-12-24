@@ -106,15 +106,13 @@
                 <Border x:Name='cardFans' Style='{StaticResource SectionCard}'><StackPanel x:Name='spFanCard'>
                             <TextBlock Text='Fan curves' Style='{StaticResource SectionCardTitle}'/>
                             <CheckBox x:Name='chkFan' Content='Linked fans: CPU and GPU fans use max(CPU temp, GPU temp)'/>
-                            <CheckBox x:Name='chkFanWrite' Content='Allow writing fan curves to firmware (EXPERIMENTAL - unverified on G614PW)'/>
+                            <CheckBox x:Name='chkFanWrite' Content='Allow writing fan curves to firmware'/>
                             <StackPanel Orientation='Horizontal' Margin='0,8'>
                                 <TextBlock Text='Safety: force 100% at (&#176;C)' Margin='0,0,10,0' VerticalAlignment='Center'/><TextBox x:Name='tbSafety' Width='70'/>
                             </StackPanel>
-                            <!-- The graph editor (Views/FanCurveEditor.cs, installed by FanExtras) goes here, above the text boxes. -->
-                            <TextBlock Text='CPU fan curve - one temp,percent per line' Margin='0,10,0,3'/>
-                            <TextBox x:Name='tbCpuCurve' Height='140' AcceptsReturn='True'/>
-                            <TextBlock Text='GPU fan curve - one temp,percent per line' Margin='0,10,0,3'/>
-                            <TextBox x:Name='tbGpuCurve' Height='140' AcceptsReturn='True'/>
+                            <!-- The graph editor (Views/FanCurveEditor.cs, installed by FanExtras) goes here and takes the three text boxes. -->
+                            <TextBox x:Name='tbCpuCurve' Height='190' AcceptsReturn='True'/>
+                            <TextBox x:Name='tbGpuCurve' Height='190' AcceptsReturn='True'/>
                             <!-- Hidden when the hardware check finds no third fan. -->
                             <StackPanel x:Name='spMid'>
                             <CheckBox x:Name='chkMid' Content='Third (mid) fan: own curve, only if this laptop has one' Margin='0,16,0,4'/>
@@ -126,8 +124,7 @@
                                     <ComboBoxItem Content='Higher of CPU and GPU'/>
                                 </ComboBox>
                             </StackPanel>
-                            <TextBlock Text='Mid fan curve - one temp,percent per line' Margin='24,6,0,3'/>
-                            <TextBox x:Name='tbMidCurve' Height='140' AcceptsReturn='True' Margin='24,0,0,0'/>
+                            <TextBox x:Name='tbMidCurve' Height='190' AcceptsReturn='True'/>
                             <TextBlock x:Name='txMidInfo' Foreground='#B2B9C3' Margin='24,4,0,0' TextWrapping='Wrap'/>
                             </StackPanel>
                             <TextBlock x:Name='txFanLive' Foreground='#B2B9C3' Margin='0,12,0,0' TextWrapping='Wrap'/>
@@ -135,6 +132,7 @@
                 <Border x:Name='cardKeyboard' Style='{StaticResource SectionCard}'><StackPanel>
                             <TextBlock Text='Lighting' Style='{StaticResource SectionCardTitle}'/>
                             <CheckBox x:Name='chkKb' Content='Enable keyboard lighting controls'/>
+                            <TextBlock Text='Everything on this card waits for Apply at the bottom. Only the colour wheel shows a colour on the keyboard at once, to try it.' Foreground='#B2B9C3' Margin='0,4,0,0' TextWrapping='Wrap'/>
                             <TextBlock Text='Colour (hex, e.g. FF2244)' Margin='0,14,0,3'/>
                             <StackPanel Orientation='Horizontal'>
                                 <TextBox x:Name='tbKbColor' Width='120' TextChanged='TbKbColor_Changed'/>

@@ -246,9 +246,9 @@ namespace RogControl.Services
             }));
             l.Add(Check(PWR, "Undervolt and limits safety", () =>
             {
-                string t = "Start delay " + s.UvStartDelayMinutes + " min, crash guard " + (s.UvCrashGuard ? "on" : "off") + ", undervolt at start " + (s.UvApplyOnStart && s.UvAck ? "on" : "off") + ", power limits " + (PowerLimitStore.Data.Enabled ? "on" : "off");
-                if (TuningGuard.SuspectedCrash) return W(t + "; the PC went down while tuning was active (" + TuningGuard.SuspectedAt.ToString("yyyy-MM-dd HH:mm") + ")", "Check the values, then confirm in Tuning, Undervolt");
-                if (!s.UvCrashGuard && (s.UvApplyOnStart || PowerLimitStore.Data.Enabled)) return W(t, "Turn the crash guard on so a bad value cannot cause a crash loop");
+                string t = "Start delay " + s.UvStartDelayMinutes + " min, crash guard " + (s.UvCrashGuard ? "on" : "off") + ", undervolt at start " + (s.UvApplyOnStart && s.UvAck ? "on" : "off") + ", power limits " + (PowerLimitStore.Data.AnyOn ? "on" : "off");
+                if (TuningGuard.SuspectedCrash) return W(t + "; the PC went down while tuning was active (" + TuningGuard.SuspectedAt.ToString("yyyy-MM-dd HH:mm") + ")", "Check the values, then confirm in Tuning, Safety");
+                if (!s.UvCrashGuard && (s.UvApplyOnStart || PowerLimitStore.Data.AnyOn)) return W(t, "Turn the crash guard on so a bad value cannot cause a crash loop");
                 if (s.UvStartDelayMinutes < 1 && s.UvApplyOnStart) return W(t, "With no start delay a crashing value is applied right after every boot");
                 return P(t);
             }));
@@ -261,7 +261,7 @@ namespace RogControl.Services
                 string t = pc.Count + " PC crash or unexpected shut down, " + (app.Count + own.Count) + " RogControl crash record(s)" + (pc.Count > 0 ? "; last: " + pc[0] : app.Count > 0 ? "; last: " + app[0] : "");
                 if (pc.Count == 0 && app.Count == 0 && own.Count == 0) return P("None found");
                 string tuning = (s.UvAck && (s.UvApplyOnStart || _e.Undervolt.AppliedAt != DateTime.MinValue) ? "undervolt " + (s.UvPerCore ? "per core" : s.UvOffset.ToString()) + "; " : "")
-                    + (PowerLimitStore.Data.Enabled ? "power limits on" + (PowerLimitStore.Data.ShowSmu ? " incl. SMU limits" : "") : "")
+                    + (PowerLimitStore.Data.AnyOn ? "power limits on" + (PowerLimitStore.Data.ShowSmu ? " incl. SMU limits" : "") : "")
                     + (_e.GpuCurve.Active ? "; GPU undervolt curve" : "");
                 return W(t, pc.Count > 0
                     ? "If these came after tuning (" + (tuning.Length > 0 ? tuning : "nothing active now") + "), set the Curve Optimizer to 0 and switch power limits off, then turn them on one at a time. The full list is in the Diagnostics report."

@@ -35,8 +35,8 @@ namespace RogControl
             _e = w.Engine;
 
             // The PC went down with an undervolt or power limits on, or Windows logged a processor error.
-            var open = Ui.Primary(new Button { Content = "Open Undervolt" });
-            open.Click += (s, a) => Shell.Open("Tuning", "Undervolt");
+            var open = Ui.Primary(new Button { Content = "Open Safety" });
+            open.Click += (s, a) => Shell.Open("Tuning", "Safety");
             var row = new DockPanel();
             DockPanel.SetDock(open, Dock.Right);
             open.Margin = new Thickness(16, 0, 0, 0);

@@ -8,7 +8,7 @@ using RogControl.Models;
 
 namespace RogControl.Services
 {
-    // Keeps the undervolt curve of the NVIDIA GPU in the driver while it is switched on (Tuning, Undervolt).
+    // Keeps the undervolt curve of the NVIDIA GPU in the driver while it is switched on (Tuning, NVIDIA GPU).
     //
     //   Learn: while the GPU works (80 % load for 20 s) the stock clocks are read and the highest ones kept. At rest some GPUs
     //          report them some 200 MHz too low, and offsets worked out from that would run the GPU too fast. So nothing is sent
@@ -81,7 +81,7 @@ namespace RogControl.Services
             _note = Status = _why = Loc.T("Switched off, because Windows restarted the graphics driver while the curve was active. A too low voltage causes that. Lower the clocks a little before you switch it on again.");
         }
 
-        static string NeedsGuard { get { return Loc.T("Turn the crash guard on in 'Start-up safety' below first: without it a curve that crashes the PC would be sent again at the next start."); } }
+        static string NeedsGuard { get { return Loc.T("Turn the crash guard on in Tuning, Safety first: without it a curve that crashes the PC would be sent again at the next start."); } }
 
         bool GpuOff() { return _e.Power.DgpuOff || (_e.Acpi.IsOpen && _e.Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1); }
 
@@ -133,7 +133,7 @@ namespace RogControl.Services
             if (CoreTuner.Active) { Status = NeedsTestEnd; return; }
             if (!TuningGuard.LimitsAllowed(s.UvCrashGuard, s.UvStartDelayMinutes))
             {
-                Status = Loc.T(TuningGuard.LimitsSuspected ? "Not sent: the PC went down while tuning values were active. Answer in 'Start-up safety' below." : "The curve waits for the start delay below.");
+                Status = Loc.T(TuningGuard.LimitsSuspected ? "Not sent: the PC went down while tuning values were active. Answer in Tuning, Safety." : "The curve waits for the start delay.");
                 return;
             }
             // Changing the curve under full load can make the driver restart, so the first time waits for a quiet moment.
@@ -198,7 +198,7 @@ namespace RogControl.Services
                 _lost = true;
                 Log.Warn("The GPU undervolt curve is no longer in the driver (driver restart or another program); switched off");
                 NvidiaClocks.SetCurveLimit(null);
-                TrayService.Notify(Loc.T("GPU undervolt curve"), Loc.T("The curve was switched off. Tuning, Undervolt says why."));
+                TrayService.Notify(Loc.T("GPU undervolt curve"), Loc.T("The curve was switched off. Tuning, NVIDIA GPU says why."));
                 Raise();
                 return;
             }

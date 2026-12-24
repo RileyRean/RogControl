@@ -142,7 +142,7 @@ namespace RogControl
         }
     }
 
-    // Laptop, Screen: the display colours; keeps the colours applied.
+    // Laptop, Screen and graphics: the display colours; keeps the colours applied.
     public class DisplayColorCard : Border
     {
         readonly MainWindow _w;
@@ -180,6 +180,7 @@ namespace RogControl
             Child = Ui.Stack(
                 Ui.Title("Display colour", Ui.Danger(reset)),
                 Ui.Note("Brightness, contrast and gamma of the main screen through the Windows gamma ramp (works the same on AMD and NVIDIA). Drag a slider or type a value and press Enter; nothing is applied while dry run is on."),
+                Ui.AtOnce(),
                 _on,
                 all,
                 Ui.Advanced(Ui.Stack(

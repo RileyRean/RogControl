@@ -139,7 +139,8 @@ namespace RogControl
             _corner.SelectionChanged += (s, a) => { if (!_loading) Save(); };
             Child = Ui.Stack(
                 Ui.Title("FPS counter"),
-                Ui.Note("Average and 1% low (the slowest 1% of the frames of the last 30 seconds). They also go into the graphs above and into recordings, so you can compare an undervolt or a power limit in the same scene. Saved at once."),
+                Ui.Note("Average and 1% low (the slowest 1% of the frames of the last 30 seconds). They also go into the graphs above and into recordings, so you can compare an undervolt or a power limit in the same scene."),
+                Ui.AtOnce(),
                 _on, _show, _sensors, _cornerRow, _status,
                 Ui.Note("The numbers come from Windows; nothing is put into the game. Over the game they show in borderless and windowed mode, not in exclusive full screen. Only games RogControl detects are counted (Automation, Games)."));
             SettingsEvents.Replaced += Load;

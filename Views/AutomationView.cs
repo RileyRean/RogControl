@@ -62,7 +62,8 @@ namespace RogControl
         readonly TextBox _tbCapS = Ui.Number(), _tbEppS = Ui.Number(), _tbCapP = Ui.Number(), _tbEppP = Ui.Number();
         readonly TextBlock _check = Ui.Status();
         readonly Grid _modes = new Grid();
-        readonly TextBlock _fwNote = Ui.Note("The ASUS firmware mode is the same control G-Helper uses (experimental)."),
+        Expander _ecoFold;
+        readonly TextBlock _fwNote = Ui.Note("Experimental: the ASUS firmware mode is the same control G-Helper uses."),
             _ecoNote = Ui.Note("Eco switches the NVIDIA GPU off in Silent and on again when a game starts; a game that is already running stays on the AMD graphics until you restart it. Eco is not possible in Ultimate GPU mode.");
 
         // Energy saver
@@ -450,6 +451,7 @@ namespace RogControl
                 try { _check.Text = await Task.Run(() => _e.Power.BoostReadback()); }
                 catch (Exception ex) { _check.Text = "Failed: " + ex.Message; }
             };
+            _ecoFold = Ui.Advanced(new EcoHelpers(_w), "Before Eco switches the NVIDIA GPU off");
             return Ui.Card(Ui.Stack(
                 Ui.Title("What each mode does"),
                 grid,
@@ -469,6 +471,7 @@ namespace RogControl
                     Ui.Note("Windows puts idle cores to sleep. Keeping more awake can help against short stutters and uses more power; using fewer saves power and makes heavy work slower."),
                     parking),
                     "Boost details and Windows CPU limits"),
+                _ecoFold,
                 Ui.Buttons(reapply, check),
                 _check));
         }

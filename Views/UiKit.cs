@@ -16,7 +16,9 @@ namespace RogControl
     //     (Views/PendingBar.cs): it lists what differs from the settings in use, with Discard and Apply. Their cards have
     //     no Apply button of their own.
     //   - Switches and buttons that act at once save at once; their card says so.
-    //   - The undervolt has its own 'send' button, because a wrong value can crash the PC.
+    //     The line is Ui.AtOnce.
+    //   - Everything in Tuning waits for the bar. 'Send now' sends what is in use without the start delay; the processor's
+    //     undervolt goes out only that way or at start, because a wrong value can crash the PC.
     //
     // Colour: greys, plus the colour of the power mode (Silent blue, Balanced green, Turbo orange). Nothing else is coloured
     // except states (good, warning, problem) and the lines in graphs.
@@ -61,10 +63,36 @@ namespace RogControl
             return b;
         }
 
-        // Card title (17 px semibold) with optional buttons on the right.
-        public static UIElement Title(string text, params UIElement[] right)
+        // The line on every card whose switches do not wait for the bar at the bottom.
+        public static TextBlock AtOnce() { return Note("Changes on this card are used at once."); }
+
+        // The one mark for features that have not been confirmed on real laptops yet.
+        public static Border Experimental()
         {
-            var t = new TextBlock { Text = text, FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+            return new Border
+            {
+                BorderBrush = Warn, BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(4), Padding = new Thickness(7, 0, 7, 1), Margin = new Thickness(10, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Left, ToolTip = "Not confirmed on real laptops yet. Start with small changes.",
+                Child = new TextBlock { Text = "Experimental", Foreground = Warn, FontSize = 13 }
+            };
+        }
+
+        // A text with the mark after it.
+        public static FrameworkElement Marked(TextBlock text)
+        {
+            var d = new DockPanel { LastChildFill = false };
+            d.Children.Add(text);
+            d.Children.Add(Experimental());
+            return d;
+        }
+
+        // Card title (17 px semibold) with optional buttons on the right.
+        public static UIElement Title(string text, params UIElement[] right) { return Title(text, false, right); }
+
+        public static UIElement Title(string text, bool experimental, params UIElement[] right)
+        {
+            var name = new TextBlock { Text = text, FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+            FrameworkElement t = experimental ? Marked(name) : name;
             if (right == null || right.Length == 0) return t;
             var dock = new DockPanel { LastChildFill = true };
             var bar = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
@@ -144,11 +172,12 @@ namespace RogControl
         }
 
         // A fold-out part of a card for settings most people never change. Closed by default.
-        public static Expander Advanced(UIElement content, string header = "Advanced settings", bool open = false)
+        public static Expander Advanced(UIElement content, string header = "Advanced settings", bool open = false, bool experimental = false)
         {
+            var name = new TextBlock { Text = header, FontWeight = FontWeights.SemiBold, Foreground = Muted };
             var e = new Expander
             {
-                Header = new TextBlock { Text = header, FontWeight = FontWeights.SemiBold, Foreground = Muted },
+                Header = experimental ? Marked(name) : name,
                 Content = content,
                 IsExpanded = open,
                 Margin = new Thickness(0, 10, 0, 0)
@@ -173,6 +202,31 @@ namespace RogControl
                 a.Handled = true;
                 click();
             };
+        }
+
+        // A graph with the text it stands for on its right, or below it while there is no room.
+        public static Grid Beside(FrameworkElement graph, UIElement side)
+        {
+            var right = new ContentControl { Content = side, Focusable = false };
+            var g = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+            g.ColumnDefinitions.Add(new ColumnDefinition());
+            g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            g.Children.Add(graph);
+            g.Children.Add(right);
+            Action<bool> arrange = two =>
+            {
+                Grid.SetColumnSpan(graph, two ? 1 : 2);
+                Grid.SetColumnSpan(right, two ? 1 : 2);
+                Grid.SetColumn(right, two ? 1 : 0);
+                Grid.SetRow(right, two ? 0 : 1);
+                right.Width = two ? 190 : double.NaN;
+                right.Margin = two ? new Thickness(16, 0, 0, 0) : new Thickness(0, 10, 0, 0);
+            };
+            arrange(true);
+            g.SizeChanged += (s, a) => { if (a.WidthChanged) arrange(a.NewSize.Width >= 620); };
+            return g;
         }
 
         // A vertical group of controls.

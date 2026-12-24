@@ -59,7 +59,7 @@ namespace RogControl
             var copyLog = new Button { Content = "Copy full log" };
             var folder = new Button { Content = "Open log folder" };
             _run.Click += RunDiag;
-            copyReport.Click += (s, a) => CopyText(_report.Text);
+            copyReport.Click += (s, a) => { if (_report.Text.Length > 0) CopyText(_report.Text); else _status.Text = Loc.T("Run the diagnostics first."); };
             copyLog.Click += (s, a) => CopyText(Log.Dump());
             folder.Click += (s, a) =>
             {
@@ -83,7 +83,8 @@ namespace RogControl
 
             StyleBox(_report);
             StyleBox(_problems);
-            _report.Text = "The report appears here.";
+            // Shown once there is a report.
+            _report.Visibility = Visibility.Collapsed;
 
             // The page scrolls as a whole, so the boxes have a fixed height.
             _report.Height = 320;
@@ -138,6 +139,7 @@ namespace RogControl
             {
                 string r = await Task.Run(() => DiagnosticsService.BuildReport(_e));
                 _report.Text = r;
+                _report.Visibility = Visibility.Visible;
                 _status.Text = "Done " + DateTime.Now.ToString("HH:mm:ss");
                 Log.Info("Diagnostics report generated from the window");
             }

@@ -42,7 +42,7 @@ namespace RogControl.Services
             sb.AppendLine("Energy saver automation: " + (s.UseEnergySaver ? e.Power.EnergySaverStatus + (e.Busy != null ? " - held off by " + e.Busy : "") : "off")
                 + "; smoothed load CPU " + (double.IsNaN(e.Power.CpuAverage) ? "n/a" : e.Power.CpuAverage.ToString("0") + "%") + ", GPU " + (double.IsNaN(e.Power.GpuAverage) ? "n/a" : e.Power.GpuAverage.ToString("0") + "%"));
             var pl = PowerLimitStore.Data;
-            sb.AppendLine("Power limits: " + (pl.Enabled ? "on" : "off") + (pl.ShowSmu ? ", SMU limits shown" : "") + "; ticked: "
+            sb.AppendLine("Power limits: " + "processor " + (pl.On(false) ? "on" : "off") + ", GPU " + (pl.On(true) ? "on" : "off") + (pl.ShowSmu ? ", SMU limits shown" : "") + "; ticked: "
                 + (pl.Entries.Any(x => x.Value != null && x.Value.Use) ? string.Join(", ", pl.Entries.Where(x => x.Value != null && x.Value.Use).Select(x => x.Key + "=" + x.Value.Value)) : "none"));
             sb.AppendLine("Highest CPU clock (Silent/Balanced/Turbo, 0 = unchanged): " + s.SaverMaxMhz + "/" + s.BalancedMaxMhz + "/" + s.PerformanceMaxMhz + " MHz, cores awake at least "
                 + s.SaverMinCores + "/" + s.BalancedMinCores + "/" + s.PerformanceMinCores + "%, used at most " + s.SaverMaxCores + "/" + s.BalancedMaxCores + "/" + s.PerformanceMaxCores + "%");
@@ -134,7 +134,7 @@ namespace RogControl.Services
             else if (procs.Count > 0 || services.Any(x => x.EndsWith("running")))
                 findings.Add("ASUS software is running and may overwrite power or charge settings.");
             if (e.ChargerNow.IsLow && s.SaverOnLowCharger)
-                findings.Add("The charger counts as low-wattage, so saver is forced. If that is wrong, check the charger in Laptop, Battery or turn off the USB-C rule.");
+                findings.Add("The charger counts as low-wattage, so saver is forced. If that is wrong, check the charger in Laptop, Battery and sleep or turn off the USB-C rule.");
             if (e.Power.DgpuOff)
                 findings.Add("The NVIDIA GPU is switched off (Eco mode).");
             if (esOn == true && (e.Game != null || e.Heavy != null))

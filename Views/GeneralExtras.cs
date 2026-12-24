@@ -67,7 +67,7 @@ namespace RogControl
                 s.SaverMaxMhz = s.BalancedMaxMhz = s.PerformanceMaxMhz = 0;
                 s.SaverMinCores = s.BalancedMinCores = s.PerformanceMinCores = s.SaverMaxCores = s.BalancedMaxCores = s.PerformanceMaxCores = 0;
                 s.GameCcd = 0;
-                PowerLimitStore.Data.Enabled = false;
+                PowerLimitStore.Data.SwitchOff();
                 PowerLimitStore.Save();
                 e.SettingsChanged();
                 // Every card copies settings into its controls: load them again, so a later Apply cannot write the old choices back.
