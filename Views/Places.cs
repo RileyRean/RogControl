@@ -41,7 +41,7 @@ namespace RogControl
             PowerLimitsView limits = null;
             Try("power limits", () => { limits = new PowerLimitsView(w); return limits; });
             Shell.AddPlace(w, "Tuning", TuneIcon, "Tuning", null,
-                Page("Fans", () => Needs(FanCard(w), c => c.Asus), () => Needs(new FanResponseCard(w), c => c.Asus), () => Without("Fan control needs an ASUS laptop: every maker steers its fans in its own way, and RogControl knows only the ASUS one.", c => c.Asus)),
+                Page("Fans", () => Needs(FanCard(w), c => c.Asus), () => Needs(new FanResponseCard(w), c => c.Asus), () => Has(new MakerCard(w), c => c.Maker), () => Without("RogControl found no fan control it knows on this PC. It knows the ones of ASUS, Lenovo, HP, Dell, Alienware, MSI, Gigabyte and Acer laptops; not every model has one.", c => SupportRules.Any(c.Asus, c.Maker))),
                 Page("Processor", () => new SafetyLine(w, false), () => Needs(new CurveOptimizerCard(e), c => c.Undervolt), () => Without("RogControl cannot undervolt this processor. It supports AMD Ryzen processors whose SMU commands are known (Settings, App shows what was found).", c => c.Undervolt), () => limits),
                 Page("NVIDIA GPU", () => Needs(new SafetyLine(w, true), c => c.Nvidia), () => limits == null ? null : Needs(limits.GpuCard, c => c.Nvidia), () => limits == null ? null : Needs(new GpuCurveCard(w, limits), c => c.Nvidia), () => limits == null ? null : limits.MemoryCard, () => Without("This laptop has no NVIDIA GPU.", c => c.Nvidia)),
                 Page("Core tests", () => cpu),
@@ -52,7 +52,7 @@ namespace RogControl
                     Column("Screen", () => new VrrCard(w), () => Needs(new BacklightCard(w), c => SupportRules.Any(c.LocalDimming, c.Overdrive)), () => Needs(new FirmwareExtrasCard(w, FirmwareExtrasCard.Part.Screen), c => c.OptimalBrightness), () => new DisplayColorCard(w)),
                     Column("Graphics", () => Needs(new GpuModeCard(w), c => c.Mux), () => Needs(new FirmwareExtrasCard(w, FirmwareExtrasCard.Part.Graphics), c => c.IgpuMemory))),
                 Pair("Battery and sleep",
-                    Column("Battery", () => Needs(Take(w.cardHealth), c => c.Battery), () => Needs(Take(w.cardCharge), c => c.Asus == Support.No ? Support.No : c.Battery)),
+                    Column("Battery", () => Needs(Take(w.cardHealth), c => c.Battery), () => Needs(Take(w.cardCharge), c => c.Asus == Support.No ? Support.No : c.Battery), () => Has(new MakerBatteryCard(w), c => c.MakerBattery)),
                     Column("Sleep", () => new SleepLidCard(w))),
                 Pair("Keyboard",
                     Column("Lighting", () => Needs(KeyboardCard(w), c => c.Lighting)),
@@ -95,7 +95,14 @@ namespace RogControl
             return card;
         }
 
-        // The opposite: says why a page is empty, only while the part is missing.
+        // A card only for laptops of other makers: hidden until the check has found one, so an ASUS laptop never shows it.
+        static UIElement Has(UIElement card, Func<SystemCheck, Support> part)
+        {
+            Rules.Add(() => card.Visibility = part(SystemCheck.Now) == Support.Yes ? Visibility.Visible : Visibility.Collapsed);
+            return card;
+        }
+
+        // The opposite of Needs: says why a page is empty, only while the part is missing.
         static UIElement Without(string text, Func<SystemCheck, Support> part)
         {
             var card = Ui.Card(Ui.Note(text));

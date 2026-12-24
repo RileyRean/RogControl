@@ -34,7 +34,9 @@ namespace RogControl
             // Programs the elevated app starts and the firmware device the charge limit is written to: never from a profile.
             "YCruncherExe", "CpuTuneLoad", "AsusBatteryLimitDeviceId", "SteamPath", "ExtraGameFolders",
             // Start-up safety for undervolt and power limits: a profile can never switch off the crash guard or the delay.
-            "UvCrashGuard", "UvStartDelayMinutes", "GpuCurveAck", "GpuClockAck", "Language", "IgpuMemory"
+            "UvCrashGuard", "UvStartDelayMinutes", "GpuCurveAck", "GpuClockAck", "Language", "IgpuMemory",
+            // Laptops of other makers: the tick that anything may be sent, and what the battery limit is set to.
+            "MakerControl", "MakerBatteryLimit"
         };
 
         static string Dir { get { return System.IO.Path.Combine(Log.Dir, "profiles"); } }

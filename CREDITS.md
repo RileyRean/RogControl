@@ -17,6 +17,13 @@ The licenses below were read from each project's LICENSE or COPYING file in Dece
 | [RyzenAdj](https://github.com/FlyGoat/RyzenAdj) | FlyGoat and contributors | LGPL-3.0 | SMU command ids and the "all cores" Curve Optimizer encoding (0x100000 minus the amount). |
 | [ZenStates-Core](https://github.com/irusanov/ZenStates-Core) | irusanov | GPL-3.0 | The per-core Curve Optimizer core mask (CCD in bits 28–31, core in bits 20–23) and the SMU mailbox layout. |
 | [CoreCycler](https://github.com/sp00n/corecycler) | sp00n | CC BY-NC-SA 4.0 | The method of the Curve Optimizer test (one core at a time with a single-thread load, automatic search for the lowest stable value), counting WHEA errors, and the y-cruncher stress-test settings (test list, memory, stop on error). No CoreCycler script is included. |
+| [Lenovo Legion Toolkit](https://github.com/LenovoLegionToolkit-Team/LenovoLegionToolkit) | Bartosz Cichecki, Kaguya, Dr. Skinner and contributors | GPL-3.0 | Lenovo laptops: WMI classes and feature ids for power modes and fans, the codes of the battery charge mode, and the detours for two firmware bugs. |
+| [Linux kernel](https://github.com/torvalds/linux) drivers `hp-wmi`, `alienware-wmi`, `acer-wmi`, `msi-wmi-platform`, `lenovo-wmi-gamezone`, `lenovo-wmi-other` | their authors | GPL-2.0-or-later (these files) | Commands, mode values and model lists for HP, Dell, Alienware and Acer laptops, MSI's fan speeds, Lenovo's mode values. |
+| [msi-ec](https://github.com/BeardOverflow/msi-ec) | BeardOverflow and contributors | GPL-2.0-or-later | MSI laptops: the embedded controller registers for power mode, Cooler Boost and charge limit, and the firmware versions they are right for. |
+| [OmenMon](https://github.com/OmenMon/OmenMon) | Piotr Szczepański | GPL-3.0 | HP laptops: how Windows calls the HP BIOS (`hpqBIntM`). |
+| [tcc-g15](https://github.com/AlexIII/tcc-g15) | AlexIII | GPL-3.0 | Dell G series: the same calls on Windows and the extra fan speed. |
+| [AeroCtl](https://github.com/cabal95/aeroctl) | nitroxis and contributors | GPL-3.0 | Gigabyte Aero: WMI methods, power modes and charge policy. |
+| [gigabyte-laptop-wmi](https://github.com/tangalbert919/gigabyte-laptop-wmi) | Albert Tang | GPL-2.0-or-later | Gigabyte laptops: product families and the byte order of the fan speeds. |
 | Hydra | 1usmus | Proprietary | The idea of testing and tuning Curve Optimizer per core automatically. No code or data from Hydra is used. |
 
 ## Software RogControl ships with or uses

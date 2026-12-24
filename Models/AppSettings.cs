@@ -245,6 +245,14 @@ namespace RogControl.Models
         public bool EcoStopNvServices { get; set; } = false;
         public bool EcoCloseGpuApps { get; set; } = false;
 
+        // Laptops of other makers (Services/MakerControl.cs). MakerControl is the owner's tick that RogControl may send anything
+        // to them at all; no model is confirmed yet. Never taken from a profile.
+        public bool MakerControl { get; set; } = false;
+        // The maker's power mode follows Silent, Balanced and Turbo.
+        public bool MakerModeFollow { get; set; } = false;
+        // Battery limit in percent, 100 = none, 0 = leave it as the laptop has it.
+        public int MakerBatteryLimit { get; set; } = 0;
+
         // Repairs values a hand-edited or old settings file (or profile) may hold: missing lists and broken fan curves.
         public void Normalize()
         {
@@ -295,6 +303,7 @@ namespace RogControl.Models
             SaverMaxCores = RogControl.Services.PlanLimitRules.Cores(SaverMaxCores);
             BalancedMaxCores = RogControl.Services.PlanLimitRules.Cores(BalancedMaxCores);
             PerformanceMaxCores = RogControl.Services.PlanLimitRules.Cores(PerformanceMaxCores);
+            if (MakerBatteryLimit != 60 && MakerBatteryLimit != 80 && MakerBatteryLimit != 100) MakerBatteryLimit = 0;
             GameCcd = Math.Max(0, Math.Min(16, GameCcd));
             FpsOverlayCorner = Math.Max(0, Math.Min(3, FpsOverlayCorner));
             OptimalBrightness = Math.Max(-1, Math.Min(2, OptimalBrightness));

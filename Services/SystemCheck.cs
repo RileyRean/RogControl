@@ -24,6 +24,9 @@ namespace RogControl.Services
         }
 
         public Support Asus, Nvidia, Undervolt, CpuLimits, MidFan, LocalDimming, Overdrive, Mux, Eco, FirmwareMode, ChargerType, Battery, Lighting, RateSwitching, SaverOnAc;
+        // Laptops of other makers (MakerLaptop.cs); all No on an ASUS one.
+        public Support Maker, MakerFans, MakerModes, MakerFullFans, MakerBattery;
+        public string MakerName = "";
         public Support IgpuMemory, OptimalBrightness, StatusLed, BootSound, TouchPad, RogKey;
         public List<int> Rates = new List<int>();
         public string Cpu = "", Gpus = "";
@@ -109,6 +112,18 @@ namespace RogControl.Services
                 var vram = open ? acpi.DeviceGetBytes(AsusAcpi.DEV_VRAM) : null;
                 IgpuMemory = SupportRules.WithAsus(Asus, vram == null ? Support.Unknown : VramOptions.Parse(vram).Values.Length > 0 ? Support.Yes : Support.No);
             });
+            Part("other makers", () =>
+            {
+                if (Asus == Support.No) e.Maker.Open(PcInfo.Ids, new MakerFirmware());
+                var l = e.Maker.Laptop;
+                Func<bool, Support> yes = v => v ? Support.Yes : Support.No;
+                Maker = yes(l != null);
+                MakerFans = yes(l != null && l.HasFans);
+                MakerModes = yes(l != null && l.HasModes);
+                MakerFullFans = yes(l != null && l.HasFullFans);
+                MakerBattery = yes(l != null && l.BatteryLimits.Length > 0);
+                MakerName = l == null ? "" : l.Brand;
+            });
             Part("graphics", () =>
             {
                 var g = GpuAdapters.Refresh();
@@ -161,7 +176,7 @@ namespace RogControl.Services
         // For the card 'What this laptop supports', in the order of the window. English names; the card translates them.
         public List<Row> Rows()
         {
-            return new List<Row>
+            var rows = new List<Row>
             {
                 R("Processor", Cpu.Length > 0 ? Support.Yes : Support.Unknown, Cpu),
                 R("Graphics", Gpus.Length > 0 ? Support.Yes : Support.Unknown, Gpus),
@@ -187,6 +202,17 @@ namespace RogControl.Services
                 R("Status LEDs", StatusLed),
                 R("Boot sound", BootSound)
             };
+            // Only where another maker's interface was found, so the list of an ASUS laptop stays as it is.
+            if (Maker == Support.Yes)
+                rows.InsertRange(5, new[]
+                {
+                    R("Laptop of another maker", Maker, MakerName),
+                    R("Fan speeds from the laptop", MakerFans),
+                    R("Laptop's own power modes", MakerModes),
+                    R("Fans at full speed", MakerFullFans),
+                    R("Battery limit of the laptop", MakerBattery)
+                });
+            return rows;
         }
 
         static Row R(string name, Support state, string detail = "") { return new Row { Name = name, State = state, Detail = detail }; }

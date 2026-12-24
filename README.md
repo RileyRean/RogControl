@@ -2,7 +2,7 @@
 
 <img src="Assets/logo-256.png" alt="RogControl logo" width="96">
 
-RogControl is a small Windows tray app built for the **ASUS ROG Strix G16 (G614PW)**; on other laptops it shows what their hardware supports (new, not yet tried on one). It puts power profiles, battery charging, fans, refresh rate and keyboard lighting into one dark window, and hands control back to Windows whenever you ask. It is written in C# with WPF on .NET 10.
+RogControl is a small Windows tray app built for the **ASUS ROG Strix G16 (G614PW)**; on other laptops it shows what their hardware supports, with first support for Lenovo, HP, Dell, Alienware, MSI, Gigabyte and Acer (new, not yet tried on one). It puts power profiles, battery charging, fans, refresh rate and keyboard lighting into one dark window, and hands control back to Windows whenever you ask. It is written in C# with WPF on .NET 10.
 
 > This is a personal project. Features that talk to firmware, the CPU's SMU, the keyboard, fans or the network are verified only on the author's laptop, and recent changes have not all been tried on a real laptop yet. **Dry run is on by default**: nothing is written until you switch it off.
 
@@ -107,7 +107,7 @@ No, **Dry run** is on. Switch it off at the bottom left of the window. Until the
 <details>
 <summary><b>Does it work on my laptop?</b></summary>
 
-It is made for the ASUS ROG Strix G16 (G614PW) with a Ryzen 9 8940HX. On other laptops it checks at every start what the hardware has and hides the rest, but nobody has tried that on a real one yet. Fans, charge limit and function keys need an ASUS laptop; undervolt and CPU power limits need an AMD Ryzen. **Settings, App, What this laptop supports** shows what was found.
+It is made for the ASUS ROG Strix G16 (G614PW) with a Ryzen 9 8940HX. On other laptops it checks at every start what the hardware has and hides the rest, but nobody has tried that on a real one yet. Fan curves and function keys need an ASUS laptop; Lenovo, HP, Dell, Alienware, MSI, Gigabyte and Acer laptops have their own, smaller set ([Other laptop brands](#other-laptop-brands-experimental)). Undervolt and CPU power limits need an AMD Ryzen. **Settings, App, What this laptop supports** shows what was found.
 </details>
 
 <details>
@@ -249,6 +249,24 @@ Health, capacity and cycle count, plus a charge limit written the same way G-Hel
 
 ### Fans (experimental)
 CPU, GPU and optional mid fan follow max(CPU, GPU temperature) with curves you edit. Writing to firmware is off by default and gated behind a self-test. The Fan curves card has a graph of each curve: drag a point, or Tab into the graph and use the arrow keys; double-click adds a point and Delete removes one. It shows the safety temperature and the temperature the curve follows now. The text box beside it stays, because it is faster for exact values (one `temp,percent` per line), and shows the chosen fan; the graph and the text follow each other. The **Fan response** card sets how many seconds the temperature is averaged (default 6, like G-Helper), how fast fans spin up and down, and the jump when temperature rises quickly. The safety temperature always forces 100%.
+
+### Other laptop brands (experimental)
+Every maker's firmware speaks its own language. RogControl uses what open-source projects found out about it ([CREDITS](CREDITS.md)). **No model has been confirmed with RogControl yet.** Fan speeds show by themselves, because reading changes nothing. Everything else needs the tick **Let RogControl control this laptop** (Tuning, Fans) and dry run off.
+
+| Brand | Fan speeds | Power mode follows RogControl | Fans at full speed | Battery limit |
+|---|---|---|---|---|
+| Lenovo | Legion, LOQ, IdeaPad Gaming | the same models | models that report it | conservation mode, where Lenovo's energy driver is installed |
+| HP | Omen, Victus, some others | Omen and Victus boards the Linux driver lists; other HP laptops with HP's thermal profiles | older Omen and Victus boards on that list | no |
+| Dell, Alienware | G series, Alienware | when the firmware lists the modes | yes | no |
+| MSI | most gaming and creator models | 182 firmware versions listed by msi-ec | the same | the same, except three: 60, 80 or 100 % |
+| Gigabyte | Aero, Aorus | Aero 15 (P75) | no | Aero and Aorus: 60, 80 or 100 % |
+| Acer | Predator, Nitro, some Aspire | 12 Predator and Nitro models | 10 Predator and Nitro models | no |
+
+- **Power mode:** sent only when RogControl changes its mode, so the laptop's own key keeps working. On battery, Turbo uses the laptop's balanced mode. The earlier mode comes back when you switch this off or close RogControl; where the laptop does not say which mode it was in, it gets its balanced one.
+- **Fans at full speed** is a button and never comes on by itself. There are no fan curves for these brands: a wrong one could stop the fans.
+- **Battery limit** (Laptop, Battery and sleep): the laptop keeps it by itself until you choose no limit.
+- Gigabyte's functions appear only after Gigabyte's own software was installed once. Close the maker's own app, or both change the same settings.
+- Keyboard lighting of these brands is not supported yet.
 
 ### Processor
 One line at the top says whether the start delay is still running and whether the crash guard is on; **Open Safety** leads there. The Curve Optimizer and the power limits wait for **Apply** like everything else. **Send now** sends what is in use without waiting for the start delay.

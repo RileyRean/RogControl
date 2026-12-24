@@ -58,7 +58,8 @@ namespace RogControl.Services
             try { e.Display.RestoreMax(false); lines.Add("Refresh rate set to the maximum: done"); }
             catch (Exception ex) { allOk = false; lines.Add("Refresh rate: FAILED (" + ex.Message + ")"); }
 
-            try { bool charge = e.Charge.ForceLimit(100, s, e.Acpi, false); allOk &= charge; lines.Add("Charge limit 100%: " + Mark(charge)); }
+            if (SystemCheck.Now.Asus != Support.No)
+                try { bool charge = e.Charge.ForceLimit(100, s, e.Acpi, false); allOk &= charge; lines.Add("Charge limit 100%: " + Mark(charge)); }
             catch (Exception ex) { allOk = false; lines.Add("Charge limit: FAILED (" + ex.Message + ")"); }
 
             try { e.Power.RestoreGpu(false, e.Acpi); lines.Add("NVIDIA GPU left on: done"); }
@@ -66,6 +67,17 @@ namespace RogControl.Services
 
             try { e.Fans.Restore(e.Acpi, false); lines.Add("Fans returned to firmware control: done"); }
             catch (Exception ex) { allOk = false; lines.Add("Fans: FAILED (" + ex.Message + ")"); }
+
+            if (e.Maker.Laptop != null)
+            {
+                try
+                {
+                    bool own = e.Maker.Undo() & e.Maker.NoBatteryLimit();
+                    allOk &= own;
+                    lines.Add("Laptop's own power mode, fans and battery limit put back: " + Mark(own));
+                }
+                catch (Exception ex) { allOk = false; lines.Add("Laptop's own power mode and fans: FAILED (" + ex.Message + ")"); }
+            }
 
             bool plan = WindowsPower.RestoreAll();
             GameCcd.Release();
