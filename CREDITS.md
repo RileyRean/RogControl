@@ -43,6 +43,8 @@ The licenses below were read from each project's LICENSE or COPYING file in Dece
 - Core kinds (P-core, E-core): CPUID leaf 0x80000026 (AMD) and 0x1A (Intel), decoded as in the Linux kernel (`arch/x86/kernel/cpu/topology_common.c`).
 - Windows' preferred-core ranking from `GetSystemCpuSetInformation` (SchedulingClass) and the Kernel-Processor-Power event 55.
 - Event numbers and keyword of the frame events (DXGI and the graphics kernel): [PresentMon](https://github.com/GameTechDev/PresentMon) (Intel, MIT). No code from it is included.
+- What the CPU boost modes do: Microsoft, [Processor performance boost mode](https://learn.microsoft.com/en-us/windows-server/administration/performance-tuning/hardware/power/power-performance-tuning) and [PERFBOOSTMODE](https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/options-for-perf-state-engine-perfboostmode).
+- The boost measurements of another laptop: [G-Helper CPU Boost: All 7 Modes Explained](https://techonramen.com/g-helper-cpu-boost/) (Timothy Doubovikov, TechonRamen, 2026).
 - Windows' per-app graphics preference (`HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, `GpuPreference=2` for High performance), the value Settings > System > Display > Graphics writes.
 
 RogControl is not affiliated with ASUS, AMD, NVIDIA or any of the projects above. "ROG" and "ASUS" are trademarks of ASUSTeK Computer Inc.

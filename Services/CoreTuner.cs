@@ -68,13 +68,15 @@ namespace RogControl.Services
         public DateTime AllCoreAt { get; set; }
         public List<CoreScanResult> AllCore { get; set; } = new List<CoreScanResult>();
         public double AllCorePackageW { get; set; } = double.NaN;
+        public DateTime BoostAt { get; set; }
+        public List<BoostResult> Boost { get; set; } = new List<BoostResult>();
         public TuneSession Tune { get; set; }
     }
 
     // The tests of Tuning, Core tests: a single-core boost test (each core in turn), an all-core test, and the Curve Optimizer tester,
     // which finds the lowest stable value per core like CoreCycler's automatic mode and 1usmus' Hydra do it: one core at a
     // time under a single-thread load with the other cores at values that already passed, so a failure points at that core.
-    public static class CoreTuner
+    public static partial class CoreTuner
     {
         static Engine _e;
         static CancellationTokenSource _cts;
@@ -240,6 +242,7 @@ namespace RogControl.Services
             Stop();
             bool ended = true;
             try { if (_job != null) ended = _job.Wait(8000); } catch { }
+            if (!ended) BoostGuard.EndTest();
             // The Curve Optimizer test did not finish in time (a slow WHEA query or load): put the values back from here, so
             // the app does not exit with a value under test still active. The SMU is closed right after this (Engine.Shutdown).
             if (!ended && Active && JobName.StartsWith("Curve"))
