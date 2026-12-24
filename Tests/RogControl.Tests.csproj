@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <Compile Include="../Models/AppSettings.cs" Link="Product/AppSettings.cs" />
+    <Compile Include="../Services/BoostModes.cs" Link="Product/BoostModes.cs" />
     <Compile Include="../Services/ChargeManager.cs" Link="Product/ChargeManager.cs" />
     <Compile Include="../Services/CrashRules.cs" Link="Product/CrashRules.cs" />
     <Compile Include="../Services/ExtraRules.cs" Link="Product/ExtraRules.cs" />

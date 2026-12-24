@@ -97,6 +97,7 @@ namespace RogControl
             _e = w.Engine;
             Children.Add(BuildTable());
             Children.Add(BuildModes());
+            Children.Add(new BoostCard(w));
             Children.Add(BuildDetection());
 
             Load();
@@ -455,7 +456,7 @@ namespace RogControl
             return Ui.Card(Ui.Stack(
                 Ui.Title("What each mode does"),
                 grid,
-                Ui.Note("'Don't change' leaves the Windows value alone."),
+                Ui.Note("'Don't change' leaves the Windows value alone. The card below explains the CPU boost choices."),
                 Ui.Note("A lower highest clock keeps the processor cooler and quieter and costs some speed. If Silent uses Turbo's settings in games (switch below), that includes this clock. A Curve Optimizer test runs without these limits."),
                 _fwNote,
                 _ecoNote,
