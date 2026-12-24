@@ -36,8 +36,8 @@ namespace RogControl.Services
     // Talks to the AMD System Management Unit (SMU) through the PawnIO driver, the same driver LibreHardwareMonitor uses for sensors.
     // The signed PawnIO module 'RyzenSMU' is taken from the LibreHardwareMonitorLib assembly RogControl already ships, so no extra binary is needed.
     // Mailbox addresses and command numbers follow G-Helper (app/Pawn/RyzenSmu.cs) and Universal x86 Tuning Utility (Scripts/AMD Backend/RyzenSmu.cs),
-    // which take them from RyzenAdj and ZenStates-Core. Fire Range (Ryzen 9000HX, for example the 9955HX in the G614PW) is reported by the module as
-    // Granite Ridge and uses the AM5 (Raphael) mailboxes, like Dragon Range.
+    // which take them from RyzenAdj and ZenStates-Core. Dragon Range (Ryzen 7000HX and 8000HX, for example the 8940HX in the G614PW)
+    // uses the AM5 (Raphael) mailboxes, like Fire Range (Ryzen 9000HX), which the module reports as Granite Ridge.
     public sealed class RyzenSmu : IDisposable
     {
         const string ModuleResource = "LibreHardwareMonitor.Resources.PawnIo.RyzenSMU.bin";

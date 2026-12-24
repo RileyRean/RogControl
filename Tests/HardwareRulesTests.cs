@@ -8,22 +8,44 @@ namespace RogControl.Tests
 {
     public class HardwareRulesTests
     {
-        const uint FireRange = 17;
-        const string RileysCpu = "AMD Ryzen 9 9955HX 16-Core Processor";
+        const uint Raphael = 16, FireRange = 17, DragonRange = 28;
+        const string RileysCpu = "AMD Ryzen 9 8940HX with Radeon Graphics";
 
         // ---------- the G614PW: these must never change by accident ----------
 
         [Fact]
         public void G614PW_KeepsItsPowerLimits()
         {
-            var c = SmuCeilings.For(FireRange, RileysCpu);
+            var c = SmuCeilings.For(DragonRange, RileysCpu);
             Assert.Equal(new[] { 125, 125, 145 }, new[] { c.Stapm, c.Slow, c.Fast });
             var a = AsusModelLimits.For("ROG Strix G16 G614PW_G614PW");
             Assert.Equal(new[] { 150, 40, 25 }, new[] { a.Total, a.CrossLoad, a.GpuBoost });
         }
 
-        [Fact]
-        public void G614PW_KeepsPerCoreUndervolt() { Assert.Null(CurveLayout.Problem(FireRange, new[] { 8, 8 })); }
+        // Fire Range (9955HX) has the same limits and layout; Raphael is the same chip as Dragon Range in the desktop package.
+        [Theory]
+        [InlineData(DragonRange)]
+        [InlineData(FireRange)]
+        [InlineData(Raphael)]
+        public void G614PW_KeepsPerCoreUndervolt(uint code)
+        {
+            Assert.Null(CurveLayout.Problem(code, new[] { 8, 8 }));
+            Assert.Equal(SmuCeilings.Hx, SmuCeilings.For(code, RileysCpu));
+        }
+
+        // 8940HX: family 19h, model 61h. Its cores differ in 'highest', which ranks them and is no clock.
+        [Theory]
+        [InlineData(0x19, 0x61, CoreKind.Standard, 236, 231, 166)]    // Dragon Range
+        [InlineData(0x1A, 0x44, CoreKind.Standard, 236, 231, 166)]    // Fire Range
+        [InlineData(0x19, 0x61, CoreKind.Standard, 166, 166, 166)]    // all the same: the value itself
+        [InlineData(0x19, 0x50, CoreKind.Standard, 255, 255, 255)]
+        [InlineData(0x19, 0x74, CoreKind.Standard, 236, 231, 196)]    // Phoenix
+        [InlineData(0x1A, 0x24, CoreKind.Performance, 208, 125, 196)] // Strix Point
+        [InlineData(0x1A, 0x24, CoreKind.Efficient, 125, 208, 125)]
+        public void MaxClock_DoesNotTakeTheRankingForAClock(int family, int model, CoreKind kind, int highest, int other, int want)
+        {
+            Assert.Equal(want, BoostPerf.Of(family, model, kind, highest, new[] { highest, other }));
+        }
 
         [Theory]
         [InlineData(false, 71, 60, 71)]          // NVIDIA GPU on: its own temperature

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Runtime.Intrinsics.X86;
 using System.Text;
 using System.Threading;
 using Microsoft.Win32;
@@ -13,8 +14,8 @@ namespace RogControl.Services
     // What the processor itself says about the quality of its cores.
     // 1) CPPC capabilities per core (MSR 0xC00102B0, AMD_CPPC_CAP1: lowest, lowest non-linear, nominal and highest
     //    performance). The highest performance is fused at the factory per core from how well that core runs; it is the
-    //    value AMD's preferred-core ranking and Linux's amd-pstate driver use, and nominal clock x highest / nominal gives
-    //    the core's maximum boost clock. Read through PawnIO's AMDFamily17 module, the one LibreHardwareMonitor uses.
+    //    value AMD's preferred-core ranking and Linux's amd-pstate driver use, and the estimated
+    //    maximum boost clock comes from BoostPerf (HardwareRules.cs). Read through PawnIO's AMDFamily17 module, the one LibreHardwareMonitor uses.
     // 2) The fused (factory) limits the SMU reports (see RyzenSmu.ReadFused); format not verified.
     public class CoreQuality
     {
@@ -105,6 +106,17 @@ namespace RogControl.Services
             return double.NaN;
         }
 
+        // After every core was read: whether the highest values are a clock or only a ranking shows when they are compared.
+        static void EstimateMaxClocks(List<CoreQuality> list)
+        {
+            var read = list.Where(x => x.Highest > 0 && x.Nominal > 0).ToList();
+            if (read.Count == 0 || double.IsNaN(NominalMhz) || !X86Base.IsSupported) return;
+            int eax = X86Base.CpuId(1, 0).Eax;
+            int family = ((eax >> 8) & 0xF) + ((eax >> 20) & 0xFF), model = ((eax >> 4) & 0xF) | ((eax >> 12) & 0xF0);
+            var all = read.Select(x => x.Highest).ToList();
+            foreach (var q in read) q.EstMaxMhz = NominalMhz * BoostPerf.Of(family, model, CpuTopology.Cores[q.Core].Kind, q.Highest, all) / q.Nominal;
+        }
+
         // Reads everything; runs off the UI thread (it starts one short thread per core).
         public static void Read()
         {
@@ -143,7 +155,6 @@ namespace RogControl.Services
                                         q.LowestNonlinear = (int)((v >> 8) & 0xFF);
                                         q.Nominal = (int)((v >> 16) & 0xFF);
                                         q.Highest = (int)((v >> 24) & 0xFF);
-                                        if (q.Nominal > 0 && !double.IsNaN(NominalMhz)) q.EstMaxMhz = NominalMhz * q.Highest / q.Nominal;
                                     }
                                     else q.Error = "MSR not readable";
                                     list.Add(q);
@@ -155,6 +166,8 @@ namespace RogControl.Services
                 }
             }
             catch (Exception ex) { note = "Reading the CPU failed: " + ex.Message; }
+
+            EstimateMaxClocks(list);
 
             int pos = 0, shown = 0, last = -1;
             foreach (var q in list.Where(x => x.Highest >= 0).OrderByDescending(x => x.Highest).ThenBy(x => x.Core))
