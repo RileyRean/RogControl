@@ -19,6 +19,7 @@ namespace RogControl.Services
         public double CpuW = double.NaN, GpuW = double.NaN;
         public double CpuFan = double.NaN, GpuFan = double.NaN, MidFan = double.NaN;
         public double Battery = double.NaN;
+        public double Fps = double.NaN, FpsLow1 = double.NaN;
         public double[] CoreMhz = new double[0], CoreTemp = new double[0], CoreLoad = new double[0];
     }
 
@@ -97,9 +98,12 @@ namespace RogControl.Services
             var cores = cpu.Cores ?? new List<CoreReading>();
             var mhz = cores.Select(c => c.Mhz).ToArray();
             var valid = mhz.Where(v => !double.IsNaN(v) && v > 0).ToArray();
+            var fps = FpsMonitor.Now();
             var s = new Sample
             {
                 Time = DateTime.Now,
+                Fps = fps.Ok ? fps.Fps : double.NaN,
+                FpsLow1 = fps.Ok ? fps.Low1 : double.NaN,
                 Mode = ModeName(e),
                 Busy = e.Game ?? e.Heavy ?? "",
                 CpuTemp = e.CpuTemp,
@@ -287,7 +291,8 @@ namespace RogControl.Services
         static readonly string[] Fixed =
         {
             "time", "mode", "busy", "cpu_temp_c", "gpu_temp_c", "fan_temp_c", "cpu_load_pct", "gpu_load_pct",
-            "cpu_clock_avg_mhz", "cpu_clock_max_mhz", "cpu_power_w", "gpu_power_w", "cpu_fan_rpm", "gpu_fan_rpm", "mid_fan_rpm", "battery_pct"
+            "cpu_clock_avg_mhz", "cpu_clock_max_mhz", "cpu_power_w", "gpu_power_w", "cpu_fan_rpm", "gpu_fan_rpm", "mid_fan_rpm", "battery_pct",
+            "fps", "fps_1pct_low"
         };
 
         // Tells Excel that the columns are separated by commas, also where the list separator is a semicolon (Slovak,
@@ -319,7 +324,7 @@ namespace RogControl.Services
             {
                 s.Time.ToString("yyyy-MM-dd HH:mm:ss.fff", CultureInfo.InvariantCulture), Q(s.Mode), Q(s.Busy),
                 N(s.CpuTemp), N(s.GpuTemp), N(s.FanTemp), N(s.CpuLoad), N(s.GpuLoad), N(s.CpuMhzAvg, "0"), N(s.CpuMhzMax, "0"),
-                N(s.CpuW), N(s.GpuW), N(s.CpuFan, "0"), N(s.GpuFan, "0"), N(s.MidFan, "0"), N(s.Battery, "0")
+                N(s.CpuW), N(s.GpuW), N(s.CpuFan, "0"), N(s.GpuFan, "0"), N(s.MidFan, "0"), N(s.Battery, "0"), N(s.Fps), N(s.FpsLow1)
             };
             for (int i = 0; i < cores; i++) c.Add(N(At(s.CoreMhz, i), "0"));
             for (int i = 0; i < cores; i++) c.Add(N(At(s.CoreTemp, i)));
@@ -396,7 +401,7 @@ namespace RogControl.Services
                     CpuMhzAvg = P(c, idx, "cpu_clock_avg_mhz"), CpuMhzMax = P(c, idx, "cpu_clock_max_mhz"),
                     CpuW = P(c, idx, "cpu_power_w"), GpuW = P(c, idx, "gpu_power_w"),
                     CpuFan = P(c, idx, "cpu_fan_rpm"), GpuFan = P(c, idx, "gpu_fan_rpm"), MidFan = P(c, idx, "mid_fan_rpm"),
-                    Battery = P(c, idx, "battery_pct"),
+                    Battery = P(c, idx, "battery_pct"), Fps = P(c, idx, "fps"), FpsLow1 = P(c, idx, "fps_1pct_low"),
                     CoreMhz = new double[cores], CoreTemp = new double[cores], CoreLoad = new double[cores]
                 };
                 for (int i = 0; i < cores; i++)

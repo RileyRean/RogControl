@@ -64,6 +64,9 @@ namespace RogControl
                 s.PowerManagerEnabled = false; s.DisplayEnabled = false; s.FanLinkEnabled = false; s.FanWritesEnabled = false;
                 s.EcoInSaver = false; s.SaverCpuCap = false; s.VrrEnsure = false; s.UvApplyOnStart = false; s.GpuCurveEnabled = false; s.UseEnergySaver = false;
                 s.ChargeLimitEnabled = false; s.FirmwareModeEnabled = false; s.ClamshellMode = false;
+                s.SaverMaxMhz = s.BalancedMaxMhz = s.PerformanceMaxMhz = 0;
+                s.SaverMinCores = s.BalancedMinCores = s.PerformanceMinCores = s.SaverMaxCores = s.BalancedMaxCores = s.PerformanceMaxCores = 0;
+                s.GameCcd = 0;
                 PowerLimitStore.Data.Enabled = false;
                 PowerLimitStore.Save();
                 e.SettingsChanged();

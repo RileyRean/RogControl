@@ -35,6 +35,7 @@ namespace RogControl
             CoreTuner.Init(_win.Engine);
             GpuWakeGuard.Init(_win.Engine);
             KeyboardTimeout.Start(_win.Engine);
+            FpsOverlay.Init(_win.Engine);
             if (_win.Engine.Settings.StartWithWindows) { bool dry = _win.Engine.Settings.DryRun; System.Threading.Tasks.Task.Run(() => StartupService.EnsureTarget(dry)); }
             // Without this, hiding the window to the tray on close would block Windows logoff and shutdown.
             // Shut down or restart: the crash-guard marker is removed at once (Windows may end the process before OnExit has

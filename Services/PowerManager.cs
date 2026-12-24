@@ -18,6 +18,8 @@ namespace RogControl.Services
             public int Fw;
             public int Max;
             public int Epp;
+            // Limits in the Windows power plan, 0 = leave alone (PlanLimitRules).
+            public int Mhz, MinCores, MaxCores;
         }
 
         public PState Current = PState.Unknown;
@@ -101,20 +103,28 @@ namespace RogControl.Services
             {
                 p.WriteBoost = s.SaverBoostWrite; p.Boost = s.SaverBoostMode; p.Overlay = s.SaverOverlay; p.Fw = 2;
                 p.Max = s.SaverMaxCpuPercent; p.Epp = s.SaverEpp;
+                p.Mhz = s.SaverMaxMhz; p.MinCores = s.SaverMinCores; p.MaxCores = s.SaverMaxCores;
             }
             else if (st == PState.Balanced)
             {
                 p.WriteBoost = s.BalancedBoostWrite; p.Boost = s.BalancedBoostMode; p.Overlay = s.BalancedOverlay; p.Fw = 0;
                 p.Max = s.PerformanceMaxCpuPercent; p.Epp = s.PerformanceEpp;
+                p.Mhz = s.BalancedMaxMhz; p.MinCores = s.BalancedMinCores; p.MaxCores = s.BalancedMaxCores;
             }
             else
             {
                 p.WriteBoost = s.PerformanceBoostWrite; p.Boost = s.PerformanceBoostMode; p.Overlay = s.PerformanceOverlay; p.Fw = 1;
                 p.Max = s.PerformanceMaxCpuPercent; p.Epp = s.PerformanceEpp;
+                p.Mhz = s.PerformanceMaxMhz; p.MinCores = s.PerformanceMinCores; p.MaxCores = s.PerformanceMaxCores;
             }
             p.Boost = Math.Max(0, Math.Min(6, p.Boost));
             p.Max = Math.Max(5, Math.Min(100, p.Max));
             p.Epp = Math.Max(0, Math.Min(100, p.Epp));
+            // The Curve Optimizer tests need the full clock: a value that passed below a limit could crash without it.
+            if (CoreTuner.Active) p.Mhz = p.MinCores = p.MaxCores = 0;
+            p.Mhz = PlanLimitRules.Mhz(p.Mhz);
+            p.MaxCores = PlanLimitRules.Cores(p.MaxCores);
+            p.MinCores = PlanLimitRules.AtLeast(PlanLimitRules.Cores(p.MinCores), p.MaxCores);
             return p;
         }
 
@@ -249,6 +259,9 @@ namespace RogControl.Services
             bool useOverlay = s.UseOverlay && overlay.Length > 0;
             string text = "boost " + (p.WriteBoost ? p.Boost.ToString() : "unchanged")
                 + (s.SaverCpuCap ? ", max CPU " + p.Max + "%, energy preference " + p.Epp : "")
+                + (p.Mhz > 0 ? ", at most " + p.Mhz + " MHz" : "")
+                + (p.MinCores > 0 ? ", at least " + p.MinCores + "% of the cores awake" : "")
+                + (p.MaxCores > 0 ? ", at most " + p.MaxCores + "% of the cores used" : "")
                 + (useOverlay ? ", power mode " + overlay : "")
                 + (s.FirmwareModeEnabled ? ", firmware " + FwName(fw) : "")
                 + (guard ? " [game guard: performance settings used]" : "");
@@ -280,6 +293,9 @@ namespace RogControl.Services
                 }
                 if (s.SaverCpuCap) SetCpuCap(sch, p.Max, p.Epp);
             }
+            WindowsPower.Keep(WindowsPower.MaxClock, p.Mhz);
+            WindowsPower.Keep(WindowsPower.MinCores, p.MinCores);
+            WindowsPower.Keep(WindowsPower.MaxCores, p.MaxCores);
             Run("powercfg", "/setactive SCHEME_CURRENT");
             OverlayPending = false;
             if (useOverlay && PowerNative.EnergySaverOn() == true)
@@ -434,10 +450,12 @@ namespace RogControl.Services
             Run("powercfg", "/setdcvalueindex " + scheme + " SUB_PROCESSOR PERFEPP " + epp);
         }
 
-        // Only when Apply wrote a CPU cap in this session.
+        // The processor limits of the power plan, and the CPU cap when Apply wrote one in this session.
         public void RestoreCpu(AppSettings s, bool dry)
         {
-            if (dry || !_capWritten) return;
+            if (dry) return;
+            WindowsPower.RestoreCpu();
+            if (!_capWritten) return;
             SetCpuCap("SCHEME_CURRENT", Math.Max(5, Math.Min(100, s.PerformanceMaxCpuPercent)), Math.Max(0, Math.Min(100, s.PerformanceEpp)));
             Run("powercfg", "/setactive SCHEME_CURRENT");
             _capWritten = false;

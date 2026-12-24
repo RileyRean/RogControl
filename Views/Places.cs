@@ -50,7 +50,7 @@ namespace RogControl
                 Column("System", () => Needs(new FirmwareExtrasCard(w), c => SupportRules.Any(c.IgpuMemory, c.OptimalBrightness, c.StatusLed, c.BootSound)), () => new SleepLidCard(w), () => Needs(new AsusServicesCard(w), c => c.Asus))));
 
             Shell.AddPlace(w, "History", HistoryIcon, "History", null,
-                Page("Graphs", () => new StatsView(w)),
+                Page("Graphs", () => new StatsView(w), () => new FpsCard(w)),
                 Page("CPU cores", () => new CoresView(e), () => cpu == null ? null : cpu.CoreStatsCard));
 
             Shell.AddPlace(w, "Settings", SettingsIcon, "Settings", null,

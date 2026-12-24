@@ -50,6 +50,12 @@ namespace RogControl
         readonly ComboBox _oSaver = Cell(OvLabels), _oBal = Cell(OvLabels), _oPerf = Cell(OvLabels);
         readonly CheckBox _chkOverlay = Ui.Check("Windows power mode");
         readonly CheckBox _chkFw = Ui.Check("ASUS firmware mode");
+        static readonly int[] Clocks = { 0, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000 };
+        static readonly int[] Shares = { 0, 25, 50, 75, 100 };
+        readonly ComboBox[] _mhz = { Cell(), Cell(), Cell() }, _minCores = { Cell(), Cell(), Cell() }, _maxCores = { Cell(), Cell(), Cell() };
+        readonly ComboBox _ccd = new ComboBox { MinWidth = 300 };
+        readonly TextBlock _ccdState = Ui.Status();
+        StackPanel _ccdBox;
         readonly ComboBox _eco = Cell("On", "Switched off (Eco)");
         readonly CheckBox _chkBoostOv = Ui.Check("Also write boost and CPU limits into the Windows power mode itself (needed when the power mode overrides the plan)");
         readonly CheckBox _chkCap = Ui.Check("Limit the processor through Windows: cap the maximum processor state and set the energy preference");
@@ -360,6 +366,7 @@ namespace RogControl
             {
                 FillHz();
                 ShowCells();
+                ShowCcd();
                 var now = NowText.Now(_e);
                 Grid.SetColumn(_mark, (int)now + 1);
                 string low = Loc.F("under {0} W", PI(_tbLowW, 120, 10, 400));
@@ -385,8 +392,8 @@ namespace RogControl
             var grid = _modes;
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
             for (int i = 0; i < 3; i++) grid.ColumnDefinitions.Add(new ColumnDefinition());
-            for (int r = 0; r < 5; r++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = r == 0 ? 0 : 52 });
-            for (int r = 1; r < 5; r++) { var line = Line(); Grid.SetColumnSpan(line, 4); Put(grid, line, r, 0); }
+            for (int r = 0; r < 6; r++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = r == 0 ? 0 : 52 });
+            for (int r = 1; r < 6; r++) { var line = Line(); Grid.SetColumnSpan(line, 4); Put(grid, line, r, 0); }
             var states = new[] { PState.Saver, PState.Balanced, PState.Performance };
             for (int i = 0; i < 3; i++)
             {
@@ -418,6 +425,15 @@ namespace RogControl
             Put(grid, _eco, 4, 1);
             Put(grid, CellText("On"), 4, 2);
             Put(grid, CellText("On"), 4, 3);
+            ModeRow(grid, 5, "Highest CPU clock", _mhz);
+            // Core parking, in the fold-out.
+            var parking = new Grid { Margin = new Thickness(0, 6, 0, 0) };
+            parking.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
+            for (int i = 0; i < 3; i++) parking.ColumnDefinitions.Add(new ColumnDefinition());
+            for (int r = 0; r < 3; r++) parking.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            for (int i = 0; i < 3; i++) Put(parking, new TextBlock { Text = Ui.ModeName(states[i]), Foreground = Ui.Muted, Margin = new Thickness(16, 0, 8, 2) }, 0, i + 1);
+            ModeRow(parking, 1, "Cores awake at least", _minCores);
+            ModeRow(parking, 2, "Cores used at most", _maxCores);
             _chkOverlay.Checked += (s, a) => { foreach (var o in ovs) o.IsEnabled = true; };
             _chkOverlay.Unchecked += (s, a) => { foreach (var o in ovs) o.IsEnabled = false; };
             foreach (var o in ovs) o.IsEnabled = false;
@@ -438,6 +454,7 @@ namespace RogControl
                 Ui.Title("What each mode does"),
                 grid,
                 Ui.Note("'Don't change' leaves the Windows value alone."),
+                Ui.Note("A lower highest clock keeps the processor cooler and quieter and costs some speed. If Silent uses Turbo's settings in games (switch below), that includes this clock. A Curve Optimizer test runs without these limits."),
                 _fwNote,
                 _ecoNote,
                 Ui.Advanced(Ui.Stack(
@@ -447,10 +464,59 @@ namespace RogControl
                     Ui.Row("Silent: maximum processor state", _tbCapS, Unit("%")),
                     Ui.Row("Silent: energy preference (100 = efficiency)", _tbEppS),
                     Ui.Row("Balanced and Turbo: maximum processor state", _tbCapP, Unit("%")),
-                    Ui.Row("Balanced and Turbo: energy preference (0 = performance)", _tbEppP)),
+                    Ui.Row("Balanced and Turbo: energy preference (0 = performance)", _tbEppP),
+                    Ui.Section("Core parking"),
+                    Ui.Note("Windows puts idle cores to sleep. Keeping more awake can help against short stutters and uses more power; using fewer saves power and makes heavy work slower."),
+                    parking),
                     "Boost details and Windows CPU limits"),
                 Ui.Buttons(reapply, check),
                 _check));
+        }
+
+        static void ModeRow(Grid g, int row, string name, ComboBox[] cells)
+        {
+            Put(g, new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center }, row, 0);
+            for (int i = 0; i < 3; i++)
+            {
+                Label(cells[i], name, new[] { "Silent", "Balanced", "Turbo" }[i]);
+                cells[i].VerticalAlignment = VerticalAlignment.Center;
+                Put(g, cells[i], row, i + 1);
+            }
+        }
+
+        // Fills a box with the values, and with the saved one when it is not among them (settings.json, a profile).
+        static void Pick(ComboBox c, int[] values, int saved, Func<int, string> text)
+        {
+            c.Items.Clear();
+            foreach (int v in values.Concat(new[] { saved }).Distinct().OrderBy(x => x)) c.Items.Add(new ComboBoxItem { Content = text(v), Tag = v });
+            c.SelectedItem = c.Items.OfType<ComboBoxItem>().First(x => (int)x.Tag == saved);
+        }
+
+        static int Picked(ComboBox c, int saved) { var i = c.SelectedItem as ComboBoxItem; return i == null ? saved : (int)i.Tag; }
+
+        static string ShareText(int v)
+        {
+            int n = CpuTopology.Cores.Count;
+            return v == 0 ? Loc.T("Don't change") : v + " % (" + Loc.F("{0} of {1}", Math.Max(1, (int)Math.Ceiling(n * v / 100.0)), n) + ")";
+        }
+
+        // 'CCD 0: cores 1-8', with what sets it apart.
+        static string CcdText(int choice)
+        {
+            if (choice == 0) return Loc.T("All cores (Windows decides)");
+            var cores = CpuTopology.Cores.Where(x => x.Ccd == choice - 1).Select(x => x.Index + 1).ToList();
+            if (cores.Count == 0) return "CCD " + (choice - 1);
+            string t = "CCD " + (choice - 1) + ": " + Loc.F("cores {0}-{1}", cores.Min(), cores.Max());
+            if (CpuTopology.BigCacheCcd == choice - 1) return t + ", " + Loc.T("more cache");
+            var rank = PreferredCores.SchedulingClass();
+            var ranks = CpuTopology.Ccds.Select(d => CpuTopology.Cores.Where(x => x.Ccd == d.Index && rank.ContainsKey(x.Threads[0])).Select(x => rank[x.Threads[0]]).ToList()).ToList();
+            return CcdRules.Preferred(ranks) == choice - 1 ? t + ", " + Loc.T("preferred by Windows") : t;
+        }
+
+        void ShowCcd()
+        {
+            _ccdBox.Visibility = GameCcd.Available ? Visibility.Visible : Visibility.Collapsed;
+            _ccdState.Text = !_e.Settings.GameDetectionEnabled && _e.Settings.GameCcd > 0 ? Loc.T("Game detection is off, so no game is set.") : GameCcd.Status;
         }
 
         // ---------- how a situation is recognised ----------
@@ -501,6 +567,12 @@ namespace RogControl
                 _gamePrefState,
                 Ui.Note("Each detected game gets 'High performance' in the Windows graphics settings, the same setting Windows writes. It counts from the next start of the game. RogControl writes each game once; if you change a game's setting in Windows afterwards, your choice stays. Switching this off puts back the values from before."));
 
+            _ccdBox = Ui.Stack(
+                Ui.Section("Games on one part of the processor"),
+                Ui.Row("Games run on", _ccd),
+                _ccdState,
+                Ui.Note("Your processor is built from separate groups of cores (CCDs), each with its own cache. A game that stays on one of them can run smoother; one that needs more cores than that can get slower. Try both and compare with the FPS counter in History, Graphs. It counts at once, also for a running game, and ends with the game."));
+
             return Ui.Card(Ui.Stack(
                 Ui.Title("How a situation is recognised"),
                 Ui.Advanced(Ui.Stack(
@@ -522,7 +594,8 @@ namespace RogControl
                     Label("Ignored programs (never count as a game, for example Wallpaper Engine)"),
                     _tbIgnore,
                     installedFold,
-                    _gamePrefBox),
+                    _gamePrefBox,
+                    _ccdBox),
                     "Games"),
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("Benchmarks, rendering, encoding and stress tests. While one of these runs, Auto uses Turbo and energy saver stays off, like for a game. One program per line, without .exe; a name ending in * matches every name that starts with it."),
@@ -587,6 +660,15 @@ namespace RogControl
             _tbCapS.Text = s.SaverMaxCpuPercent.ToString(ci); _tbEppS.Text = s.SaverEpp.ToString(ci);
             _tbCapP.Text = s.PerformanceMaxCpuPercent.ToString(ci); _tbEppP.Text = s.PerformanceEpp.ToString(ci);
 
+            int[] mhz = { s.SaverMaxMhz, s.BalancedMaxMhz, s.PerformanceMaxMhz }, min = { s.SaverMinCores, s.BalancedMinCores, s.PerformanceMinCores }, max = { s.SaverMaxCores, s.BalancedMaxCores, s.PerformanceMaxCores };
+            for (int i = 0; i < 3; i++)
+            {
+                Pick(_mhz[i], Clocks, mhz[i], v => v == 0 ? Loc.T("Don't change") : v + " MHz");
+                Pick(_minCores[i], Shares, min[i], ShareText);
+                Pick(_maxCores[i], Shares, max[i], ShareText);
+            }
+            Pick(_ccd, Enumerable.Range(0, GameCcd.Available ? CpuTopology.Ccds.Count + 1 : 1).ToArray(), s.GameCcd, CcdText);
+
             _chkVisual.IsChecked = s.SaverVisualEffects;
             _chkEsSilent.IsChecked = s.EnergySaverOnlyInSilent;
             _chkEsLoad.IsChecked = s.EnergySaverOffOnLoad;
@@ -607,6 +689,7 @@ namespace RogControl
             _tbInstall.Text = Join(s.InstallProcesses);
             ShowInstalled();
             ShowGamePref();
+            ShowCcd();
             ShowCells();
         }
 
@@ -629,6 +712,11 @@ namespace RogControl
             s.SaverCpuCap = _chkCap.IsChecked == true;
             s.SaverMaxCpuPercent = PI(_tbCapS, 60, 5, 100); s.SaverEpp = PI(_tbEppS, 100, 0, 100);
             s.PerformanceMaxCpuPercent = PI(_tbCapP, 100, 5, 100); s.PerformanceEpp = PI(_tbEppP, 33, 0, 100);
+
+            s.SaverMaxMhz = Picked(_mhz[0], s.SaverMaxMhz); s.BalancedMaxMhz = Picked(_mhz[1], s.BalancedMaxMhz); s.PerformanceMaxMhz = Picked(_mhz[2], s.PerformanceMaxMhz);
+            s.SaverMinCores = Picked(_minCores[0], s.SaverMinCores); s.BalancedMinCores = Picked(_minCores[1], s.BalancedMinCores); s.PerformanceMinCores = Picked(_minCores[2], s.PerformanceMinCores);
+            s.SaverMaxCores = Picked(_maxCores[0], s.SaverMaxCores); s.BalancedMaxCores = Picked(_maxCores[1], s.BalancedMaxCores); s.PerformanceMaxCores = Picked(_maxCores[2], s.PerformanceMaxCores);
+            s.GameCcd = Picked(_ccd, s.GameCcd);
 
             s.SaverVisualEffects = _chkVisual.IsChecked == true;
             s.EnergySaverOnlyInSilent = _chkEsSilent.IsChecked == true;

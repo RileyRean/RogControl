@@ -70,6 +70,18 @@ namespace RogControl.Models
         public int PerformanceMaxCpuPercent { get; set; } = 100;
         public int PerformanceEpp { get; set; } = 33;
 
+        // Limits written to the Windows power plan with each power mode, 0 = leave Windows' value alone (PlanLimitRules):
+        // the highest CPU clock in MHz, and the share of the cores that stays awake at least and is used at most.
+        public int SaverMaxMhz { get; set; } = 0;
+        public int BalancedMaxMhz { get; set; } = 0;
+        public int PerformanceMaxMhz { get; set; } = 0;
+        public int SaverMinCores { get; set; } = 0;
+        public int BalancedMinCores { get; set; } = 0;
+        public int PerformanceMinCores { get; set; } = 0;
+        public int SaverMaxCores { get; set; } = 0;
+        public int BalancedMaxCores { get; set; } = 0;
+        public int PerformanceMaxCores { get; set; } = 0;
+
         public bool DisplayEnabled { get; set; } = false;
         public int HzNormal { get; set; } = 0;
         public int HzGaming { get; set; } = 0;
@@ -172,6 +184,14 @@ namespace RogControl.Models
         public string Language { get; set; } = "en";
         // Games RogControl detects get the Windows 'High performance' GPU preference (NVIDIA), Services/GpuPreference.cs.
         public bool GameGpuPreference { get; set; } = false;
+        // Games run on one CCD: 0 leave them alone, 1 the first CCD, 2 the second one (Services/GameCcd.cs).
+        public int GameCcd { get; set; } = 0;
+        // FPS counter while a game runs, and its display over the game (Services/FpsMonitor.cs, Views/FpsOverlay.cs).
+        public bool FpsCounter { get; set; } = false;
+        public bool FpsOverlay { get; set; } = false;
+        public bool FpsOverlaySensors { get; set; } = true;
+        // 0 top left, 1 top right, 2 bottom left, 3 bottom right.
+        public int FpsOverlayCorner { get; set; } = 0;
         // Favourite colours saved in the colour picker (hex RRGGBB, at most 10).
         public List<string> SavedColors { get; set; } = new List<string>();
 
@@ -265,6 +285,17 @@ namespace RogControl.Models
             BacklightOffBatterySeconds = Math.Max(0, Math.Min(3600, BacklightOffBatterySeconds));
             WinKeyLock = Math.Max(0, Math.Min(2, WinKeyLock));
             RogKeyAction = RogKeyAction ?? "";
+            SaverMaxMhz = RogControl.Services.PlanLimitRules.Mhz(SaverMaxMhz);
+            BalancedMaxMhz = RogControl.Services.PlanLimitRules.Mhz(BalancedMaxMhz);
+            PerformanceMaxMhz = RogControl.Services.PlanLimitRules.Mhz(PerformanceMaxMhz);
+            SaverMinCores = RogControl.Services.PlanLimitRules.Cores(SaverMinCores);
+            BalancedMinCores = RogControl.Services.PlanLimitRules.Cores(BalancedMinCores);
+            PerformanceMinCores = RogControl.Services.PlanLimitRules.Cores(PerformanceMinCores);
+            SaverMaxCores = RogControl.Services.PlanLimitRules.Cores(SaverMaxCores);
+            BalancedMaxCores = RogControl.Services.PlanLimitRules.Cores(BalancedMaxCores);
+            PerformanceMaxCores = RogControl.Services.PlanLimitRules.Cores(PerformanceMaxCores);
+            GameCcd = Math.Max(0, Math.Min(16, GameCcd));
+            FpsOverlayCorner = Math.Max(0, Math.Min(3, FpsOverlayCorner));
             OptimalBrightness = Math.Max(-1, Math.Min(2, OptimalBrightness));
             ChargeLimitPercent = Math.Max(60, Math.Min(80, ChargeLimitPercent));
             PluggedMinutesBeforeLimit = Math.Max(0, Math.Min(100000, PluggedMinutesBeforeLimit));

@@ -22,6 +22,8 @@ namespace RogControl.Services
         // Full exe paths of the games found by the last scan (empty when none or not readable); replaced, never changed, so
         // other threads can read it (GpuPreference).
         public IList<string> GamePaths = new List<string>();
+        // Process ids of the same games (GameCcd, FpsMonitor); replaced, never changed.
+        public IList<int> GamePids = new List<int>();
         // Installations or updates that worked in the last minute ("a, b"), or null.
         public string InstallRunning;
         List<string> _install = new List<string>();
@@ -187,6 +189,7 @@ namespace RogControl.Services
             var found = new List<string>();
             var heavy = new List<string>();
             var paths = new List<string>();
+            var pids = new List<int>();
             var seen = new HashSet<int>();
             var now = DateTime.UtcNow;
             foreach (var p in Process.GetProcesses())
@@ -213,6 +216,7 @@ namespace RogControl.Services
                     if (manual.Contains(name))
                     {
                         if (!found.Contains(name)) found.Add(name);
+                        pids.Add(pid);
                         if (path.Length > 0 && !paths.Contains(path)) paths.Add(path);
                         continue;
                     }
@@ -221,6 +225,7 @@ namespace RogControl.Services
                         if (path.StartsWith(r, StringComparison.OrdinalIgnoreCase))
                         {
                             if (!found.Contains(name)) found.Add(name);
+                            pids.Add(pid);
                             if (!paths.Contains(path)) paths.Add(path);
                             break;
                         }
@@ -233,6 +238,7 @@ namespace RogControl.Services
             foreach (var k in _installActiveUntil.Where(kv => kv.Value <= now || !installOn).Select(kv => kv.Key).ToList()) _installActiveUntil.Remove(k);
             InstallRunning = _installActiveUntil.Count == 0 ? null : string.Join(", ", _installActiveUntil.Keys.OrderBy(x => x));
             GamePaths = paths;
+            GamePids = pids;
             return found.Count == 0 ? null : string.Join(", ", found);
         }
 

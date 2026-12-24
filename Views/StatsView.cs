@@ -42,6 +42,8 @@ namespace RogControl
         DateTime _playLast;
         bool _setting;
 
+        // Shown only when the samples hold frame rates (FPS counter).
+        readonly StackPanel _fps;
         readonly List<Chart> _charts = new List<Chart>();
         readonly TextBlock _atHead = new TextBlock { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
         readonly TextBlock _atLine = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
@@ -88,6 +90,10 @@ namespace RogControl
                 new Series("CPU", s => s.CpuLoad), new Series("GPU", s => s.GpuLoad));
             AddChart(charts, "Power", "W", "0.#",
                 new Series("CPU package", s => s.CpuW), new Series("GPU", s => s.GpuW));
+            _fps = new StackPanel();
+            AddChart(_fps, "Frames per second", "FPS", "0",
+                new Series("Average", s => s.Fps), new Series("1% low", s => s.FpsLow1));
+            charts.Children.Add(_fps);
             AddChart(charts, "Fan speed", "RPM", "0",
                 new Series("CPU fan", s => s.CpuFan), new Series("GPU fan", s => s.GpuFan), new Series("Mid fan", s => s.MidFan));
             Children.Add(Ui.Card(Ui.Stack(
@@ -338,6 +344,7 @@ namespace RogControl
                 _setting = false;
                 _posText.Text = _pos.ToString("HH:mm:ss") + "  (" + Dur(_pos - Data[0].Time) + " of " + Dur(Data[Data.Count - 1].Time - Data[0].Time) + ")";
             }
+            _fps.Visibility = Data.Any(x => !double.IsNaN(x.Fps)) ? Visibility.Visible : Visibility.Collapsed;
             foreach (var c in _charts) c.InvalidateVisual();
             ShowValues();
         }
