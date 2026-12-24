@@ -34,7 +34,7 @@ namespace RogControl
             // Programs the elevated app starts and the firmware device the charge limit is written to: never from a profile.
             "YCruncherExe", "CpuTuneLoad", "AsusBatteryLimitDeviceId", "SteamPath", "ExtraGameFolders",
             // Start-up safety for undervolt and power limits: a profile can never switch off the crash guard or the delay.
-            "UvCrashGuard", "UvStartDelayMinutes", "Language", "IgpuMemory"
+            "UvCrashGuard", "UvStartDelayMinutes", "GpuCurveAck", "Language", "IgpuMemory"
         };
 
         static string Dir { get { return System.IO.Path.Combine(Log.Dir, "profiles"); } }
@@ -203,7 +203,7 @@ namespace RogControl
         // The area a setting belongs to, as the user sees it in the tabs.
         static string Area(string n)
         {
-            if (n.StartsWith("Uv", StringComparison.Ordinal)) return "undervolt";
+            if (n.StartsWith("Uv", StringComparison.Ordinal) || n.StartsWith("GpuCurve", StringComparison.Ordinal)) return "undervolt";
             if (n.StartsWith("Fan", StringComparison.Ordinal) || n.StartsWith("MidFan", StringComparison.Ordinal) || n.EndsWith("FanCurve", StringComparison.Ordinal)) return "fans";
             if (n.StartsWith("Keyboard", StringComparison.Ordinal) || n.StartsWith("BacklightOff", StringComparison.Ordinal) || n == "WinKeyLock" || n == "RogKeyAction" || n == "SavedColors") return "keyboard";
             if (n.StartsWith("Charge", StringComparison.Ordinal) || n.StartsWith("Calibration", StringComparison.Ordinal) || n.StartsWith("PluggedMinutes", StringComparison.Ordinal) || n.StartsWith("AsusBattery", StringComparison.Ordinal)) return "battery";

@@ -16,21 +16,35 @@ namespace RogControl.Services
         // The name of the laptop's NVIDIA GPU as Windows lists it ("" when there is none). Does not wake the GPU.
         public static string Name { get { return GpuAdapters.Now.Names.FirstOrDefault(n => n.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) >= 0) ?? ""; } }
 
+        // One NVIDIA write at a time: the clocks and the undervolt curve (NvidiaCurve) change the same table in the driver.
+        internal static readonly object Gate = new object();
+        // Set by GpuCurveService while its curve is in the driver. A core offset would replace it, so none is sent meanwhile.
+        public static volatile bool CurveInUse;
+        // Every P-state write clears the curve, also one that only sets the memory (GpuCurveLab, nvtune).
+        public static event Action CurveCleared;
+        // The clock limit of the user and the one at the top of the curve: the lower one counts.
+        static int? _limit, _curveLimit;
+
         static PhysicalGPU Gpu() { return PhysicalGPU.GetPhysicalGPUs().FirstOrDefault(g => g.SystemType == SystemType.Laptop); }
 
         // null = leave that clock as it is. Returns "accepted" or why not.
         public static string SetOffsets(int? core, int? memory)
         {
+            if (CurveInUse) core = null;
             if (!core.HasValue && !memory.HasValue) return "nothing to set";
             try
             {
-                var gpu = Gpu();
-                if (gpu == null) return "no NVIDIA laptop GPU answered";
-                if (!NvClockRules.Allowed(gpu.FullName, core, memory)) return "refused: outside the range for " + gpu.FullName;
-                var clocks = new[] { Entry(PublicClockDomain.Graphics, core), Entry(PublicClockDomain.Memory, memory) }.Where(c => c.HasValue).Select(c => c.Value).ToArray();
-                // No voltage entry, on purpose: only clock speeds are ever sent.
-                var state = new PerformanceStates20InfoV1.PerformanceState20(PerformanceStateId.P0_3DPerformance, clocks, new PerformanceStates20BaseVoltageEntryV1[0]);
-                GPUApi.SetPerformanceStates20(gpu.Handle, new PerformanceStates20InfoV1(new[] { state }, (uint)clocks.Length, 0));
+                lock (Gate)
+                {
+                    var gpu = Gpu();
+                    if (gpu == null) return "no NVIDIA laptop GPU answered";
+                    if (!NvClockRules.Allowed(gpu.FullName, core, memory)) return "refused: outside the range for " + gpu.FullName;
+                    var clocks = new[] { Entry(PublicClockDomain.Graphics, core), Entry(PublicClockDomain.Memory, memory) }.Where(c => c.HasValue).Select(c => c.Value).ToArray();
+                    // No voltage entry, on purpose: only clock speeds are ever sent.
+                    var state = new PerformanceStates20InfoV1.PerformanceState20(PerformanceStateId.P0_3DPerformance, clocks, new PerformanceStates20BaseVoltageEntryV1[0]);
+                    GPUApi.SetPerformanceStates20(gpu.Handle, new PerformanceStates20InfoV1(new[] { state }, (uint)clocks.Length, 0));
+                    if (CurveInUse) CurveCleared?.Invoke();
+                }
                 return "accepted";
             }
             catch (Exception ex) { return "failed: " + ex.Message; }
@@ -45,6 +59,19 @@ namespace RogControl.Services
         public static string SetLimit(int? mhz)
         {
             if (mhz.HasValue && !NvClockRules.LimitAllowed(mhz.Value)) return "refused: outside " + NvClockRules.LimitMin + " to " + NvClockRules.LimitMax + " MHz";
+            lock (Gate) { _limit = mhz; return SendLimit(); }
+        }
+
+        // The limit at the top of the undervolt curve, null when the curve is gone.
+        public static string SetCurveLimit(int? mhz)
+        {
+            if (mhz.HasValue && !NvClockRules.LimitAllowed(mhz.Value)) return "refused: outside " + NvClockRules.LimitMin + " to " + NvClockRules.LimitMax + " MHz";
+            lock (Gate) { _curveLimit = mhz; return SendLimit(); }
+        }
+
+        static string SendLimit()
+        {
+            int? mhz = _limit.HasValue && _curveLimit.HasValue ? Math.Min(_limit.Value, _curveLimit.Value) : _limit ?? _curveLimit;
             string o;
             int c = Proc.Run("nvidia-smi", mhz.HasValue ? "-lgc 0," + mhz.Value : "-rgc", out o, 15000);
             return c == 0 ? "accepted" : "failed (" + c + "): " + o;

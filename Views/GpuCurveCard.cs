@@ -1,0 +1,303 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
+using RogControl.Models;
+using RogControl.Services;
+
+namespace RogControl
+{
+    // Tuning, Undervolt: the undervolt curve of the NVIDIA GPU, as a graph and as text, kept in step like the fan curves
+    // (Views/FanCurveEditor.cs). The bar at the bottom applies it; Services/GpuCurveService.cs sends it to the driver.
+    public class GpuCurveCard : Border, IPendingSource
+    {
+        readonly MainWindow _w;
+        readonly CheckBox _ack = Ui.Check("I understand that this is experimental and that a too low voltage can crash games, the graphics driver or this PC");
+        readonly CheckBox _on = Ui.Check("Use this curve (sent after the start delay and after sleep)");
+        readonly TextBox _text = new TextBox { Height = 140, AcceptsReturn = true };
+        readonly GpuCurveGraph _graph;
+        readonly TextBlock _hint = Ui.Status();
+        readonly TextBlock _status = Ui.Status();
+        readonly Button _now = new Button { Content = "Send now", ToolTip = "Sends the curve in use at once, without waiting for the start delay" };
+        readonly Button _start = new Button { Content = "Start from the stock curve", ToolTip = "Fills the graph and the text with the GPU's own clocks; nothing is saved or sent" };
+        readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        List<GpuCurvePoint> _curve = new List<GpuCurvePoint>();
+        // Stock clocks read at rest: only drawn, never used to send anything.
+        List<VfPoint> _resting;
+        bool _valid = true, _writing, _reading, _liveOn;
+
+        public GpuCurveCard(MainWindow w)
+        {
+            _w = w;
+            GeneralExtras.Style(this);
+            _graph = new GpuCurveGraph(this);
+            _graph.Edited += GraphEdited;
+
+            Child = Ui.Stack(
+                Ui.Title("NVIDIA GPU undervolt curve (experimental)", _now),
+                Ui.Note("Lets the GPU reach its clocks at a lower voltage: less heat, and more speed from the same watts. No clock ever gets more voltage than from the factory."),
+                GeneralExtras.Warning("A too low voltage crashes games or restarts the graphics driver, and rarely freezes the PC. Raise the clocks in small steps (15 MHz) and test each one in a demanding game. Not yet verified on this laptop."),
+                _ack,
+                _on,
+                _graph,
+                Ui.Note("Drag a point, or Tab into the graph and use the arrow keys (5 mV or 15 MHz, with Shift 25 mV or 75 MHz); Tab moves to the next point. Double-click adds a point, Delete removes the chosen one. The text below changes with the graph."),
+                _hint,
+                new TextBlock { Text = "GPU curve - one mV,MHz per line", Margin = new Thickness(0, 10, 0, 3) },
+                _text,
+                Ui.Buttons(_start),
+                Ui.Advanced(Ui.Stack(
+                    Ui.Note("The last point is the top: the GPU runs at most that clock and never uses a higher voltage. Example: 875,2600 as the last line means 2600 MHz at 875 mV. Between the points the clock follows the line; before the first one the GPU keeps its own clocks. A point below the dotted stock curve changes nothing, because it would need more voltage than from the factory."),
+                    Ui.Note("RogControl first reads the stock clocks while the GPU works hard, because at rest the driver can report them too low. It does that by itself during a game, once the box above is ticked, and again after a driver update."),
+                    Ui.Note("The curve replaces the NVIDIA core clock offset in Power limits, and the core clock limit is set to its top. Do not use MSI Afterburner or another GPU tuning program at the same time. Eco, a restart of the graphics driver and a restart of Windows clear the curve. If it disappears for no known reason, RogControl switches it off."),
+                    Ui.Note("NVIDIA does not document these driver functions, so a driver update can stop them from working. RogControl checks every answer and reads the curve back after sending it. GeForce RTX 20 to 50.")),
+                    "How it works"),
+                _status);
+
+            _ack.Click += (s, a) =>
+            {
+                var st = _w.Engine.Settings;
+                st.GpuCurveAck = _ack.IsChecked == true;
+                // Without the box the curve goes off at once.
+                if (!st.GpuCurveAck) { st.GpuCurveEnabled = false; _on.IsChecked = false; }
+                ConfigService.Save(st);
+                Log.Info("GPU undervolt curve: risk box " + (st.GpuCurveAck ? "ticked" : "cleared, curve off"));
+                ShowState();
+            };
+            _text.TextChanged += (s, a) => TextEdited();
+            _on.Click += (s, a) => ShowHint();
+            _now.Click += async (s, a) =>
+            {
+                if (Unsaved()) { _status.Text = Loc.T("Press Apply at the bottom first; this button sends the curve in use."); return; }
+                _status.Text = Loc.T("Sending...");
+                await _w.Engine.GpuCurve.SendNow();
+                ShowState();
+            };
+            _start.Click += async (s, a) => await FromStock();
+            SettingsEvents.Collecting += Collect;
+            SettingsEvents.Reloading += Load;
+            PendingBar.Register(this);
+            _timer.Tick += async (s, a) => { if (Shell.OnScreen(this)) await Refresh(); };
+            _timer.Start();
+            Load();
+        }
+
+        // ---------- settings ----------
+
+        void Collect(AppSettings s)
+        {
+            s.GpuCurveEnabled = _on.IsChecked == true && s.GpuCurveAck;
+            if (_valid) s.GpuCurve = _curve.ToList();
+        }
+
+        void Load()
+        {
+            var s = _w.Engine.Settings;
+            _ack.IsChecked = s.GpuCurveAck;
+            _liveOn = s.GpuCurveEnabled;
+            _on.IsChecked = _liveOn;
+            _text.Text = GpuCurveRules.Text(s.GpuCurve);
+            ShowState();
+        }
+
+        bool Unsaved()
+        {
+            var s = _w.Engine.Settings;
+            return !_valid || (_on.IsChecked == true) != s.GpuCurveEnabled || GpuCurveRules.Text(_curve) != GpuCurveRules.Text(s.GpuCurve);
+        }
+
+        // Its values are in AppSettings, so the bar finds the changes itself; only the check of the curve comes from here.
+        public List<PendingChange> Changes() { return new List<PendingChange>(); }
+        public void Apply() { }
+        public void Discard() { }
+
+        public string Problem()
+        {
+            if (!_valid) return Loc.T("The GPU curve needs lines like 850,2400: 400 to 1300 mV and 200 to 3600 MHz.");
+            if (_on.IsChecked != true) return null;
+            if (!GpuCurveRules.Valid(_curve)) return Loc.T("The GPU curve needs at least two points, each voltage once, and clocks that never fall as the voltage rises.");
+            var stock = _w.Engine.GpuCurve.Stock;
+            var most = stock == null ? null : GpuCurveRules.Highest(_curve, stock.Points);
+            return most == null || most.OffsetMhz <= GpuCurveRules.MaxAboveStock ? null : Loc.T("GPU curve:") + " " + GpuCurveService.TooHigh(most) + ".";
+        }
+
+        // ---------- graph and text ----------
+
+        internal List<GpuCurvePoint> Curve { get { return _curve; } }
+        internal IList<VfPoint> Stock { get { var k = _w.Engine.GpuCurve.Stock; return k != null ? k.Points : _resting; } }
+        internal int LiveMv, LiveMhz;
+
+        void TextEdited()
+        {
+            if (_writing) return;
+            var c = GpuCurveRules.Parse(_text.Text);
+            _valid = c != null;
+            if (c != null) _curve = c;
+            _graph.ResetSelection();
+            _graph.InvalidateVisual();
+            ShowHint();
+        }
+
+        void GraphEdited()
+        {
+            _writing = true;
+            try { _text.Text = GpuCurveRules.Text(_curve); }
+            finally { _writing = false; }
+            _valid = true;
+            ShowHint();
+        }
+
+        async Task FromStock()
+        {
+            var st = await _w.Engine.GpuCurve.ReadNow();
+            if (st == null) { ShowState(); return; }
+            _resting = st;
+            _curve = GpuCurveRules.FromStock(st);
+            _graph.ResetSelection();
+            GraphEdited();
+            ShowState();
+        }
+
+        void ShowHint()
+        {
+            string problem = Problem();
+            string t = problem ?? "";
+            var stock = _w.Engine.GpuCurve.Stock;
+            if (problem == null && stock != null && GpuCurveRules.Valid(_curve))
+            {
+                var most = GpuCurveRules.Highest(_curve, stock.Points);
+                t = most == null ? Loc.T("This curve raises no clock above stock; it only limits the top.")
+                    : Loc.F("Largest step: {0} MHz above stock at {1} mV.", most.OffsetMhz, most.Mv);
+            }
+            _hint.Foreground = problem != null ? Ui.Warn : Ui.Muted;
+            _hint.Text = t;
+        }
+
+        void ShowState()
+        {
+            var s = _w.Engine.Settings;
+            // Switched off by RogControl itself, because the driver had lost the curve.
+            if (_liveOn && !s.GpuCurveEnabled) _on.IsChecked = false;
+            _liveOn = s.GpuCurveEnabled;
+            _on.IsEnabled = _now.IsEnabled = _start.IsEnabled = s.GpuCurveAck;
+            _status.Text = _w.Engine.GpuCurve.Status;
+            ShowHint();
+            _graph.InvalidateVisual();
+        }
+
+        async Task Refresh()
+        {
+            ShowState();
+            var e = _w.Engine;
+            // Only while the GPU works anyway: the reading would wake it.
+            bool awake = e.Settings.GpuCurveAck && e.GpuOk && e.GpuUtil > 0 && !e.Power.DgpuOff;
+            if (_reading) return;
+            int mv = 0, mhz = 0;
+            if (awake)
+            {
+                _reading = true;
+                try { await Task.Run(() => NvidiaCurve.Now(out mv, out mhz)); }
+                finally { _reading = false; }
+            }
+            LiveMv = mv; LiveMhz = mhz;
+            _graph.InvalidateVisual();
+        }
+    }
+
+    // Voltage against clock. The solid line is what the GPU gets, the dotted one its stock curve.
+    internal sealed class GpuCurveGraph : CurveGraph
+    {
+        static readonly Brush Line = UiExtras.Br("#E76624");
+        static readonly Pen StockPen = Freeze(new Pen(UiExtras.Br("#98A2B0"), 1.5) { DashStyle = DashStyles.Dot });
+
+        readonly GpuCurveCard _owner;
+
+        public GpuCurveGraph(GpuCurveCard owner) : base(72, "Tab moves between the points, arrow keys move the chosen point by 5 millivolts or 15 megahertz, Delete removes it, Insert adds one.")
+        {
+            _owner = owner;
+            XMin = GpuCurveRules.MvMin; XMax = GpuCurveRules.MvMax; YMin = GpuCurveRules.MhzMin; YMax = GpuCurveRules.MhzMax;
+            XGrid = 100; YGrid = 500; XKey = 5; YKey = 15; Round = 5; NewDistance = 50; Gap = 1;
+            Rising = true;
+            Name0();
+        }
+
+        protected override int Count { get { return _owner.Curve.Count; } }
+        protected override Pt this[int i]
+        {
+            get { return new Pt(_owner.Curve[i].Mv, _owner.Curve[i].Mhz); }
+            set { _owner.Curve[i] = new GpuCurvePoint { Mv = value.X, Mhz = value.Y }; }
+        }
+        protected override void InsertAt(int i, Pt p) { _owner.Curve.Insert(i, new GpuCurvePoint { Mv = p.X, Mhz = p.Y }); }
+        protected override void RemoveAt(int i) { _owner.Curve.RemoveAt(i); }
+        protected override Brush Color { get { return Line; } }
+        protected override string XText(double v) { return v.ToString("0", CultureInfo.CurrentCulture) + " mV"; }
+        protected override string YText(double v) { return v.ToString("0", CultureInfo.CurrentCulture) + " MHz"; }
+        protected override string CurveName { get { return "GPU undervolt"; } }
+        protected override string Spoken(Pt p) { return p.X + " millivolts, " + p.Y + " megahertz"; }
+
+        protected override void Axis()
+        {
+            var mv = _owner.Curve.Select(p => p.Mv).ToList();
+            var mhz = _owner.Curve.Select(p => p.Mhz).ToList();
+            var stock = _owner.Stock;
+            if (stock != null) { mv.AddRange(stock.Select(p => p.Mv)); mhz.AddRange(stock.Select(p => p.StockMhz)); }
+            X0 = Math.Min(700, mv.DefaultIfEmpty(700).Min()); X1 = Math.Max(1100, mv.DefaultIfEmpty(1100).Max());
+            X0 = Math.Floor(X0 / 50) * 50; X1 = Math.Ceiling(X1 / 50) * 50;
+            Y0 = Math.Floor(Math.Min(1000, mhz.DefaultIfEmpty(1000).Min()) / 500.0) * 500;
+            Y1 = Math.Ceiling(Math.Max(3000, mhz.DefaultIfEmpty(3000).Max()) / 500.0) * 500;
+        }
+
+        protected override void Under(DrawingContext dc)
+        {
+            var stock = _owner.Stock;
+            if (stock == null) return;
+            Path(dc, StockPen, stock.Select(p => new Point(X(p.Mv), Y(p.StockMhz))));
+            var t = Text(Loc.T("stock"), Ui.Muted);
+            var last = stock[stock.Count - 1];
+            dc.DrawText(t, new Point(X(last.Mv) - t.Width - 2, Y(last.StockMhz) - t.Height - 2));
+        }
+
+        // With the stock curve known: the clock each step gets. Without it: the points and the flat part after the last.
+        protected override void DrawCurve(DrawingContext dc, List<Pt> pts, Pen pen, double opacity)
+        {
+            if (pts.Count == 0) return;
+            var stock = _owner.Stock;
+            if (stock != null && GpuCurveRules.Valid(_owner.Curve))
+                Path(dc, pen, stock.Select(p => new Point(X(p.Mv), Y(GpuCurveRules.Target(_owner.Curve, p.Mv, p.StockMhz)))));
+            else
+                Path(dc, pen, pts.Select(p => new Point(X(p.X), Y(p.Y))).Concat(new[] { new Point(Left + PW, Y(pts[pts.Count - 1].Y)) }));
+        }
+
+        static void Path(DrawingContext dc, Pen pen, IEnumerable<Point> points)
+        {
+            var l = points.ToList();
+            var g = new StreamGeometry();
+            using (var ctx = g.Open())
+            {
+                ctx.BeginFigure(l[0], false, false);
+                ctx.PolyLineTo(l.Skip(1).ToList(), true, true);
+            }
+            g.Freeze();
+            dc.DrawGeometry(null, pen, g);
+        }
+
+        protected override void Over(DrawingContext dc)
+        {
+            if (_owner.LiveMv <= 0) return;
+            double x = X(Math.Max(X0, Math.Min(X1, _owner.LiveMv)));
+            dc.DrawLine(LivePen, new Point(x, Top), new Point(x, Top + PH));
+            string label = Loc.T("now") + " " + XText(_owner.LiveMv);
+            if (_owner.LiveMhz > 0)
+            {
+                dc.DrawEllipse(Ui.Text, new Pen(UiExtras.Br("#2D3137"), 2), new Point(x, Y(Math.Max(Y0, Math.Min(Y1, _owner.LiveMhz)))), 5, 5);
+                label += ", " + YText(_owner.LiveMhz);
+            }
+            var t = Text(label, Ui.Text);
+            dc.DrawText(t, new Point(x + 6 + t.Width > Left + PW ? x - 6 - t.Width : x + 6, Top + PH - t.Height - 2));
+        }
+    }
+}

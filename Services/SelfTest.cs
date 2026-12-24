@@ -261,7 +261,8 @@ namespace RogControl.Services
                 string t = pc.Count + " PC crash or unexpected shut down, " + (app.Count + own.Count) + " RogControl crash record(s)" + (pc.Count > 0 ? "; last: " + pc[0] : app.Count > 0 ? "; last: " + app[0] : "");
                 if (pc.Count == 0 && app.Count == 0 && own.Count == 0) return P("None found");
                 string tuning = (s.UvAck && (s.UvApplyOnStart || _e.Undervolt.AppliedAt != DateTime.MinValue) ? "undervolt " + (s.UvPerCore ? "per core" : s.UvOffset.ToString()) + "; " : "")
-                    + (PowerLimitStore.Data.Enabled ? "power limits on" + (PowerLimitStore.Data.ShowSmu ? " incl. SMU limits" : "") : "");
+                    + (PowerLimitStore.Data.Enabled ? "power limits on" + (PowerLimitStore.Data.ShowSmu ? " incl. SMU limits" : "") : "")
+                    + (_e.GpuCurve.Active ? "; GPU undervolt curve" : "");
                 return W(t, pc.Count > 0
                     ? "If these came after tuning (" + (tuning.Length > 0 ? tuning : "nothing active now") + "), set the Curve Optimizer to 0 and switch power limits off, then turn them on one at a time. The full list is in the Diagnostics report."
                     : "Run diagnostics and send the report; the crash files next to the settings hold the details");

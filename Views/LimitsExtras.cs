@@ -250,7 +250,7 @@ namespace RogControl
             return new[]
             {
                 new PlRow("NV_Limit", 0u, "NVIDIA core clock limit", "MHz", NvClockRules.LimitMin, NvClockRules.LimitMax, NvClockRules.LimitMax, "The GPU never clocks higher than this. Off means no limit.") { Step = 5 },
-                new PlRow("NV_Core", 0u, ExtraRules.CoreOffsetName, "MHz", NvClockRules.CoreMin, NvClockRules.CoreMax(gpu), 0, "Added to the core clock at every voltage step; the voltage itself is not changed.") { Step = 5 },
+                new PlRow("NV_Core", 0u, ExtraRules.CoreOffsetName, "MHz", NvClockRules.CoreMin, NvClockRules.CoreMax(gpu), 0, "Added to the core clock at every voltage step; the voltage itself is not changed. Not used while the GPU undervolt curve is on.") { Step = 5 },
                 new PlRow("NV_Mem", 0u, ExtraRules.MemoryOffsetName, "MHz", NvClockRules.MemoryMin, NvClockRules.MemoryMax(gpu), 0, "Added to the memory clock.") { Step = 5 }
             };
         }
@@ -393,6 +393,8 @@ namespace RogControl
                 _applied = false;
                 var _ = Tick();
             };
+            // The undervolt curve is gone from the driver, so the core offset has to be sent again.
+            w.Engine.GpuCurve.Released += () => Dispatcher.BeginInvoke(new Action(() => _nvSent = ""));
             w.Engine.Resumed += () => Dispatcher.BeginInvoke(new Action(() => { _applied = false; _nvSent = ""; }));
         }
 
@@ -742,6 +744,11 @@ namespace RogControl
         bool SendNv(PlSnapshot snap, StringBuilder sb)
         {
             int? limit = NvValue(snap, "NV_Limit"), core = NvValue(snap, "NV_Core"), mem = NvValue(snap, "NV_Mem");
+            if (core.HasValue && NvidiaClocks.CurveInUse)
+            {
+                core = null;
+                sb.Append(ExtraRules.CoreOffsetName + ": not sent, because the GPU undervolt curve sets the core clocks. ");
+            }
             if (!limit.HasValue && !core.HasValue && !mem.HasValue) return false;
             if (GpuOff()) { sb.Append("NVIDIA clocks: the GPU is off (Eco), they are sent when it is on. "); return false; }
             _nvFailed = false;

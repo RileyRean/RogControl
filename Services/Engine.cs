@@ -25,6 +25,7 @@ namespace RogControl.Services
         // The mode went back to Auto because the power manager was switched off (the views update their mode buttons).
         public event Action ModeReset;
 
+        public readonly GpuCurveService GpuCurve;
         public int GpuUtil;
         public bool GpuOk;
         public double GpuTemp = double.NaN, CpuTemp = double.NaN;
@@ -85,6 +86,7 @@ namespace RogControl.Services
             if (Acpi.IsOpen && Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) != 1) NvidiaServices.StartAgainSoon();
             SystemEvents.PowerModeChanged += OnPowerMode;
             _pmLast = Settings.PowerManagerEnabled;
+            GpuCurve = new GpuCurveService(this);
             Log.Info("RogControl started. Dry run: " + Settings.DryRun);
         }
 
@@ -291,6 +293,8 @@ namespace RogControl.Services
                 await Task.Run(() => GpuPreference.Tick(s, paths, dry));
             }
             catch (Exception ex) { StageFailed("GPU preference", ex); }
+            try { GpuCurve.Tick(); }
+            catch (Exception ex) { StageFailed("GPU undervolt curve", ex); }
             // RogControl's own CPU tests count as heavy work: Turbo, no energy saver, no CPU cap.
             if (CoreTuner.Active && (Heavy == null || !Heavy.StartsWith("RogControl ", StringComparison.Ordinal))) Heavy = "RogControl " + CoreTuner.JobName + (Heavy != null ? ", " + Heavy : "");
             bool gaming = Game != null;

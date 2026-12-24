@@ -9,6 +9,13 @@ namespace RogControl.Models
         public int Percent { get; set; }
     }
 
+    // One point of the GPU undervolt curve: at Mv the GPU may run Mhz.
+    public class GpuCurvePoint
+    {
+        public int Mv { get; set; }
+        public int Mhz { get; set; }
+    }
+
     public class AppSettings
     {
         public int SettingsVersion { get; set; } = 0;
@@ -92,6 +99,11 @@ namespace RogControl.Models
         public int UvStartDelayMinutes { get; set; } = 5;
         // Safety: after the PC went down while undervolt or limits were active, apply nothing automatically until the user confirms.
         public bool UvCrashGuard { get; set; } = true;
+
+        // Undervolt curve of the NVIDIA GPU (Services/GpuCurveService.cs). GpuCurveAck is the risk box, never taken from a profile.
+        public bool GpuCurveAck { get; set; } = false;
+        public bool GpuCurveEnabled { get; set; } = false;
+        public List<GpuCurvePoint> GpuCurve { get; set; } = new List<GpuCurvePoint>();
 
         // Updates from GitHub Releases. UpdateMode is "off" or "timer"; UpdateUnit is hours, days, weeks or months.
         public string UpdateMode { get; set; } = "off";
@@ -218,6 +230,8 @@ namespace RogControl.Models
             if (HeavyProcesses == null) HeavyProcesses = new List<string>();
             if (InstallProcesses == null) InstallProcesses = new List<string>();
             if (SavedColors == null) SavedColors = new List<string>();
+            // A damaged GPU curve is not repaired: guessed points could be too fast.
+            if (GpuCurve == null || GpuCurve.Contains(null)) GpuCurve = new List<GpuCurvePoint>();
             if (CpuFanCurve == null || CpuFanCurve.Count < 2) CpuFanCurve = DefaultCurve();
             if (GpuFanCurve == null || GpuFanCurve.Count < 2) GpuFanCurve = DefaultCurve();
             if (MidFanCurve == null || MidFanCurve.Count < 2) MidFanCurve = DefaultCurve();

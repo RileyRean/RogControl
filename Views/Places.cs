@@ -40,7 +40,7 @@ namespace RogControl
             Shell.AddPlace(w, "Tuning", TuneIcon, "Tuning", null,
                 Page("Fans", () => Needs(FanCard(w), c => c.Asus), () => Needs(new FanResponseCard(w), c => c.Asus), () => Without("Fan control needs an ASUS laptop: every maker steers its fans in its own way, and RogControl knows only the ASUS one.", c => c.Asus)),
                 Page("Power limits", () => new PowerLimitsView(w)),
-                Page("Undervolt", () => Needs(new CurveOptimizerCard(e), c => c.Undervolt), () => Without("RogControl cannot undervolt this processor. It supports AMD Ryzen processors whose SMU commands are known (Settings, App shows what was found).", c => c.Undervolt), () => new StartupSafetyCard(w), () => cpu));
+                Page("Undervolt", () => Needs(new CurveOptimizerCard(e), c => c.Undervolt), () => Without("RogControl cannot undervolt this processor. It supports AMD Ryzen processors whose SMU commands are known (Settings, App shows what was found).", c => c.Undervolt), () => Needs(new GpuCurveCard(w), c => c.Nvidia), () => new StartupSafetyCard(w), () => cpu));
 
             Shell.AddPlace(w, "Laptop", LaptopIcon, "Laptop", null, Pair("",
                 Column("Screen", () => new VrrCard(w), () => Needs(new BacklightCard(w), c => SupportRules.Any(c.LocalDimming, c.Overdrive)), () => new DisplayColorCard(w)),

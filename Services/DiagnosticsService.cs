@@ -71,6 +71,9 @@ namespace RogControl.Services
             var smu = RyzenSmu.Shared;
             sb.AppendLine("AMD SMU: " + (smu.Ready ? smu.Describe() : smu.Error));
             sb.AppendLine("Curve Optimizer: " + (s.UvAck ? (s.UvPerCore ? "per core " + string.Join(" ", UndervoltService.Planned(s)) : "all cores " + s.UvOffset) + ", apply at start " + s.UvApplyOnStart : "not set up") + "; last result: " + e.Undervolt.Status);
+            var gc = e.GpuCurve;
+            sb.AppendLine("NVIDIA GPU undervolt curve: " + (s.GpuCurveEnabled ? "on" : "off") + ", points " + (s.GpuCurve.Count == 0 ? "none" : string.Join(" ", s.GpuCurve.Select(p => p.Mv + "," + p.Mhz))) + ", in the driver: " + gc.Active
+                + "; stock clocks: " + (gc.Stock == null ? "not read yet" : gc.Stock.Gpu + ", driver " + gc.Stock.Driver + ", " + string.Join(" ", gc.Stock.Points.Select(p => p.Mv + "," + p.StockMhz))) + "; " + gc.Status);
             sb.AppendLine("Safety: start delay " + s.UvStartDelayMinutes + " min (counted " + TuningGuard.MinutesSinceStart.ToString("0") + " min so far), crash guard " + (s.UvCrashGuard ? "on" : "off") + (TuningGuard.SuspectedCrash ? ", CRASH SUSPECTED at " + TuningGuard.SuspectedAt.ToString("yyyy-MM-dd HH:mm") : ""));
             foreach (var h in TuningGuard.History.Take(5))
                 sb.AppendLine("  PC crash with values active " + h.AtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + ": " + h.Cause + (h.Bugcheck != 0 ? " 0x" + h.Bugcheck.ToString("X") : "") + (h.ProcessorError ? " WHEA" : "") + (h.Test ? " during a test" : "") + (h.Passed ? ", applied again" : "") + (h.Answer.Length > 0 ? ", answer: " + h.Answer : "") + "; " + h.Values);

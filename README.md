@@ -87,7 +87,7 @@ flowchart LR
 3. **Not too nervous.** Turbo starts about 12 seconds after a game or load begins; the way back waits 2 minutes, so a loading screen does not switch the laptop back and forth. Both times can be changed. Unplugging the charger or picking a mode by hand counts at once.
 4. **How it reaches the hardware.** Windows settings go through Windows. Fans, charge limit and GPU mode go through the ASUS driver that ASUS' own software uses. CPU temperature, undervolt and AMD power limits go through PawnIO, a signed driver.
 
-**Safety, in short:** when RogControl drives the fans, they go to 100% at the safety temperature whatever the curve says; fan writes stay locked until a self-test passes; an undervolt is never positive and waits 5 minutes after a start; and if the PC goes down with one active, the crash guard stops applying it until you say so (a graphics driver blue screen gets one free pass).
+**Safety, in short:** when RogControl drives the fans, they go to 100% at the safety temperature whatever the curve says; fan writes stay locked until a self-test passes; an undervolt is never positive and waits 5 minutes after a start; the GPU undervolt curve never gives a clock more voltage than from the factory; and if the PC goes down with one active, the crash guard stops applying it until you say so (a graphics driver blue screen gets one free pass).
 
 The parts of the program and how they connect are under [How it fits together](#how-it-fits-together).
 
@@ -241,14 +241,20 @@ CPU, GPU and optional mid fan follow max(CPU, GPU temperature) with curves you e
 
 ### Power limits
 - **ASUS limits** (written through the ASUS ACPI interface, like G-Helper, with G-Helper's ranges): CPU sustained, slow-boost and fast-boost power (5–150 W), CPU temperature target (75–97 °C), GPU Dynamic Boost (5–25 W), the GPU's extra TGP (the range is worked out like G-Helper: the NVIDIA maximum minus the base TGP minus 25 W), GPU temperature target (75–87 °C) and the CPU/GPU power sharing values. Limits must rise from sustained to slow to fast, otherwise nothing is sent.
-- **NVIDIA clocks** (as in G-Helper, through NVIDIA's driver): core clock limit (400–2995 MHz), core clock offset and memory clock offset. The upper ends depend on the GPU: +400 / +1000 MHz on an RTX 5080 or 5090, +300 / +500 on a 5070 Ti, 4080 or 4090, +250 / +500 on others; the lower ends are -250 / -500. Only clock speeds are sent, never a voltage. They are sent once, again after sleep and after Eco, and not every 5 minutes, because each write wakes a sleeping GPU. Switching one off sets it back to the default. A graphics driver blue screen while an offset is raised counts as caused by it.
+- **NVIDIA clocks** (as in G-Helper, through NVIDIA's driver): core clock limit (400–2995 MHz), core clock offset and memory clock offset. The upper ends depend on the GPU: +400 / +1000 MHz on an RTX 5080 or 5090, +300 / +500 on a 5070 Ti, 4080 or 4090, +250 / +500 on others; the lower ends are -250 / -500. Only clock speeds are sent, never a voltage. They are sent once, again after sleep and after Eco, and not every 5 minutes, because each write wakes a sleeping GPU. Switching one off sets it back to the default. A graphics driver blue screen while an offset is raised counts as caused by it. While the GPU undervolt curve is on, it replaces the core clock offset.
 - **CPU SMU limits** (like Universal x86 Tuning Utility): STAPM, slow and fast power, Tctl temperature, TDC and EDC current, capped at UXTU's highest preset for Fire Range (125 W sustained and slow, 145 W fast, 95 °C, 150–240 A). The card shows the limits the CPU works with right now, read from its PM table like G-Helper does. Because this laptop's firmware already controls the CPU power, the SMU limits are hidden and not sent unless you tick 'show anyway' (G-Helper also uses only one of the two).
 - Limits can be re-applied automatically; that waits for the start-up delay and stops after a suspected crash.
 
 ### Undervolt
-The **Curve Optimizer** settings, **start-up safety**, the **Curve Optimizer test**, the core tests and chip quality, in that order.
+The **Curve Optimizer** settings, the **NVIDIA GPU undervolt curve**, **start-up safety**, the **Curve Optimizer test**, the core tests and chip quality, in that order.
 
 - **Curve Optimizer settings:** the **Curve Optimizer** undervolt (PBO), sent directly to the CPU's SMU through PawnIO; no external tool is needed. Use one value for all cores or a value per core (grouped by CCD; **All cores -5** and **All cores +5** move every box, never above 0). Only zero or negative offsets are accepted, down to -50 (where UXTU stops), or down to -100 after you tick 'Allow offsets below -50' and confirm a warning: digits get a minus sign automatically and positive values are blocked. Values below -50 are sent as typed; the CPU may limit them itself, which 'Read values from the CPU' shows. The CPU forgets the values at every restart. **Send 0 to all cores now** undoes it immediately; **Fill every box with 0** only fills the per-core boxes. Per-core values are refused when Windows did not report the core layout clearly, so a value cannot reach the wrong core.
+- **NVIDIA GPU undervolt curve** (experimental, GeForce RTX, only shown with an NVIDIA GPU, not yet run on a real laptop): a graph of voltage against clock with a text box under it, one `mV,MHz` per line, edited like the fan curves.
+  1. Tick the box about the risk, then play or run something heavy for about a minute. RogControl reads the GPU's stock clocks while it works, because at rest the driver can report them about 200 MHz too low.
+  2. Press **Start from the stock curve** and raise the points in small steps (15 MHz), testing each step in a demanding game. The last point is the top: `875,2600` means at most 2600 MHz at 875 mV.
+  3. Tick **Use this curve** and press Apply. Dry run must be off.
+
+  Only clock offsets are written, never a voltage. A point below the stock curve changes nothing, so no clock ever needs more voltage than from the factory, and a step more than 400 MHz above stock is refused. The curve waits for the start delay and the crash guard. It is sent again after sleep and Eco, and switched off with a notice when it has disappeared from the driver, because that usually means the graphics driver restarted. Do not use MSI Afterburner at the same time. NVIDIA does not document these driver calls, so a driver update can stop them from working.
 - **Start-up safety**: how many minutes after the PC starts the undervolt and power limits are applied (default 5). If the PC went down while they were active, the **crash guard** stops applying them automatically until you answer, so a bad value cannot cause a crash loop. It reads what Windows recorded and says how likely your tuning is the cause: a processor hardware error or blue screen 0x101 or 0x124 points to the tuning; a graphics driver blue screen (0x116, 0x119) probably has another cause, so the values are applied again once, with a notice, unless there was another crash within 7 days; a freeze, a sudden restart or an empty battery leaves no reason and counts as unclear. Only what was active is held back. While an undervolt is active, RogControl also looks every 10 minutes for processor hardware errors in the Windows log and warns before a crash. It watches what RogControl really sent since Windows started (negative Curve Optimizer values, and power limits, which stay until Windows restarts). Closing RogControl, or a shut down that another program cancels, does not end the watch while values are active; at the next Windows start it checks the System log for how that session ended. A normal Windows shut down or restart is never taken for a crash.
 
 - **Core statistics** (in History, CPU cores): per physical core the clock now, minimum, average and maximum, the hottest temperature (per CCD when there is no per-core sensor), average load and highest power. Every thread's load now, on average and at its highest is in the **Threads** fold-out. Collected from each sensor reading since RogControl started or since **Reset statistics**.
@@ -334,7 +340,7 @@ G-Helper's extras, in Laptop. They act at once, change nothing until you use the
 - **Updates:** RogControl's own updates and the prerequisites (.NET, PawnIO) installed with winget.
 
 ### Undo
-- **Hand control back to Windows** (Restore Windows values and stop automation) gives control back to Windows and turns off automatic power limits; a Curve Optimizer undervolt is set back to 0. It also turns off **Games use the NVIDIA GPU** and puts back the Windows graphics preferences RogControl wrote for games (this undo runs in dry run too, because it only undoes RogControl's own write). The crash guard's marker is kept when something RogControl sent is still active, and the report says why. **Reset Windows power plans** runs `powercfg /restoredefaultschemes`, which deletes custom plans.
+- **Hand control back to Windows** (Restore Windows values and stop automation) gives control back to Windows and turns off automatic power limits; a Curve Optimizer undervolt is set back to 0 and the NVIDIA GPU gets its stock curve back. It also turns off **Games use the NVIDIA GPU** and puts back the Windows graphics preferences RogControl wrote for games (this undo runs in dry run too, because it only undoes RogControl's own write). The crash guard's marker is kept when something RogControl sent is still active, and the report says why. **Reset Windows power plans** runs `powercfg /restoredefaultschemes`, which deletes custom plans.
 - **Reset all settings** puts every setting back to its default (profiles and self-test results are kept). Curve Optimizer values RogControl sent are set back to 0 first; power limits already sent stay until Windows restarts.
 
 ### Self-test
@@ -386,6 +392,7 @@ flowchart LR
     bg -- "Curve Optimizer test" --> uv["UndervoltService"]
     engine -- "undervolt at start" --> uv
     uv --> smu["RyzenSmu"]
+    engine -- "GPU undervolt curve" --> gc["GpuCurveService"]
     views -- "SMU limits, PM table" --> smu
     views -- "Chip quality" --> cq["ChipQuality"]
 
@@ -395,9 +402,12 @@ flowchart LR
         lhm["LibreHardwareMonitor<br/>on PawnIO"]
         acpi["ASUS ATKACPI driver<br/>AsusAcpi"]
         hid["Keyboard HID"]
+        nv["NVIDIA driver<br/>NVAPI, nvidia-smi"]
         win["Windows<br/>powercfg, power API, display, registry"]
     end
     smu --> pio1
+    gc -- "clock offset per voltage step" --> nv
+    views -- "clock offsets and limit" --> nv
     cq --> pio2
     cq -- "fused limits" --> smu
     svc -- "CPU sensors" --> lhm
@@ -439,6 +449,7 @@ From the first version with a key, every later release must be signed: unsigned 
 - Log: `%ProgramData%\RogControl\log.txt` (rotates at 5 MB)
 - Saved boost values: `boost-original.json` next to the settings
 - Crash guard: `tuning-active.txt` next to the settings while values RogControl sent are active (also after RogControl closed, until Windows shuts down normally), and `tuning-crash.txt` after a suspected crash until you confirm in Tuning, Undervolt The last 20 PC crashes with active values are in `tuning-history.json`.
+- Stock clocks of the NVIDIA GPU, read under load for the undervolt curve: `gpu-stock-curve.json` next to the settings
 - Profiles: `profiles\*.json` next to the settings
 - RogControl crash details: `crash-*.txt` next to the settings (the last 10)
 - Core test results and the Curve Optimizer test progress: `cpu-tests.json` next to the settings

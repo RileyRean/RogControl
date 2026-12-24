@@ -39,15 +39,18 @@ namespace RogControl.Services
         // Power limits (SMU or ASUS firmware) stay until the next restart, so _limits is never cleared while Windows runs.
         public const uint AllCores = 0xFFFFFFFF;
         static bool _curveAll, _limits, _windowsEnding;
+        // The NVIDIA GPU curve in words ("" = none). It counts as a limit for the crash guard, but it can be taken back.
+        static string _gpuCurve = "";
         static readonly Dictionary<uint, int> CurveCores = new Dictionary<uint, int>();
         static readonly HashSet<uint> ZeroCores = new HashSet<uint>();
+        public static bool GpuCurveActive { get { Check(); lock (Gate) return _gpuCurve.Length > 0; } }
         // For the crash history: the values in words, since when the curve is as it is, and the Curve Optimizer test step.
         static string _allText = "", _limitsText = "", _test = "";
         static DateTime _curveSince = DateTime.UtcNow;
         // The marker text last written, without its times (null = no marker written by this process, or removed).
         static string _written;
 
-        static bool ActiveLocked { get { return _curveAll || CurveCores.Count > 0 || _limits; } }
+        static bool ActiveLocked { get { return _curveAll || CurveCores.Count > 0 || _limits || _gpuCurve.Length > 0; } }
         public static bool CurveActive { get { Check(); lock (Gate) return _curveAll || CurveCores.Count > 0; } }
         public static bool LimitsActive { get { Check(); lock (Gate) return _limits; } }
         // True while negative Curve Optimizer values or power limits RogControl sent in this Windows start are still active.
@@ -127,6 +130,9 @@ namespace RogControl.Services
             _limits = limits;
             _allText = m.CurveText;
             _limitsText = m.LimitsText;
+            _gpuCurve = m.GpuCurve;
+            // The marker's 'limits' may stand for the GPU curve alone.
+            if (_gpuCurve.Length > 0 && _limitsText.Length == 0) _limits = false;
             _curveSince = m.Since ?? m.Armed;
             if (ActiveLocked)
             {
@@ -156,12 +162,12 @@ namespace RogControl.Services
             var c = new CrashRecord
             {
                 AtUtc = v.AtUtc, Cause = v.Cause, Bugcheck = v.Bugcheck, ProcessorError = v.ProcessorError, Test = m.Test.Length > 0,
-                Values = string.Join("; ", new[] { curve ? "Curve Optimizer " + m.CurveText : "", limits ? "power limits " + m.LimitsText : "", m.Test.Length > 0 ? "test of " + m.Test : "" }.Select(x => x.Trim()).Where(x => x.Length > 0))
+                Values = string.Join("; ", new[] { curve ? "Curve Optimizer " + m.CurveText : "", limits && (m.LimitsText.Length > 0 || m.GpuCurve.Length == 0) ? "power limits " + m.LimitsText : "", m.GpuCurve, m.Test.Length > 0 ? "test of " + m.Test : "" }.Select(x => x.Trim()).Where(x => x.Length > 0))
             };
             string what = "Crash guard: the PC went down around " + c.AtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + " with " + c.Values + " active. Cause: " + c.Cause
                 + (c.Bugcheck != 0 ? ", blue screen 0x" + c.Bugcheck.ToString("X") : "") + (c.ProcessorError ? ", processor hardware error in the Windows log" : "") + (v.LogRead ? "" : ", the Windows log did not help") + ". ";
             var history = ReadHistory();
-            c.Passed = CrashRules.FreePass(v, c.Test, history, limits && ExtraRules.GpuClockRaised(m.LimitsText));
+            c.Passed = CrashRules.FreePass(v, c.Test, history, limits && (m.GpuCurve.Length > 0 || ExtraRules.GpuClockRaised(m.LimitsText)));
             bool saved = AddHistory(history ?? new List<CrashRecord>(), c); // an unreadable file starts again, without a free pass
             // Without a record the next crash would get a free pass too.
             if (c.Passed && saved)
@@ -319,7 +325,7 @@ namespace RogControl.Services
             public DateTime Armed;
             public DateTime? Boot, Since, Closed;
             public bool Ending;
-            public string Active, CurveText = "", LimitsText = "", Test = "";
+            public string Active, CurveText = "", LimitsText = "", GpuCurve = "", Test = "";
         }
 
         static DateTime? Time(string s)
@@ -344,6 +350,7 @@ namespace RogControl.Services
                     case "since": m.Since = Time(rest); break;
                     case "curve": m.CurveText = rest; break;
                     case "limits": m.LimitsText = rest; break;
+                    case "gpucurve": m.GpuCurve = rest; break;
                     case "test": m.Test = rest; break;
                     case "exited":
                     case "ending": m.Closed = Time(rest); m.Ending = rest.Length > 0 && x.StartsWith("ending", StringComparison.Ordinal); break;
@@ -433,6 +440,13 @@ namespace RogControl.Services
             }
         }
 
+        // Before the NVIDIA GPU curve is written (in words), or "" once it is back to stock or the GPU has lost it.
+        public static void GpuCurve(string values)
+        {
+            Check();
+            lock (Gate) { _gpuCurve = values; Update(); }
+        }
+
         // A Curve Optimizer test step begins (what it tests) or the test ended (""): a crash meanwhile never gets a free pass.
         public static void Testing(string what)
         {
@@ -449,6 +463,7 @@ namespace RogControl.Services
             var l = new List<string>();
             if (_curveAll || CurveCores.Count > 0) l.Add("negative Curve Optimizer values");
             if (_limits) l.Add("power limits");
+            if (_gpuCurve.Length > 0) l.Add("a GPU undervolt curve");
             return l.Count == 0 ? "nothing" : string.Join(" and ", l);
         }
 
@@ -465,9 +480,10 @@ namespace RogControl.Services
         static string Body()
         {
             bool curve = _curveAll || CurveCores.Count > 0;
-            var l = new List<string> { ActiveLine(curve, _limits), "since " + _curveSince.ToString("o", CultureInfo.InvariantCulture) };
+            var l = new List<string> { ActiveLine(curve, _limits || _gpuCurve.Length > 0), "since " + _curveSince.ToString("o", CultureInfo.InvariantCulture) };
             if (curve) l.Add("curve " + CurveText());
             if (_limits) l.Add("limits " + _limitsText);
+            if (_gpuCurve.Length > 0) l.Add("gpucurve " + _gpuCurve);
             if (_test.Length > 0) l.Add("test " + _test);
             return string.Join(Environment.NewLine, l);
         }
