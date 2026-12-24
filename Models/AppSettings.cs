@@ -105,6 +105,9 @@ namespace RogControl.Models
         public bool GpuCurveEnabled { get; set; } = false;
         public List<GpuCurvePoint> GpuCurve { get; set; } = new List<GpuCurvePoint>();
 
+        // The risk box for raised NVIDIA clock offsets (Tuning, Power limits). Never taken from a profile.
+        public bool GpuClockAck { get; set; } = false;
+
         // Updates from GitHub Releases. UpdateMode is "off" or "timer"; UpdateUnit is hours, days, weeks or months.
         public string UpdateMode { get; set; } = "off";
         public int UpdateEvery { get; set; } = 1;

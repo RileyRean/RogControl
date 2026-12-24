@@ -152,6 +152,43 @@ namespace RogControl.Tests
         public void RaisedClock_IsFoundInTheValues(string values, bool raised) { Assert.Equal(raised, ExtraRules.GpuClockRaised(values)); }
 
         [Fact]
+        public void OnlyRaisedClocks_ArePickedOut()
+        {
+            const string v = "CPU slow boost 80 W, NVIDIA core clock offset 50 MHz, NVIDIA memory clock offset -100 MHz, NVIDIA core clock limit 2000 MHz";
+            Assert.Equal("NVIDIA core clock offset 50 MHz", ExtraRules.RaisedClocks(v));
+            Assert.Equal("CPU slow boost 80 W, NVIDIA core clock limit 2000 MHz", ExtraRules.WithoutClocks(v));
+            Assert.Equal("", ExtraRules.RaisedClocks(null));
+            Assert.Equal("", ExtraRules.WithoutClocks(null));
+        }
+
+        [Fact]
+        public void GpuCurve_IsFoundInTheValues()
+        {
+            Assert.True(ExtraRules.HasGpuCurve("power limits CPU slow boost 80 W; NVIDIA GPU curve up to 2400 MHz at 850 mV"));
+            Assert.False(ExtraRules.HasGpuCurve("power limits NVIDIA core clock offset 50 MHz"));
+            Assert.False(ExtraRules.HasGpuCurve(null));
+        }
+
+        [Theory]
+        [InlineData("NV_Core", 50, false, true, true)]
+        [InlineData("NV_Mem", 50, true, false, true)]
+        [InlineData("NV_Core", 50, true, true, false)]
+        [InlineData("NV_Core", -50, false, false, false)]
+        [InlineData("NV_Limit", 2000, false, false, false)]
+        [InlineData("C0", 20, false, false, false)]
+        public void RaisedClock_NeedsTheBoxAndTheCrashGuard(string key, int mhz, bool ack, bool guard, bool held) { Assert.Equal(held, ExtraRules.ClockHeld(key, mhz, ack, guard)); }
+
+        [Fact]
+        public void PlanGone_OnlyWhenTheListWasRead()
+        {
+            const string plan = "381b4222-f694-41f0-9685-ff5bb260df2e";
+            Assert.False(ExtraRules.PlanGone("Power Scheme GUID: 381B4222-F694-41F0-9685-FF5BB260DF2E  (Balanced) *", plan));
+            Assert.True(ExtraRules.PlanGone("Power Scheme GUID: 8c5e7fda-e8bf-4a96-9a85-a6e23a8c635c  (High performance) *", plan));
+            Assert.False(ExtraRules.PlanGone("", plan));
+            Assert.False(ExtraRules.PlanGone(null, plan));
+        }
+
+        [Fact]
         public void GraphicsBlueScreen_WithARaisedClock_GetsNoFreePass()
         {
             var v = new CrashVerdict { Cause = CrashCause.Graphics, AtUtc = DateTime.UtcNow };
@@ -164,6 +201,7 @@ namespace RogControl.Tests
         {
             var s = new AppSettings();
             Assert.Equal(-1, s.OptimalBrightness);
+            Assert.False(s.GpuClockAck);
             Assert.False(s.ClamshellMode || s.EcoCloseGpuApps || s.EcoStopNvServices || s.AlwaysOnTop);
             Assert.Equal(0, s.BacklightOffPluggedSeconds + s.BacklightOffBatterySeconds);
             s.BacklightOffPluggedSeconds = -5; s.BacklightOffBatterySeconds = 99999; s.OptimalBrightness = 7;

@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Linq;
+using NvAPIWrapper;
 using NvAPIWrapper.GPU;
 using NvAPIWrapper.Native;
 using NvAPIWrapper.Native.GPU;
@@ -23,9 +24,14 @@ namespace RogControl.Services
         // Every P-state write clears the curve, also one that only sets the memory (GpuCurveLab, nvtune).
         public static event Action CurveCleared;
         // The clock limit of the user and the one at the top of the curve: the lower one counts.
-        static int? _limit, _curveLimit;
+        // 0 = none.
+        static volatile int _limit, _curveLimit;
 
-        static PhysicalGPU Gpu() { return PhysicalGPU.GetPhysicalGPUs().FirstOrDefault(g => g.SystemType == SystemType.Laptop); }
+        // Eco has switched the GPU off and the limits with it. Without this an old one would come back with the next limit sent.
+        public static void ForgetLimit() { _limit = 0; }
+        public static void ForgetCurveLimit() { _curveLimit = 0; }
+
+        static PhysicalGPU Gpu() { NVIDIA.Initialize(); return PhysicalGPU.GetPhysicalGPUs().FirstOrDefault(g => g.SystemType == SystemType.Laptop); }
 
         // null = leave that clock as it is. Returns "accepted" or why not.
         public static string SetOffsets(int? core, int? memory)
@@ -59,21 +65,21 @@ namespace RogControl.Services
         public static string SetLimit(int? mhz)
         {
             if (mhz.HasValue && !NvClockRules.LimitAllowed(mhz.Value)) return "refused: outside " + NvClockRules.LimitMin + " to " + NvClockRules.LimitMax + " MHz";
-            lock (Gate) { _limit = mhz; return SendLimit(); }
+            lock (Gate) { _limit = mhz ?? 0; return SendLimit(); }
         }
 
         // The limit at the top of the undervolt curve, null when the curve is gone.
         public static string SetCurveLimit(int? mhz)
         {
             if (mhz.HasValue && !NvClockRules.LimitAllowed(mhz.Value)) return "refused: outside " + NvClockRules.LimitMin + " to " + NvClockRules.LimitMax + " MHz";
-            lock (Gate) { _curveLimit = mhz; return SendLimit(); }
+            lock (Gate) { _curveLimit = mhz ?? 0; return SendLimit(); }
         }
 
         static string SendLimit()
         {
-            int? mhz = _limit.HasValue && _curveLimit.HasValue ? Math.Min(_limit.Value, _curveLimit.Value) : _limit ?? _curveLimit;
+            int mhz = _limit > 0 && _curveLimit > 0 ? Math.Min(_limit, _curveLimit) : Math.Max(_limit, _curveLimit);
             string o;
-            int c = Proc.Run("nvidia-smi", mhz.HasValue ? "-lgc 0," + mhz.Value : "-rgc", out o, 15000);
+            int c = Proc.Run("nvidia-smi", mhz > 0 ? "-lgc 0," + mhz : "-rgc", out o, 15000);
             return c == 0 ? "accepted" : "failed (" + c + "): " + o;
         }
 

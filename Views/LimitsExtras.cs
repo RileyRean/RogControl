@@ -293,6 +293,8 @@ namespace RogControl
         volatile bool _nvFailed;
         // Which of them are in the driver now, so switching one off can set it back.
         readonly HashSet<string> _nvActive = new HashSet<string>();
+        DateTime _nvResetFailed = DateTime.MinValue;
+        readonly CheckBox _clockAck = Ui.Check("I understand that raised clock offsets can crash games, the graphics driver or this PC");
 
         public PowerLimitsView(MainWindow w)
         {
@@ -303,6 +305,19 @@ namespace RogControl
             _on.IsChecked = PowerLimitStore.Draft.Enabled;
             _on.Click += (s, a) => PowerLimitStore.Draft.Enabled = _on.IsChecked == true;
             PendingBar.Register(this);
+
+            // RogControl was restarted within the same Windows start: the driver still has the clocks sent before.
+            if (TuningGuard.LimitsActive) NvInUse();
+            _clockAck.IsChecked = w.Engine.Settings.GpuClockAck;
+            _clockAck.Click += (s, a) =>
+            {
+                var st = _w.Engine.Settings;
+                st.GpuClockAck = _clockAck.IsChecked == true;
+                ConfigService.Save(st);
+                Log.Info("NVIDIA clock offsets: risk box " + (st.GpuClockAck ? "ticked" : "cleared, raised offsets go back to 0"));
+                var _ = Tick();
+            };
+            GpuDriverWatch.Restarted += DriverRestarted;
 
             var acpi = w.Engine.Acpi;
             if (acpi.TryOpen())
@@ -327,6 +342,7 @@ namespace RogControl
             var gpuTitle = Ui.Section(NvidiaClocks.Name.Length > 0 ? NvidiaClocks.Name : "NVIDIA GPU");
             var gpuNote = Ui.Note("Raise the clock offsets in small steps and test each one in a game: too much crashes the graphics driver or the PC. The clocks are sent once, not every 5 minutes, and Eco or a restart clears them.");
             gpuTitle.Visibility = gpuNote.Visibility = _gpuPanel.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            _clockAck.Visibility = GpuAdapters.Now.Nvidia == Support.Yes ? Visibility.Visible : Visibility.Collapsed;
 
             _smuPanel.Children.Add(Ui.Note("Checking the CPU..."));
             Task.Run(() =>
@@ -374,6 +390,7 @@ namespace RogControl
                 _acpiPanel,
                 gpuTitle,
                 gpuNote,
+                _clockAck,
                 _gpuPanel,
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("Sent straight to the CPU's System Management Unit, below the ASUS firmware. G-Helper only uses these when the firmware has no CPU limits of its own; on this laptop the firmware limits above are the normal way, and both at once can fight each other. The ranges stop at Universal x86 Tuning Utility's highest preset for this CPU family."),
@@ -436,16 +453,59 @@ namespace RogControl
             lock (_shown) rows = _shown.ToList();
             if (!SmuShown) rows = rows.Where(r => !r.Smu.HasValue).ToList();
             string order = CheckOrder(rows, PowerLimitStore.Draft.Entries);
-            return order == null ? null : Loc.T("Power limits must rise from sustained to slow to fast.");
+            if (order != null) return Loc.T("Power limits must rise from sustained to slow to fast.");
+            // Only for an offset changed now: one from a profile is held back too, but does not block other changes.
+            foreach (var x in PowerLimitStore.Draft.Entries.Where(x => Held(x.Key, x.Value)))
+            {
+                PlEntry o;
+                if (PowerLimitStore.Data.Entries.TryGetValue(x.Key, out o) && o != null && o.Use && o.Value == x.Value.Value) continue;
+                return HeldText;
+            }
+            return null;
+        }
+
+        // A raised offset without the box about the risk or without the crash guard is not sent.
+        bool Held(string key, PlEntry e)
+        {
+            var s = _w.Engine.Settings;
+            return e != null && e.Use && ExtraRules.ClockHeld(key, e.Value, s.GpuClockAck, s.UvCrashGuard);
+        }
+
+        string HeldText
+        {
+            get
+            {
+                return Loc.T(_w.Engine.Settings.GpuClockAck ? "Raised NVIDIA clock offsets need the crash guard: turn it on in Tuning, Undervolt, Start-up safety."
+                    : "Raised NVIDIA clock offsets need the box about the risk: tick it in Tuning, Power limits.");
+            }
+        }
+
+        // The ticked clocks are in the driver, or may be.
+        void NvInUse()
+        {
+            if (!PowerLimitStore.Data.Enabled) return;
+            foreach (var x in PowerLimitStore.Data.Entries.Where(x => x.Value != null && x.Value.Use && x.Key.StartsWith("NV_", StringComparison.Ordinal))) _nvActive.Add(x.Key);
+        }
+
+        // UI thread. Windows restarted the graphics driver while a raised offset was active: it is switched off here, and the next
+        // tick sets it back to 0.
+        void DriverRestarted()
+        {
+            bool any = false;
+            foreach (var file in new[] { PowerLimitStore.Data, PowerLimitStore.Draft })
+                foreach (var x in file.Entries.Where(x => (x.Key == "NV_Core" || x.Key == "NV_Mem") && x.Value != null && x.Value.Use && x.Value.Value > 0)) { x.Value.Use = false; any |= file == PowerLimitStore.Data; }
+            if (!any) return;
+            PowerLimitStore.Save();
+            ShowDraft();
+            _status.Text = Loc.T("The raised NVIDIA clock offsets were switched off, because Windows restarted the graphics driver while they were active. Use lower ones.");
+            var _ = Tick();
         }
 
         // The limits go to the laptop at the next check: at once, unless the start delay or the crash guard still holds them back.
         public void Apply()
         {
             // Clocks an earlier run of RogControl may have sent: switched off now, they are set back too.
-            var used = PowerLimitStore.Data;
-            if (used.Enabled && !_busy && !_w.Engine.Settings.DryRun)
-                foreach (var x in used.Entries.Where(x => x.Value != null && x.Value.Use && x.Key.StartsWith("NV_", StringComparison.Ordinal))) _nvActive.Add(x.Key);
+            if (!_busy && !_w.Engine.Settings.DryRun) NvInUse();
             PowerLimitStore.Copy(PowerLimitStore.Draft, PowerLimitStore.Data);
             PowerLimitStore.Save();
             _applied = false;
@@ -658,6 +718,7 @@ namespace RogControl
         {
             public List<PlRow> Rows;
             public Dictionary<string, PlEntry> Entries;
+            public string Held = "";    // why a raised clock offset is left out
         }
 
         PlSnapshot Snapshot()
@@ -667,9 +728,15 @@ namespace RogControl
             // SMU limits are only sent when they are shown (no firmware CPU limits, or 'show anyway' is ticked).
             if (!SmuActive) rows = rows.Where(r => !r.Smu.HasValue).ToList();
             var entries = new Dictionary<string, PlEntry>();
+            string held = "";
             foreach (var kv in PowerLimitStore.Data.Entries)
-                if (kv.Value != null) entries[kv.Key] = new PlEntry { Use = kv.Value.Use, Value = kv.Value.Value };
-            return new PlSnapshot { Rows = rows, Entries = entries };
+            {
+                if (kv.Value == null) continue;
+                bool hold = Held(kv.Key, kv.Value);
+                if (hold) held = HeldText + " ";
+                entries[kv.Key] = new PlEntry { Use = kv.Value.Use && !hold, Value = kv.Value.Value };
+            }
+            return new PlSnapshot { Rows = rows, Entries = entries, Held = held };
         }
 
         // Runs off the UI thread. Reads only the snapshot taken on the UI thread.
@@ -684,9 +751,16 @@ namespace RogControl
                 return "Nothing was sent: " + order;
             }
             var acpi = _w.Engine.Acpi;
-            var sb = new StringBuilder();
+            var sb = new StringBuilder(snap.Held);
             var ticked = rows.Where(r => { PlEntry x; return snap.Entries.TryGetValue(r.Key, out x) && x.Use; }).ToList();
-            if (ticked.Count == 0) return "Nothing is ticked.";
+            if (ticked.Count == 0) return snap.Held.Length > 0 ? snap.Held : "Nothing is ticked.";
+            // Asked before the new values are noted. The watch switches the raised offsets off at the next tick.
+            if (withNv && !dry && GpuDriverWatch.Found())
+            {
+                _applied = false;
+                _nvSent = "";
+                return "Nothing was sent: Windows has just restarted the graphics driver.";
+            }
             // Armed before the first write: a crash during or right after it must be put down to these limits.
             bool before = TuningGuard.LimitsActive, maybeSent = false;
             if (!dry) TuningGuard.LimitsSending(string.Join(", ", ticked.Select(r => r.Title + " " + Snap(r, snap.Entries[r.Key].Value) + " " + r.Unit)));
@@ -779,14 +853,31 @@ namespace RogControl
         {
             var gone = _nvActive.Where(k => !keep.Contains(k)).ToList();
             if (gone.Count == 0) return;
+            bool core = gone.Contains("NV_Core"), mem = gone.Contains("NV_Mem"), limit = gone.Contains("NV_Limit");
+            // What did not go back stays on the list and is tried again.
+            bool offsetsBack = true, limitBack = true;
             // Eco has cleared them already.
-            if (!GpuOff())
+            if (GpuOff()) { if (limit) NvidiaClocks.ForgetLimit(); }
+            else
             {
-                bool core = gone.Contains("NV_Core"), mem = gone.Contains("NV_Mem");
-                if (core || mem) Log.Info("NVIDIA clock offsets back to 0: " + NvidiaClocks.SetOffsets(core ? 0 : (int?)null, mem ? 0 : (int?)null));
-                if (gone.Contains("NV_Limit")) Log.Info("NVIDIA core clock limit removed: " + NvidiaClocks.SetLimit(null));
+                if (core || mem)
+                {
+                    string answer = NvidiaClocks.SetOffsets(core ? 0 : (int?)null, mem ? 0 : (int?)null);
+                    Log.Info("NVIDIA clock offsets back to 0: " + answer);
+                    // "nothing to set": the undervolt curve has replaced the core offset.
+                    offsetsBack = answer == "accepted" || answer == "nothing to set";
+                }
+                if (limit)
+                {
+                    string answer = NvidiaClocks.SetLimit(null);
+                    Log.Info("NVIDIA core clock limit removed: " + answer);
+                    limitBack = answer == "accepted";
+                }
             }
-            foreach (var k in gone) _nvActive.Remove(k);
+            foreach (var k in gone) if (k == "NV_Limit" ? limitBack : offsetsBack) _nvActive.Remove(k);
+            // A crash or driver restart from now on has nothing to do with them.
+            if (!_nvActive.Contains("NV_Core") && !_nvActive.Contains("NV_Mem")) TuningGuard.ClocksReset();
+            _nvResetFailed = offsetsBack && limitBack ? DateTime.MinValue : DateTime.UtcNow;
         }
 
         // Sustained <= slow <= fast, among the ticked limits. A fast limit below the sustained one makes the CPU's power
@@ -834,8 +925,8 @@ namespace RogControl
             bool on = PowerLimitStore.Data.Enabled;
             if (_nvActive.Count > 0)
             {
-                var keep = new HashSet<string>(PowerLimitStore.Data.Entries.Where(x => on && x.Value != null && x.Value.Use).Select(x => x.Key));
-                if (_nvActive.Any(k => !keep.Contains(k)))
+                var keep = new HashSet<string>(PowerLimitStore.Data.Entries.Where(x => on && x.Value != null && x.Value.Use && !Held(x.Key, x.Value)).Select(x => x.Key));
+                if (_nvActive.Any(k => !keep.Contains(k)) && DateTime.UtcNow - _nvResetFailed >= TimeSpan.FromMinutes(5))
                 {
                     _busy = true;
                     try { await Task.Run(() => ResetNv(keep)); }
@@ -850,6 +941,8 @@ namespace RogControl
             bool withNv = false;
             if (nv.Length == 0 || GpuOff()) _nvSent = "";
             else withNv = nv != _nvSent || (_nvFailed && (DateTime.Now - _last).TotalMinutes >= 5);
+            // A crash now would count against the processor value under test.
+            if (CoreTuner.Active) withNv = false;
             if (_applied && !withNv && (DateTime.Now - _last).TotalMinutes < 5) return;
             _busy = true;
             try

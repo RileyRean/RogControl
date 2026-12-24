@@ -30,6 +30,7 @@ namespace RogControl.Services
         volatile StockCurve _stock;
         Dictionary<int, int> _sentOffsets;  // what is in the driver now, null = nothing
         string _sent = "", _failed = "";
+        string _why = "";                   // why it was switched off, shown once the GPU is back to stock
         string _note = "";                  // stays in the status line while the curve is off
         int _revision;                      // goes up when the stock clocks were corrected
         DateTime _loadedSince = DateTime.MaxValue, _learnedAt = DateTime.MinValue, _failedAt = DateTime.MinValue, _backFailedAt = DateTime.MinValue;
@@ -55,6 +56,7 @@ namespace RogControl.Services
             NvidiaClocks.CurveCleared += Cleared;
             // Sleep can clear the curve too.
             e.Resumed += Cleared;
+            GpuDriverWatch.Restarted += DriverRestarted;
         }
 
         static bool Wanted(AppSettings s) { return s.GpuCurveEnabled && s.GpuCurveAck && GpuCurveRules.Valid(s.GpuCurve); }
@@ -68,6 +70,18 @@ namespace RogControl.Services
 
         // Lost for a known reason: sent again at the next tick, without waiting for a quiet GPU.
         void Cleared() { _cleared = true; Gone(); _again = true; }
+
+        // UI thread. The next tick takes the curve back.
+        void DriverRestarted()
+        {
+            var s = _e.Settings;
+            if (!s.GpuCurveEnabled || !TuningGuard.GpuCurveActive) return;
+            s.GpuCurveEnabled = false;
+            ConfigService.Save(s);
+            _note = Status = _why = Loc.T("Switched off, because Windows restarted the graphics driver while the curve was active. A too low voltage causes that. Lower the clocks a little before you switch it on again.");
+        }
+
+        static string NeedsGuard { get { return Loc.T("Turn the crash guard on in 'Start-up safety' below first: without it a curve that crashes the PC would be sent again at the next start."); } }
 
         bool GpuOff() { return _e.Power.DgpuOff || (_e.Acpi.IsOpen && _e.Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1); }
 
@@ -86,6 +100,7 @@ namespace RogControl.Services
             {
                 // Eco has switched the GPU off, and the curve with it.
                 if (Active || TuningGuard.GpuCurveActive) { Gone(); TuningGuard.GpuCurve(""); }
+                NvidiaClocks.ForgetCurveLimit();
                 _loadedSince = DateTime.MaxValue;
                 _again = true;
                 Status = want ? Loc.T("The GPU is off (Eco). The curve is sent when it is on.") : "";
@@ -112,10 +127,13 @@ namespace RogControl.Services
             if (Active && key == _sent) return;
             if (s.DryRun) { Status = Loc.T("Dry run is on, so the curve is not sent."); return; }
             if (_failed == key && now - _failedAt < RetryAfter) return;
+            if (!s.UvCrashGuard) { Status = NeedsGuard; return; }
             if (_stock == null) { Status = NeedsLoad; return; }
+            // A crash now would count against the processor value under test.
+            if (CoreTuner.Active) { Status = NeedsTestEnd; return; }
             if (!TuningGuard.LimitsAllowed(s.UvCrashGuard, s.UvStartDelayMinutes))
             {
-                Status = Loc.T(s.UvCrashGuard && TuningGuard.LimitsSuspected ? "Not sent: the PC went down while tuning values were active. Answer in 'Start-up safety' below." : "The curve waits for the start delay below.");
+                Status = Loc.T(TuningGuard.LimitsSuspected ? "Not sent: the PC went down while tuning values were active. Answer in 'Start-up safety' below." : "The curve waits for the start delay below.");
                 return;
             }
             // Changing the curve under full load can make the driver restart, so the first time waits for a quiet moment.
@@ -125,6 +143,8 @@ namespace RogControl.Services
 
         static string NeedsLoad { get { return Loc.T("Waiting for the GPU's stock clocks: play a game or run something heavy on the NVIDIA GPU for about a minute. At rest the driver can report them too low."); } }
 
+        static string NeedsTestEnd { get { return Loc.T("The curve is sent when the processor test is over."); } }
+
         // The button: without the start delay and also after a crash. Returns what to show.
         public async Task SendNow()
         {
@@ -132,6 +152,8 @@ namespace RogControl.Services
             var s = _e.Settings;
             if (!Wanted(s)) { Status = Loc.T("Switch the curve on and press Apply at the bottom first."); return; }
             if (s.DryRun) { Log.Info("[DRYRUN] Would send the GPU undervolt curve " + Key(s.GpuCurve)); Status = Loc.T("Dry run is on, so the curve is not sent."); return; }
+            if (!s.UvCrashGuard) { Status = NeedsGuard; return; }
+            if (CoreTuner.Active) { Status = NeedsTestEnd; return; }
             if (GpuOff()) { Status = Loc.T("The GPU is off (Eco). The curve is sent when it is on."); return; }
             if (_stock == null) { Status = NeedsLoad; return; }
             _failed = "";
@@ -201,6 +223,8 @@ namespace RogControl.Services
             var curve = s.GpuCurve.ToList();
             _again = false;
             if (GpuOff()) return;
+            // The curve that is to be sent again has just made the driver restart: the watch switches it off at the next tick.
+            if (GpuDriverWatch.Found()) return;
             string error = TrySend(curve);
             if (error == null) return;
             _failed = Key(curve);
@@ -225,7 +249,7 @@ namespace RogControl.Services
             var most = GpuCurveRules.Highest(curve, stock);
             if (most != null && most.OffsetMhz > GpuCurveRules.MaxAboveStock) return TooHigh(most);
             var offsets = GpuCurveRules.Offsets(curve, stock);
-            string words = "NVIDIA GPU curve up to " + top + " MHz at " + curve[curve.Count - 1].Mv + " mV" + (most == null ? "" : ", at most " + most.OffsetMhz + " MHz above stock");
+            string words = ExtraRules.GpuCurveName + " up to " + top + " MHz at " + curve[curve.Count - 1].Mv + " mV" + (most == null ? "" : ", at most " + most.OffsetMhz + " MHz above stock");
 
             // Armed before the first write: a crash during or right after it is put down to the curve.
             TuningGuard.GpuCurve(words);
@@ -276,7 +300,8 @@ namespace RogControl.Services
             if (error != null) { _backFailedAt = DateTime.UtcNow; _note = Status = Loc.T("The GPU could not be set back to stock:") + " " + error + ". " + Loc.T("A restart of Windows does it too."); return; }
             _backFailedAt = DateTime.MinValue;
             TuningGuard.GpuCurve("");
-            _note = Status = Loc.T("The GPU is back to its stock curve.");
+            _note = Status = _why.Length > 0 ? _why : Loc.T("The GPU is back to its stock curve.");
+            _why = "";
             Raise();
         }
 

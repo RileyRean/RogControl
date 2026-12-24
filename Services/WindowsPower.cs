@@ -88,9 +88,19 @@ namespace RogControl.Services
                 {
                     var d = Load();
                     bool ok = true;
+                    string plans = null;
                     foreach (var kv in d.Where(x => x.Key.EndsWith(" " + i.Setting, StringComparison.Ordinal)).ToList())
                     {
-                        if (!Send(kv.Key.Split(' ')[0], i, kv.Value[0], kv.Value[1])) { ok = false; continue; }
+                        string plan = kv.Key.Split(' ')[0];
+                        if (!Send(plan, i, kv.Value[0], kv.Value[1]))
+                        {
+                            // A plan deleted since then has nothing to put back.
+                            if (plans == null && Proc.Run("powercfg", "/list", out plans) != 0) plans = "";
+                            if (!ExtraRules.PlanGone(plans, plan)) { ok = false; continue; }
+                            d.Remove(kv.Key);
+                            Log.Info("Windows power plan " + plan + " does not exist any more, so nothing is put back there");
+                            continue;
+                        }
                         d.Remove(kv.Key);
                         Log.Info("Windows power plan, " + i.Setting + ": your values " + kv.Value[0] + "/" + kv.Value[1] + " are back");
                     }

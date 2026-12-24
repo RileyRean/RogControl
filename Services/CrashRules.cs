@@ -22,6 +22,7 @@ namespace RogControl.Services
         public int Id;
         public DateTime Utc;
         public uint Bugcheck;          // Kernel-Power 41 and the blue screen report 1001, 0 = none recorded
+        public string Text = "";       // the values of the event, only for the graphics driver's
         public DateTime? WentDownLocal; // EventLog 6008: when the previous session stopped, local time
     }
 
@@ -55,7 +56,16 @@ namespace RogControl.Services
         public const string KernelPower = "Microsoft-Windows-Kernel-Power";
         public const string EventLogSource = "EventLog";
         public const string BlueScreen = "Microsoft-Windows-WER-SystemErrorReporting";
+        public const string Display = "Display", NvidiaDriver = "nvlddmkm";
         public const int PassDays = 7;
+
+        // Windows restarted the NVIDIA driver because it stopped answering: event 4101 of 'Display' names the driver, and the
+        // driver itself writes 153 "Resetting TDR occurred on GPUID:100". Its other errors use number 153 too and do not count.
+        public static bool IsNvidiaRestart(SystemEvent e)
+        {
+            return (e.Provider == Display && e.Id == 4101 && e.Text.IndexOf(NvidiaDriver, StringComparison.OrdinalIgnoreCase) >= 0)
+                || (e.Provider == NvidiaDriver && e.Id == 153 && e.Text.IndexOf("TDR", StringComparison.Ordinal) >= 0);
+        }
 
         // CLOCK_WATCHDOG_TIMEOUT and WHEA_UNCORRECTABLE_ERROR: a core stopped answering, or the hardware reported an error.
         public static bool IsProcessorCode(uint code) { return code == 0x101 || code == 0x124; }
@@ -97,6 +107,7 @@ namespace RogControl.Services
                     }
                     // "0x00000116 (0x..., 0x..., 0x..., 0x...)"
                     else if (e.Provider == BlueScreen && values.Count > 0) e.Bugcheck = Number(values[0].Value.Trim().Split(' ')[0]);
+                    else if (e.Provider == Display || e.Provider == NvidiaDriver) e.Text = string.Join(" ", values.Select(x => x.Value.Trim()));
                     else if (e.Provider == EventLogSource && e.Id == 6008) e.WentDownLocal = SystemTime(Child(data, "Binary"));
                 }
                 list.Add(e);

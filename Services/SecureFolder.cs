@@ -226,7 +226,7 @@ namespace RogControl.Services
         // limit. They are set back to the defaults of Models/AppSettings.cs.
         static readonly string[] ResetOnMigrate =
         {
-            "DryRun", "UvAck", "UvExtendedRange", "UvApplyOnStart", "UvCrashGuard", "GpuCurveAck", "GpuCurveEnabled", "ChargeBypassTest", "StartWithWindows",
+            "DryRun", "UvAck", "UvExtendedRange", "UvApplyOnStart", "UvCrashGuard", "GpuCurveAck", "GpuCurveEnabled", "GpuClockAck", "ChargeBypassTest", "StartWithWindows",
             "UpdateMode", "UpdateAutoInstall", "UpdateRepo", "UpdateToken", "PrereqAutoUpdate",
             "YCruncherExe", "CpuTuneLoad", "AsusBatteryLimitDeviceId"
         };

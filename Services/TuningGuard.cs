@@ -43,6 +43,12 @@ namespace RogControl.Services
         static string _gpuCurve = "";
         static readonly Dictionary<uint, int> CurveCores = new Dictionary<uint, int>();
         static readonly HashSet<uint> ZeroCores = new HashSet<uint>();
+        // The curve and the raised clock offsets in words, and since when they are as they are (Services/GpuDriverWatch.cs).
+        static string _gpuTuning = "";
+        static DateTime _gpuSince = DateTime.UtcNow;
+        public static string GpuTuning { get { Check(); lock (Gate) return _gpuTuning; } }
+        public static bool GpuTuned { get { return GpuTuning.Length > 0; } }
+        public static DateTime GpuSinceUtc { get { Check(); lock (Gate) return _gpuSince; } }
         public static bool GpuCurveActive { get { Check(); lock (Gate) return _gpuCurve.Length > 0; } }
         // For the crash history: the values in words, since when the curve is as it is, and the Curve Optimizer test step.
         static string _allText = "", _limitsText = "", _test = "";
@@ -134,6 +140,8 @@ namespace RogControl.Services
             // The marker's 'limits' may stand for the GPU curve alone.
             if (_gpuCurve.Length > 0 && _limitsText.Length == 0) _limits = false;
             _curveSince = m.Since ?? m.Armed;
+            _gpuTuning = GpuTuningNow();
+            _gpuSince = m.GpuSince ?? m.Armed;
             if (ActiveLocked)
             {
                 Log.Info("Crash guard: still active from earlier in this Windows start: " + ActiveText() + "; the marker stays until Windows restarts or they are set back");
@@ -303,6 +311,13 @@ namespace RogControl.Services
             return l == null ? (bool?)null : l.Count > 0;
         }
 
+        // Whether Windows restarted the NVIDIA driver. Null when the log could not be read.
+        public static bool? NvidiaRestartBetween(DateTime fromUtc, DateTime toUtc)
+        {
+            var l = Query("(Provider[@Name='" + CrashRules.Display + "'] and EventID=4101) or (Provider[@Name='" + CrashRules.NvidiaDriver + "'] and EventID=153)", fromUtc, toUtc, 200);
+            return l == null ? (bool?)null : l.Any(CrashRules.IsNvidiaRestart);
+        }
+
         // Kernel-Boot 27 is written at every start, also after Fast Startup and hibernation, where the uptime keeps counting.
         static bool PoweredOffSince(DateTime utc)
         {
@@ -319,11 +334,11 @@ namespace RogControl.Services
         // ---------- marker ----------
 
         // Marker format: the write time, then one line each: "boot <BootUtc>", "active [curve] [limits]" (what is still on the
-        // CPU), "since <time>", "curve <text>", "limits <text>", "test <text>" and "exited <time>" or "ending <time>".
+        // CPU), "since <time>", "curve <text>", "limits <text>", "gpucurve <text>", "gpusince <time>", "test <text>" and "exited <time>" or "ending <time>".
         sealed class Marker
         {
             public DateTime Armed;
-            public DateTime? Boot, Since, Closed;
+            public DateTime? Boot, Since, GpuSince, Closed;
             public bool Ending;
             public string Active, CurveText = "", LimitsText = "", GpuCurve = "", Test = "";
         }
@@ -351,6 +366,7 @@ namespace RogControl.Services
                     case "curve": m.CurveText = rest; break;
                     case "limits": m.LimitsText = rest; break;
                     case "gpucurve": m.GpuCurve = rest; break;
+                    case "gpusince": m.GpuSince = Time(rest); break;
                     case "test": m.Test = rest; break;
                     case "exited":
                     case "ending": m.Closed = Time(rest); m.Ending = rest.Length > 0 && x.StartsWith("ending", StringComparison.Ordinal); break;
@@ -447,6 +463,22 @@ namespace RogControl.Services
             lock (Gate) { _gpuCurve = values; Update(); }
         }
 
+        // The NVIDIA clock offsets are back at 0.
+        public static void ClocksReset()
+        {
+            Check();
+            lock (Gate) { _limitsText = ExtraRules.WithoutClocks(_limitsText); Update(); }
+        }
+
+        // A driver restart was found and acted on: from now on only a new one counts.
+        public static void GpuTuningAnswered()
+        {
+            Check();
+            lock (Gate) { _gpuSince = DateTime.UtcNow; Update(); }
+        }
+
+        static string GpuTuningNow() { return string.Join(", ", new[] { _gpuCurve, _limits ? ExtraRules.RaisedClocks(_limitsText) : "" }.Where(x => x.Length > 0)); }
+
         // A Curve Optimizer test step begins (what it tests) or the test ended (""): a crash meanwhile never gets a free pass.
         public static void Testing(string what)
         {
@@ -484,6 +516,7 @@ namespace RogControl.Services
             if (curve) l.Add("curve " + CurveText());
             if (_limits) l.Add("limits " + _limitsText);
             if (_gpuCurve.Length > 0) l.Add("gpucurve " + _gpuCurve);
+            if (_gpuTuning.Length > 0) l.Add("gpusince " + _gpuSince.ToString("o", CultureInfo.InvariantCulture));
             if (_test.Length > 0) l.Add("test " + _test);
             return string.Join(Environment.NewLine, l);
         }
@@ -491,6 +524,8 @@ namespace RogControl.Services
         // Under Gate: the marker follows the active values (written when they change, removed when nothing is active).
         static void Update()
         {
+            string gpu = GpuTuningNow();
+            if (gpu != _gpuTuning) { _gpuTuning = gpu; _gpuSince = DateTime.UtcNow; }
             if (!ActiveLocked) { if (_written != null) { DeleteMarker(); Log.Info("Crash guard: nothing RogControl sent is active any more; marker removed"); } return; }
             if (_written != Body()) WriteMarker(null);
         }

@@ -293,6 +293,7 @@ namespace RogControl.Services
                 await Task.Run(() => GpuPreference.Tick(s, paths, dry));
             }
             catch (Exception ex) { StageFailed("GPU preference", ex); }
+            GpuDriverWatch.Tick();
             try { GpuCurve.Tick(); }
             catch (Exception ex) { StageFailed("GPU undervolt curve", ex); }
             // RogControl's own CPU tests count as heavy work: Turbo, no energy saver, no CPU cap.
