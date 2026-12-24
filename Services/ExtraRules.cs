@@ -85,6 +85,14 @@ namespace RogControl.Services
         // Keyboard backlight: whether it should be dark now. timeout 0 = never switched off.
         public static bool BacklightDark(double idleSeconds, int timeoutSeconds) { return timeoutSeconds > 0 && idleSeconds >= timeoutSeconds; }
 
+        // A simple check against picking the wrong file; the name proves nothing about what is in it (ToolPath checks the folder).
+        public static bool IsNvpwr(string exe)
+        {
+            string name = (exe ?? "").Trim().Trim('"');
+            name = name.Substring(name.LastIndexOfAny(new[] { '\\', '/' }) + 1);
+            return name.StartsWith("NvpwrControl", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+        }
+
         // Win key: the choice (0 works normally, 1 locked while a game runs, 2 always locked).
         public static bool WinKeyLocked(int choice, bool gaming) { return choice == 2 || (choice == 1 && gaming); }
 

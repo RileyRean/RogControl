@@ -278,38 +278,10 @@ namespace RogControl.Services
 
         public YCruncherLoad(string exe) { _exe = (exe ?? "").Trim().Trim('"'); }
 
-        // Why this path is not started (null = fine). It comes from settings.json or cpu-tests.json and is started by the
-        // elevated app, so only an existing .exe on a local drive: no network share (\\server\, \\?\UNC\), device path or link.
+        // Why this path is not started (null = fine): Services/ToolPath.cs.
         public static string PathProblem(string exe)
         {
-            exe = (exe ?? "").Trim().Trim('"');
-            if (exe.Length == 0) return "no y-cruncher binary chosen";
-            try
-            {
-                if (exe.StartsWith(@"\\", StringComparison.Ordinal) || exe.StartsWith("//", StringComparison.Ordinal) || !Path.IsPathFullyQualified(exe))
-                    return "only a full path on a local drive is accepted (" + exe + ")";
-                string full = Path.GetFullPath(exe);
-                if (full.StartsWith(@"\\", StringComparison.Ordinal)) return "only a full path on a local drive is accepted (" + exe + ")";
-                if (!string.Equals(Path.GetExtension(full), ".exe", StringComparison.OrdinalIgnoreCase)) return "not an .exe file (" + exe + ")";
-                var drive = new DriveInfo(Path.GetPathRoot(full));
-                if (drive.DriveType != DriveType.Fixed && drive.DriveType != DriveType.Removable) return "not on a local drive (" + exe + ")";
-                var fi = new FileInfo(full);
-                if (!fi.Exists) return "file not found (" + exe + ")";
-                if (fi.LinkTarget != null) return "a link, not the binary itself (" + exe + ")";
-                // Only from a folder ordinary programs cannot change: RogControl's own data folder (Download y-cruncher) or
-                // Program Files. A copy in Downloads or %LOCALAPPDATA% could be swapped and would then run as administrator.
-                if (!Inside(full, Log.Dir) && !Inside(full, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles))
-                    && !Inside(full, Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)))
-                    return "only a y-cruncher from 'Download y-cruncher' (RogControl's data folder) or from Program Files is started, because RogControl runs as administrator (" + exe + ")";
-                return null;
-            }
-            catch (Exception ex) { return "path not usable (" + exe + "): " + ex.Message; }
-        }
-        static bool Inside(string path, string folder)
-        {
-            if (string.IsNullOrEmpty(folder)) return false;
-            string f = Path.GetFullPath(folder).TrimEnd('\\') + "\\";
-            return path.StartsWith(f, StringComparison.OrdinalIgnoreCase);
+            return ToolPath.Problem(exe, "y-cruncher binary", "only a y-cruncher from 'Download y-cruncher' (RogControl's data folder) or from Program Files is started, because RogControl runs as administrator", true);
         }
 
         public string Name { get { return "y-cruncher (" + Path.GetFileNameWithoutExtension(_exe) + ")"; } }

@@ -32,7 +32,7 @@ namespace RogControl
             "UpdateMode", "UpdateEvery", "UpdateUnit", "UpdateAutoInstall", "UpdateRepo", "UpdateToken", "UpdateLastCheck",
             "LastCalibration", "ActiveProfile", "PrereqAutoUpdate",
             // Programs the elevated app starts and the firmware device the charge limit is written to: never from a profile.
-            "YCruncherExe", "CpuTuneLoad", "AsusBatteryLimitDeviceId", "SteamPath", "ExtraGameFolders",
+            "YCruncherExe", "NvpwrAck", "NvpwrExe", "CpuTuneLoad", "AsusBatteryLimitDeviceId", "SteamPath", "ExtraGameFolders",
             // Start-up safety for undervolt and power limits: a profile can never switch off the crash guard or the delay.
             "UvCrashGuard", "UvStartDelayMinutes", "Language", "IgpuMemory"
         };

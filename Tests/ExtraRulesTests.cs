@@ -112,6 +112,23 @@ namespace RogControl.Tests
         [InlineData(2, false, true)]
         public void WinKey_IsLockedOnlyWhenChosen(int choice, bool gaming, bool locked) { Assert.Equal(locked, ExtraRules.WinKeyLocked(choice, gaming)); }
 
+        [Theory]
+        [InlineData(@"C:\Program Files\NvpwrControl\NvpwrControl.exe", true)]
+        [InlineData(@"""C:\Program Files\Tools\nvpwrcontrol-pro.exe""", true)]
+        [InlineData(@"C:\Program Files\NvpwrControl\setup.exe", false)]
+        [InlineData(@"C:\Program Files\NvpwrControl\NvpwrControl.cmd", false)]
+        [InlineData("", false)]
+        [InlineData(null, false)]
+        public void Nvpwr_OnlyItsOwnProgramIsAccepted(string path, bool ok) { Assert.Equal(ok, ExtraRules.IsNvpwr(path)); }
+
+        [Fact]
+        public void Nvpwr_IsLockedByDefault()
+        {
+            var s = new AppSettings();
+            Assert.False(s.NvpwrAck);
+            Assert.Equal("", s.NvpwrExe);
+        }
+
         [Fact]
         public void RogKey_IsNotMistakenForOtherKeys()
         {

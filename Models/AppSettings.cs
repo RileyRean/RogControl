@@ -172,6 +172,9 @@ namespace RogControl.Models
         public bool CpuTuneVerifyOnly { get; set; } = false;
         public string CpuTuneLoad { get; set; } = "builtin";
         public string YCruncherExe { get; set; } = "";
+        // Tuning, Power limits: the user's own copy of NvpwrControl, and the tick under its warning. Never taken from a profile.
+        public bool NvpwrAck { get; set; } = false;
+        public string NvpwrExe { get; set; } = "";
 
         public bool StartWithWindows { get; set; } = false;
         // The starter (RogControl.exe) checks the prerequisites (.NET Desktop Runtime, PawnIO) for updates with winget once a day.

@@ -228,7 +228,7 @@ namespace RogControl.Services
         {
             "DryRun", "UvAck", "UvExtendedRange", "UvApplyOnStart", "UvCrashGuard", "ChargeBypassTest", "StartWithWindows",
             "UpdateMode", "UpdateAutoInstall", "UpdateRepo", "UpdateToken", "PrereqAutoUpdate",
-            "YCruncherExe", "CpuTuneLoad", "AsusBatteryLimitDeviceId"
+            "YCruncherExe", "CpuTuneLoad", "AsusBatteryLimitDeviceId", "NvpwrAck", "NvpwrExe"
         };
 
         // Copies to a temporary name, cleans it and only then gives it its real name, so a crash in between never leaves an
