@@ -29,7 +29,8 @@ namespace RogControl.Services
     }
 
     // Groups of AMD processors that share SMU mailbox addresses and command numbers.
-    public enum SmuFamily { Unknown, Renoir, Mobile, StrixPoint, StrixHalo, Raphael }
+    // Matisse and Vermeer (AM4 desktop) share everything but the Curve Optimizer, which Matisse (Zen 2) does not have.
+    public enum SmuFamily { Unknown, Renoir, Mobile, StrixPoint, StrixHalo, Raphael, Matisse, Vermeer }
 
     // SmuLimit and its allowed ranges: Services/SmuLimitRules.cs.
 
@@ -68,8 +69,13 @@ namespace RogControl.Services
         public uint SmuVersion { get; private set; }
         public SmuFamily Family { get; private set; } = SmuFamily.Unknown;
 
-        public bool CanCurve { get { return Ready && Family != SmuFamily.Unknown; } }
-        public bool CanReadCurve { get { return Ready && Family == SmuFamily.Raphael; } }
+        public bool CanCurve { get { return Ready && Family != SmuFamily.Unknown && Family != SmuFamily.Matisse; } }
+        public bool CanReadCurve { get { return Ready && ByCcd; } }
+        // The SMU counts the cores per CCD instead of straight through.
+        public bool ByCcd { get { return Family == SmuFamily.Raphael || Family == SmuFamily.Vermeer; } }
+        bool Am4 { get { return Family == SmuFamily.Matisse || Family == SmuFamily.Vermeer; } }
+        // A desktop processor: other limits and other ranges (DesktopCeilings).
+        public bool Desktop { get { return DesktopCeilings.IsDesktop(CodeName, CpuName); } }
         public bool CanLimits { get { return Ready && Family != SmuFamily.Unknown && Family != SmuFamily.Renoir; } }
 
         // One shared instance, opened on first use. Callers use it off the UI thread, so a slow or missing driver cannot freeze the window.
@@ -169,6 +175,8 @@ namespace RogControl.Services
                 case 31: case 33: case 34: return SmuFamily.StrixPoint;
                 case 32: return SmuFamily.StrixHalo;
                 case 16: case 17: case 28: return SmuFamily.Raphael;
+                case 3: return SmuFamily.Matisse;
+                case 11: return SmuFamily.Vermeer;
                 default: return SmuFamily.Unknown;
             }
         }
@@ -294,6 +302,8 @@ namespace RogControl.Services
                 case SmuFamily.Mobile: cmd = 0x03B10528; rsp = 0x03B10578; arg = 0x03B10998; return true;
                 case SmuFamily.StrixPoint:
                 case SmuFamily.StrixHalo: cmd = 0x03B10928; rsp = 0x03B10978; arg = 0x03B10998; return true;
+                case SmuFamily.Matisse:
+                case SmuFamily.Vermeer:
                 case SmuFamily.Raphael: cmd = 0x03B10530; rsp = 0x03B1057C; arg = 0x03B109C4; return true;
                 default: cmd = rsp = arg = 0; return false;
             }
@@ -304,6 +314,8 @@ namespace RogControl.Services
         {
             switch (Family)
             {
+                case SmuFamily.Matisse:
+                case SmuFamily.Vermeer:
                 case SmuFamily.Raphael: cmd = 0x03B10524; rsp = 0x03B10570; arg = 0x03B10A40; return true;
                 case SmuFamily.Renoir:
                 case SmuFamily.Mobile:
@@ -369,7 +381,7 @@ namespace RogControl.Services
 
         // Encodings and range checks live in CurveCodec (pure, covered by the automated tests).
         // ZenStates-Core / UXTU core mask: CCD in bits 28-31, core inside the CCD in bits 20-23.
-        uint CoreMask(int ccd, int core) { return CurveCodec.CoreMask(Family == SmuFamily.Raphael, ccd, core); }
+        uint CoreMask(int ccd, int core) { return CurveCodec.CoreMask(ByCcd, ccd, core); }
 
         // Last line of defence before the hardware: a Curve Optimizer value above 0 means more voltage than stock, and is never
         // sent, whatever the settings, profiles, tester or a damaged settings file ask for. Values below the hard floor are
@@ -407,6 +419,7 @@ namespace RogControl.Services
                 case SmuFamily.StrixHalo:
                     var s = Mailbox(true, 0x4C, v, out r);
                     return s == SmuResult.Ok ? s : Mailbox(false, 0x5D, v, out r);
+                case SmuFamily.Vermeer: return Mailbox(true, 0x36, v, out r);
                 case SmuFamily.Raphael: return Mailbox(false, 0x07, v, out r);
                 default: return SmuResult.NotSupported;
             }
@@ -427,7 +440,7 @@ namespace RogControl.Services
             var ccds = CpuTopology.Ccds;
             string off = CurveLayout.Problem(CodeName, ccds.Select(c => c.CoreCount).ToList());
             if (off != null) return off;
-            if (Family == SmuFamily.Raphael)
+            if (ByCcd)
             {
                 if (ccd < 0 || ccd >= ccds.Count || ccd > 15) return "CCD " + ccd + " is not in the core layout (" + ccds.Count + " CCDs)";
                 if (core < 0 || core >= ccds[ccd].CoreCount || core > 7) return "core " + core + " of CCD " + ccd + " does not fit the core layout (" + ccds[ccd].CoreCount + " cores in that CCD, at most 8 per CCD)";
@@ -469,19 +482,20 @@ namespace RogControl.Services
                 case SmuFamily.Mobile:
                 case SmuFamily.StrixPoint:
                 case SmuFamily.StrixHalo: return Mailbox(true, 0x4B, v, out r);
+                case SmuFamily.Vermeer: return Mailbox(true, 0x35, v, out r);
                 case SmuFamily.Raphael: return Mailbox(false, 0x06, v, out r);
                 default: return SmuResult.NotSupported;
             }
         }
 
-        // Reads the Curve Optimizer value of one core (AM5 / Dragon Range / Fire Range only: RSMU 0xD5, 'get-coper-options' in UXTU).
+        // Reads the Curve Optimizer value of one core (AM5 / Dragon Range / Fire Range: RSMU 0xD5, Vermeer: 0x7C; 'get-coper-options' in UXTU).
         // The reply format is not verified on this laptop; 16-bit and 20-bit two's complement answers are both decoded.
         public SmuResult GetCurveCore(int ccd, int core, out int counts)
         {
             counts = 0;
-            if (Family != SmuFamily.Raphael) return SmuResult.NotSupported;
+            if (!ByCcd) return SmuResult.NotSupported;
             uint r;
-            var s = Mailbox(false, 0xD5, CoreMask(ccd, core), out r);
+            var s = Mailbox(false, Family == SmuFamily.Vermeer ? 0x7Cu : 0xD5u, CoreMask(ccd, core), out r);
             if (s != SmuResult.Ok) return s;
             counts = CurveCodec.Decode(r);
             return SmuResult.Ok;
@@ -517,9 +531,13 @@ namespace RogControl.Services
             }
         }
 
+        // The highest value of a limit for this processor.
+        public int Highest(SmuLimit l) { return Desktop ? DesktopCeilings.For(CodeName, CpuName).Of(l) : Ceiling.Of(l); }
+
+        // Not for desktop processors: their table has another layout.
         public PmLimits ReadPmLimits()
         {
-            if (!Ready || _disposed) return null;
+            if (!Ready || _disposed || Desktop) return null;
             lock (_lock)
             {
                 if (_disposed) return null;
@@ -568,6 +586,8 @@ namespace RogControl.Services
         public bool Supports(SmuLimit l)
         {
             if (!CanLimits) return false;
+            if (Desktop) return DesktopCeilings.For(CodeName, CpuName).Of(l) > 0;
+            if (l == SmuLimit.Ppt) return false;
             if (l == SmuLimit.Tdc || l == SmuLimit.Edc) return Family == SmuFamily.Raphael;
             return true;
         }
@@ -582,6 +602,7 @@ namespace RogControl.Services
         public SmuResult SetLimit(SmuLimit l, int value)
         {
             if (!Supports(l)) return SmuResult.NotSupported;
+            if (Desktop) return SetDesktopLimit(l, value);
             if (!LimitAllowed(l, value))
             {
                 Log.Warn("Refused to send SMU limit " + l + " = " + value + ": outside the allowed range (power up to " + MaxPowerW + " W, Tctl " + MinTctlC + "-" + MaxTctlC + " C, current up to " + MaxCurrentA + " A).");
@@ -618,6 +639,34 @@ namespace RogControl.Services
                 }
             }
             return SmuResult.NotSupported;
+        }
+
+        // AM4 and AM5 desktop processors (UXTU's Socket_AM4_V2 and Socket_AM5_V1 tables). Both mailboxes know each limit; the second
+        // one is asked only when the first refuses.
+        SmuResult SetDesktopLimit(SmuLimit l, int value)
+        {
+            var most = DesktopCeilings.For(CodeName, CpuName);
+            if (!DesktopCeilings.Allowed(most, l, value))
+            {
+                Log.Warn("Refused to send SMU limit " + l + " = " + value + ": outside the range for " + CpuName + " (up to " + most.Of(l) + ").");
+                return SmuResult.OutOfRange;
+            }
+            uint first, second;
+            switch (l)
+            {
+                case SmuLimit.Ppt: first = Am4 ? 0x3Du : 0x3Eu; second = Am4 ? 0x53u : 0x56u; break;
+                case SmuLimit.Tdc: first = Am4 ? 0x3Bu : 0x3Cu; second = Am4 ? 0x54u : 0x57u; break;
+                case SmuLimit.Edc: first = Am4 ? 0x3Cu : 0x3Du; second = Am4 ? 0x55u : 0x58u; break;
+                case SmuLimit.Tctl: first = Am4 ? 0x3Eu : 0x3Fu; second = Am4 ? 0x56u : 0x59u; break;
+                default: return SmuResult.NotSupported;
+            }
+            uint arg = (uint)value * (l == SmuLimit.Tctl ? 1u : 1000u), r;
+            TuningGuard.LimitsSending();
+            var a = Mailbox(true, first, arg, out r);
+            if (a == SmuResult.Ok) return a;
+            var b = Mailbox(false, second, arg, out r);
+            // The first answer when it may have arrived after all.
+            return b == SmuResult.Ok || (a != SmuResult.Failed && a != SmuResult.Timeout) ? b : a;
         }
 
         // True when a limit certainly did not reach the SMU. Failed and Timeout are not certain, and the current limits send

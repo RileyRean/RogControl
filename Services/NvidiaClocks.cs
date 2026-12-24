@@ -9,12 +9,12 @@ using NvAPIWrapper.Native.GPU.Structures;
 
 namespace RogControl.Services
 {
-    // Clock offsets and the core clock limit of the laptop's NVIDIA GPU, the way G-Helper sets them (Gpu/NVidia/NvidiaGpuControl.cs):
+    // Clock offsets and the core clock limit of the NVIDIA GPU, the way G-Helper sets them (Gpu/NVidia/NvidiaGpuControl.cs):
     // offsets through NVAPI (NvAPIWrapper.Net), the limit with 'nvidia-smi -lgc'. The driver keeps them until Windows or the
     // driver restarts, or the GPU is switched off (Eco). Every call wakes a sleeping GPU, so nothing here runs on a timer.
     public static class NvidiaClocks
     {
-        // The name of the laptop's NVIDIA GPU as Windows lists it ("" when there is none). Does not wake the GPU.
+        // The name of the NVIDIA GPU as Windows lists it ("" when there is none). Does not wake the GPU.
         public static string Name { get { return GpuAdapters.Now.Names.FirstOrDefault(n => n.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) >= 0) ?? ""; } }
 
         // One NVIDIA write at a time: the clocks and the undervolt curve (NvidiaCurve) change the same table in the driver.
@@ -31,7 +31,13 @@ namespace RogControl.Services
         public static void ForgetLimit() { _limit = 0; }
         public static void ForgetCurveLimit() { _curveLimit = 0; }
 
-        static PhysicalGPU Gpu() { NVIDIA.Initialize(); return PhysicalGPU.GetPhysicalGPUs().FirstOrDefault(g => g.SystemType == SystemType.Laptop); }
+        // The GPU of the laptop, or the card of a desktop (the same choice as NvidiaCurve).
+        static PhysicalGPU Gpu()
+        {
+            NVIDIA.Initialize();
+            var all = PhysicalGPU.GetPhysicalGPUs();
+            return all.FirstOrDefault(g => g.SystemType == SystemType.Laptop) ?? all.FirstOrDefault();
+        }
 
         // null = leave that clock as it is. Returns "accepted" or why not.
         public static string SetOffsets(int? core, int? memory)
@@ -43,7 +49,7 @@ namespace RogControl.Services
                 lock (Gate)
                 {
                     var gpu = Gpu();
-                    if (gpu == null) return "no NVIDIA laptop GPU answered";
+                    if (gpu == null) return "no NVIDIA GPU answered";
                     if (!NvClockRules.Allowed(gpu.FullName, core, memory)) return "refused: outside the range for " + gpu.FullName;
                     var clocks = new[] { Entry(PublicClockDomain.Graphics, core), Entry(PublicClockDomain.Memory, memory) }.Where(c => c.HasValue).Select(c => c.Value).ToArray();
                     // No voltage entry, on purpose: only clock speeds are ever sent.

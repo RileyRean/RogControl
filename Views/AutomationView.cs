@@ -43,6 +43,8 @@ namespace RogControl
         readonly TextBlock _hzNote = Ui.Status();
         readonly TextBlock _hzHeavy = CellText("Same as everyday");
         readonly TextBlock[] _es = { CellText(""), CellText(""), CellText(""), CellText(""), CellText("") };
+        readonly TextBlock _batteryNote = Ui.Note("A game on battery stays in Silent, but gets Turbo's settings and the gaming refresh rate. A weak charger keeps its own refresh rate.");
+        Expander _chargerFold;
         readonly TextBlock _state = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
 
         // What each mode does
@@ -259,7 +261,7 @@ namespace RogControl
                 _table,
                 _hzNote,
                 _state,
-                Ui.Note("A game on battery stays in Silent, but gets Turbo's settings and the gaming refresh rate. A weak charger keeps its own refresh rate."),
+                _batteryNote,
                 Ui.Advanced(Ui.Stack(
                     Ui.Row("Turn it on after a game ends (also after RogControl starts)", _tbEsDelay, Unit("min")),
                     _chkEsSilent,
@@ -335,6 +337,15 @@ namespace RogControl
             Shown(_ecoNote, c.Eco);
             Shown(_chkUsbC, c.ChargerType);
             Shown(_gamePrefBox, c.Nvidia);
+            // Without a battery neither of the first two situations can come up. After the rows: hidden wins.
+            Shown(_batteryNote, c.Battery);
+            Shown(_chargerFold, c.Battery);
+            for (int col = 1; col <= 2; col++)
+            {
+                _table.ColumnDefinitions[col].Width = c.Battery == Support.No ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+                foreach (UIElement el in _table.Children)
+                    if (el != _mark && Grid.GetColumn(el) == col) Shown(el, c.Battery == Support.No || (Grid.GetRow(el) == 2 && c.RateSwitching == Support.No) ? Support.No : Support.Yes);
+            }
         }
 
         static void Shown(UIElement el, Support s) { el.Visibility = s == Support.No ? Visibility.Collapsed : Visibility.Visible; }
@@ -577,14 +588,15 @@ namespace RogControl
                 _ccdState,
                 Ui.Note("Your processor is built from separate groups of cores (CCDs), each with its own cache. A game that stays on one of them can run smoother; one that needs more cores than that can get slower. Try both and compare with the FPS counter in History, Graphs. It counts at once, also for a running game, and ends with the game."));
 
+            _chargerFold = Ui.Advanced(Ui.Stack(
+                Ui.Row("A charger counts as weak below", _tbLowW, Unit("W")),
+                _chkUsbC,
+                _chkFb,
+                _chkFbGame),
+                "Weak charger");
             return Ui.Card(Ui.Stack(
                 Ui.Title("How a situation is recognised"),
-                Ui.Advanced(Ui.Stack(
-                    Ui.Row("A charger counts as weak below", _tbLowW, Unit("W")),
-                    _chkUsbC,
-                    _chkFb,
-                    _chkFbGame),
-                    "Weak charger"),
+                _chargerFold,
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("Steam games are found by themselves. A program in the list below always counts as a game while it runs."),
                     Label("Steam folder"),

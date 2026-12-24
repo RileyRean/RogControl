@@ -543,6 +543,7 @@ namespace RogControl.Services
             try { BoostGuard.RestoreOnExit(Settings.DryRun, Power.Applied); } catch { }
             Sensors.Dispose();
             RyzenSmu.Close();
+            IntelCpu.Close();
             Acpi.Dispose();
         }
     }

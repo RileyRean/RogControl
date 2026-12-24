@@ -105,6 +105,11 @@ namespace RogControl.Models
         // false: one offset for all cores (UvOffset). true: one offset per physical core (UvCoreOffsets, core 0 first).
         public bool UvPerCore { get; set; } = false;
         public List<int> UvCoreOffsets { get { return _uvCores; } set { _uvCores = value ?? new List<int>(); for (int i = 0; i < _uvCores.Count; i++) _uvCores[i] = Math.Max(UvHardFloor, Math.Min(0, _uvCores[i])); } }
+        // Intel processors: voltage offsets in millivolts for the cores and the cache (Services/IntelCpu.cs), never above 0.
+        int _uvCoreMv, _uvCacheMv;
+        public int UvIntelCoreMv { get { return _uvCoreMv; } set { _uvCoreMv = Math.Max(UvIntelFloor, Math.Min(0, value)); } }
+        public int UvIntelCacheMv { get { return _uvCacheMv; } set { _uvCacheMv = Math.Max(UvIntelFloor, Math.Min(0, value)); } }
+        public const int UvIntelFloor = -150;
         public bool UvApplyOnStart { get; set; } = false;
         // Safety: minutes after Windows (or RogControl, whichever is later) has started before the undervolt and the power limits are applied
         // automatically. If a setting ever crashes the PC, it then crashes later than the boot, which leaves time to turn it off. 0 = at once.

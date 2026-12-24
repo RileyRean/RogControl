@@ -23,7 +23,7 @@ namespace RogControl.Services
             public string Detail = "";
         }
 
-        public Support Asus, Nvidia, Undervolt, CpuLimits, MidFan, LocalDimming, Overdrive, Mux, Eco, FirmwareMode, ChargerType, Battery, Lighting, RateSwitching, SaverOnAc;
+        public Support Asus, Nvidia, Undervolt, VoltageOffset, CpuLimits, MidFan, LocalDimming, Overdrive, Mux, Eco, FirmwareMode, ChargerType, Battery, Lighting, RateSwitching, SaverOnAc;
         // Laptops of other makers (MakerLaptop.cs); all No on an ASUS one.
         public Support Maker, MakerFans, MakerModes, MakerFullFans, MakerBattery;
         public string MakerName = "";
@@ -97,8 +97,9 @@ namespace RogControl.Services
             {
                 var acpi = e.Acpi;
                 bool open = acpi.TryOpen();
-                Asus = SupportRules.Asus(PcInfo.Maker, open);
-                Func<uint, Support> has = id => SupportRules.WithAsus(Asus, SupportRules.FromFirmware(open, open ? acpi.DeviceGet(id) : int.MinValue));
+                Func<uint, Support> raw = id => SupportRules.FromFirmware(open, open ? acpi.DeviceGet(id) : int.MinValue);
+                Asus = SupportRules.Asus(PcInfo.Maker, open, PcInfo.Desktop, PcInfo.Desktop ? SupportRules.Any(raw(AsusAcpi.DEV_PERF_MODE), raw(AsusAcpi.DEV_VIVO_MODE)) : Support.No);
+                Func<uint, Support> has = id => SupportRules.WithAsus(Asus, raw(id));
                 MidFan = has(AsusAcpi.DEV_MID_FAN_SPEED);
                 LocalDimming = SupportRules.Any(has(DevMiniLed1), has(DevMiniLed2));
                 Overdrive = SupportRules.WithAsus(Asus, SupportRules.FromFlag(open, open ? acpi.DeviceGet(DevOverdriveSupport) : int.MinValue));
@@ -114,7 +115,8 @@ namespace RogControl.Services
             });
             Part("other makers", () =>
             {
-                if (Asus == Support.No) e.Maker.Open(PcInfo.Ids, new MakerFirmware());
+                // These interfaces belong to laptops; the same makers also sell desktops and main boards.
+                if (Asus == Support.No && !PcInfo.Desktop) e.Maker.Open(PcInfo.Ids, new MakerFirmware());
                 var l = e.Maker.Laptop;
                 Func<bool, Support> yes = v => v ? Support.Yes : Support.No;
                 Maker = yes(l != null);
@@ -137,7 +139,12 @@ namespace RogControl.Services
                 bool amd = RyzenSmu.IsAmd();
                 Undervolt = SupportRules.Smu(amd, smu.Ready, smu.CanCurve);
                 CpuLimits = SupportRules.Smu(amd, smu.Ready, smu.CanLimits);
-                if (smu.CpuName.Length > 0) Cpu = smu.CpuName + ", " + Cpu;
+                bool intel = IntelCpu.IsIntel();
+                var cpu = intel ? IntelCpu.Shared : null;
+                VoltageOffset = SupportRules.Smu(intel, intel && cpu.Ready, intel && cpu.CanUndervolt);
+                if (intel) CpuLimits = SupportRules.Smu(true, cpu.Ready, cpu.CanLimits);
+                if (intel && cpu.Name.Length > 0) Cpu = cpu.Name + ", " + Cpu;
+                else if (smu.CpuName.Length > 0) Cpu = smu.CpuName + ", " + Cpu;
             });
             Part("battery", () => Battery = e.Batt.Read().Present ? Support.Yes : Support.No);
             Part("keyboard", () =>
@@ -180,8 +187,8 @@ namespace RogControl.Services
             {
                 R("Processor", Cpu.Length > 0 ? Support.Yes : Support.Unknown, Cpu),
                 R("Graphics", Gpus.Length > 0 ? Support.Yes : Support.Unknown, Gpus),
-                R("Undervolt (Curve Optimizer)", Undervolt),
-                R("AMD processor power limits", CpuLimits),
+                IntelCpu.IsIntel() ? R("Undervolt (voltage offset)", VoltageOffset) : R("Undervolt (Curve Optimizer)", Undervolt),
+                R(IntelCpu.IsIntel() ? "Intel processor power limits" : "AMD processor power limits", CpuLimits),
                 R("ASUS firmware", Asus),
                 R("Refresh rate switching", RateSwitching, RatesText(Rates)),
                 R("Energy saver while plugged in", SaverOnAc),

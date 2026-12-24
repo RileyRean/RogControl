@@ -18,9 +18,17 @@ namespace RogControl.Services
             return value >= 0 ? Support.Yes : Support.No;
         }
 
-        // The ASUS firmware driver. Not there: No on a PC of another maker, Unknown on an ASUS one (the driver may only be missing).
-        public static Support Asus(string maker, bool driverOpen)
+        // A desktop, from the platform role Windows takes from the firmware (PowerDeterminePlatformRoleEx; the same number as
+        // Win32_ComputerSystem.PCSystemType, G-Helper's check): 1 desktop, 3 workstation, 4 and 7 servers, 5 small office server.
+        // 2 is a laptop, 8 a tablet, 0 not told; those stay a laptop here.
+        public static bool Desktop(int role) { return role == 1 || role == 3 || role == 4 || role == 5 || role == 7; }
+
+        // The ASUS laptop firmware driver. Not there: No on a PC of another maker, Unknown on an ASUS laptop (the driver may only
+        // be missing). A desktop with an ASUS main board is no ASUS laptop: only when its firmware answers the power modes
+        // (desktopModes) it has the same controls.
+        public static Support Asus(string maker, bool driverOpen, bool desktop = false, Support desktopModes = Support.No)
         {
+            if (desktop) return driverOpen && desktopModes == Support.Yes ? Support.Yes : Support.No;
             if (driverOpen) return Support.Yes;
             string m = (maker ?? "").Trim();
             return m.Length == 0 || m.IndexOf("ASUS", System.StringComparison.OrdinalIgnoreCase) >= 0 ? Support.Unknown : Support.No;

@@ -7,6 +7,7 @@ using RogControl.Models;
 namespace RogControl.Services
 {
     // Curve Optimizer undervolt, sent straight to the AMD SMU (see RyzenSmu). No external tool is needed.
+    // On an Intel processor the same settings, start delay and crash guard send voltage offsets instead (IntelCpu).
     // Safety: only offsets of 0 or below are ever sent, never below UvMin and never below -50 (-100 with the extended range). The SMU forgets the values at a restart.
     public class UndervoltService
     {
@@ -57,6 +58,7 @@ namespace RogControl.Services
             // The Curve Optimizer tester owns the values while it runs; anything else would spoil its results.
             if (CoreTuner.Active) return Set("Not changed: the Curve Optimizer test is running (Tuning, Core tests). Stop it first.");
             if (!s.UvAck && !zero) return Set("Not applied: tick the risk box first.");
+            if (IntelCpu.IsIntel()) return SendIntel(s, dry, zero);
             var cores = CpuTopology.Cores;
             var plan = zero ? cores.Select(c => 0).ToList() : Planned(s);
             bool perCore = s.UvPerCore && !zero;
@@ -88,7 +90,7 @@ namespace RogControl.Services
                 for (int i = 0; i < cores.Count; i++)
                 {
                     var c = cores[i];
-                    var r = smu.SetCurveCore(smu.Family == SmuFamily.Raphael ? c.Ccd : 0, smu.Family == SmuFamily.Raphael ? c.CoreInCcd : c.Index, plan[i]);
+                    var r = smu.SetCurveCore(smu.ByCcd ? c.Ccd : 0, smu.ByCcd ? c.CoreInCcd : c.Index, plan[i]);
                     if (r != SmuResult.Ok) { ok = false; bad.Add("core " + (i + 1) + " " + RyzenSmu.Text(r)); }
                 }
                 sb.Append("Per core " + string.Join(" ", plan) + ": " + (bad.Count == 0 ? "all accepted." : string.Join("; ", bad) + "."));
@@ -100,6 +102,22 @@ namespace RogControl.Services
             if (ok) Log.Info("Curve Optimizer set: " + sb);
             else Log.Warn("Curve Optimizer not fully accepted: " + sb);
             return Set(msg);
+        }
+
+        string SendIntel(AppSettings s, bool dry, bool zero)
+        {
+            string what = zero ? "back to the values before RogControl" : "cores " + s.UvIntelCoreMv + " mV, cache " + s.UvIntelCacheMv + " mV";
+            if (dry)
+            {
+                Log.Info("[DRYRUN] Would set the voltage offsets: " + what);
+                return Set("Dry run: would set " + what + ". Nothing was sent.");
+            }
+            var cpu = IntelCpu.Shared;
+            string problem = zero ? cpu.ResetVoltage() : cpu.SetVoltage(s.UvIntelCoreMv, s.UvIntelCacheMv);
+            AppliedAt = DateTime.Now;
+            string msg = "Voltage offsets, " + what + ": " + (problem ?? "accepted");
+            if (problem == null) Log.Info(msg); else Log.Warn(msg);
+            return Set(msg + ". " + DateTime.Now.ToString("HH:mm:ss") + ". The processor forgets them at a restart.");
         }
 
         // Sends one value per physical core as given (the Curve Optimizer tester). Same limits as the settings: never positive,
@@ -121,7 +139,7 @@ namespace RogControl.Services
                 for (int i = 0; i < cores.Count; i++)
                 {
                     var c = cores[i];
-                    var r = smu.SetCurveCore(smu.Family == SmuFamily.Raphael ? c.Ccd : 0, smu.Family == SmuFamily.Raphael ? c.CoreInCcd : c.Index, values[i]);
+                    var r = smu.SetCurveCore(smu.ByCcd ? c.Ccd : 0, smu.ByCcd ? c.CoreInCcd : c.Index, values[i]);
                     if (r != SmuResult.Ok) bad.Add("core " + (i + 1) + " " + RyzenSmu.Text(r));
                 }
                 return bad.Count == 0 ? null : string.Join("; ", bad);
@@ -132,7 +150,7 @@ namespace RogControl.Services
         public string ReadBack()
         {
             var smu = RyzenSmu.Shared;
-            if (!smu.CanReadCurve) return smu.Ready ? "Reading back is only possible on Ryzen 7000/9000 desktop and HX processors." : smu.Error;
+            if (!smu.CanReadCurve) return smu.Ready ? "Reading back is only possible on Ryzen 5000, 7000 and 9000 desktop and HX processors." : smu.Error;
             var parts = new List<string>();
             foreach (var c in CpuTopology.Cores)
             {

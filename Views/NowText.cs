@@ -65,6 +65,12 @@ namespace RogControl
             return Loc.T(s.GameDetectionEnabled ? "Goes to Turbo when a game or heavy work starts." : "Goes to Turbo when heavy work starts.");
         }
 
+        // The line under the dry run switch.
+        public static string DryRun(bool on)
+        {
+            return on ? PcInfo.Words("Nothing is written to the laptop.", "Nothing is written to the PC.") : PcInfo.Words("Off. Changes reach the laptop.", "Off. Changes reach the PC.");
+        }
+
         public static string Temp(double v) { return double.IsNaN(v) ? "–" : v.ToString("0") + " °C"; }
         public static string Watts(double v) { return double.IsNaN(v) ? "–" : v.ToString("0") + " W"; }
         public static string Rpm(double v) { return double.IsNaN(v) || v < 0 ? "–" : v.ToString("0"); }

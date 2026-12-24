@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace RogControl.Services
@@ -28,7 +29,21 @@ namespace RogControl.Services
 
         public static PcIds Ids { get { return new PcIds { Maker = Maker, Model = Model, Family = Family, Sku = Sku, Board = Board, Bios = BiosVersion }; } }
 
-        // No only when the firmware names another maker.
-        public static Support Asus { get { return SupportRules.Asus(Maker, false); } }
+        [DllImport("powrprof.dll")]
+        static extern int PowerDeterminePlatformRoleEx(uint version);
+
+        public static readonly bool Desktop = ReadDesktop();
+
+        static bool ReadDesktop()
+        {
+            try { return SupportRules.Desktop(PowerDeterminePlatformRoleEx(2)); }
+            catch { return false; }
+        }
+
+        // No only when the firmware names another maker, or on a desktop.
+        public static Support Asus { get { return SupportRules.Asus(Maker, false, Desktop); } }
+
+        // A text for a laptop and the same one for a desktop.
+        public static string Words(string laptop, string desktop) { return Desktop ? desktop : laptop; }
     }
 }

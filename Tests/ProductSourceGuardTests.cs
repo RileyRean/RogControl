@@ -122,6 +122,29 @@ namespace RogControl.Tests
         }
 
         [Fact]
+        public void RyzenSmu_SetLimit_DesktopUsesItsRules()
+        {
+            string s = Source("Services/RyzenSmu.cs");
+            int start = s.IndexOf("SmuResult SetDesktopLimit(SmuLimit l, int value) {", StringComparison.Ordinal);
+            Assert.True(start > 0);
+            AssertOrder(s.Substring(start), "SetDesktopLimit", "if (!DesktopCeilings.Allowed(most, l, value))", "return SmuResult.OutOfRange;", "TuningGuard.LimitsSending();", "Mailbox(");
+            AssertContains("Services/RyzenSmu.cs", s, "default: return SmuFamily.Unknown;");
+            AssertContains("Services/RyzenSmu.cs", s, "public bool CanCurve { get { return Ready && Family != SmuFamily.Unknown && Family != SmuFamily.Matisse; } }");
+        }
+
+        // The register writer is reached only through IntelRegisters, which holds the checks (IntelRulesTests runs them).
+        [Fact]
+        public void IntelCpu_WritesOnlyThroughTheRules()
+        {
+            string s = Source("Services/IntelCpu.cs");
+            AssertContains("Services/IntelCpu.cs", s, "_registers = new IntelRegisters(Read, Write);");
+            Assert.Single(Regex.Matches(s, "ioctl_write_msr"));
+            Assert.Single(Regex.Matches(s, @"\bWrite\b(?!\w)(?=\()"));
+            AssertOrder(s.Substring(s.IndexOf("public string SetVoltage(", StringComparison.Ordinal)), "SetVoltage",
+                "if (!IntelRules.MvAllowed(coreMv) || !IntelRules.MvAllowed(cacheMv))", "if (!CanUndervolt)", "Send(coreMv, cacheMv)", "TuningGuard.VoltageSending(", "_registers.WriteMv(");
+        }
+
+        [Fact]
         public void GameDetector_UsesProcessPattern()
         {
             string s = Source("Services/GameDetector.cs");

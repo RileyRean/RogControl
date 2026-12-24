@@ -125,7 +125,7 @@ namespace RogControl
     {
         readonly MainWindow _w;
         readonly CheckBox _lid = Ui.Check("Keep running with the lid closed while plugged in with an external screen");
-        readonly CheckBox _network = Ui.Check("No network while the laptop sleeps (Modern Standby)");
+        readonly CheckBox _network = Ui.Check(PcInfo.Words("No network while the laptop sleeps (Modern Standby)", "No network while the PC sleeps (Modern Standby)"));
         readonly CheckBox _link = Ui.Check("No PCIe power saving while plugged in");
         readonly TextBox _hibernate = Ui.Number();
         readonly Button _setHibernate = new Button { Content = "Set" };
@@ -145,20 +145,26 @@ namespace RogControl
             _network.Click += async (s, a) => await Toggle(_network, WindowsPower.StandbyNetwork, 0, 1, 2);
             _link.Click += async (s, a) => await Toggle(_link, WindowsPower.LinkState, null, 2, null);
             _setHibernate.Click += async (s, a) => await SetHibernate();
+            var hibernate = Ui.Row("Hibernate after sleeping on battery for", _hibernate, new TextBlock { Text = "minutes (0 = never)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) }, _setHibernate);
+            UIElement[] portable = { _lid, hibernate,
+                Ui.Note("Lid: without an external screen, or on battery, your own lid action applies. It also comes back when RogControl closes."),
+                Ui.Note("Hibernation writes the memory to the drive and uses no battery at all. It has to be available in Windows.") };
             Child = Ui.Stack(
-                Ui.Title("Sleep and lid"),
+                Ui.Title(PcInfo.Words("Sleep and lid", "Sleep")),
                 Ui.AtOnce(),
                 Ui.Note("They change the active Windows power plan. Unticking a box, or 'Hand control back to Windows', brings your own values back."),
                 _lid,
                 _network,
                 _link,
-                Ui.Row("Hibernate after sleeping on battery for", _hibernate, new TextBlock { Text = "minutes (0 = never)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) }, _setHibernate),
+                hibernate,
                 Ui.Advanced(Ui.Stack(
-                    Ui.Note("Lid: without an external screen, or on battery, your own lid action applies. It also comes back when RogControl closes."),
-                    Ui.Note("Network: saves battery during sleep, but mail and downloads wait until you wake the laptop."),
+                    portable[2],
+                    Ui.Note(PcInfo.Words("Network: saves battery during sleep, but mail and downloads wait until you wake the laptop.", "Network: saves power during sleep, but mail and downloads wait until you wake the PC.")),
                     Ui.Note("PCIe: can help against stutter or a drive that drops out, and uses a little more power."),
-                    Ui.Note("Hibernation writes the memory to the drive and uses no battery at all. It has to be available in Windows.")), "What these do"),
+                    portable[3]), "What these do"),
                 _status);
+            // A desktop has no lid. With a UPS it can still run on battery, but it does not sleep on it.
+            if (PcInfo.Desktop) foreach (var x in portable) x.Visibility = Visibility.Collapsed;
             SettingsEvents.Replaced += Load;
             Load();
         }

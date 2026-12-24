@@ -118,7 +118,7 @@ namespace RogControl
         public static void AddPlace(MainWindow w, string name, string icon, string title, string intro, params KeyValuePair<string, FrameworkElement>[] pages)
         {
             var place = new Place { Name = name };
-            var nav = new RadioButton { Content = name, GroupName = "ShellNav", Tag = Geometry.Parse(icon), Style = Application.Current.TryFindResource("NavItem") as Style };
+            var nav = new RadioButton { Content = title ?? name, GroupName = "ShellNav", Tag = Geometry.Parse(icon), Style = Application.Current.TryFindResource("NavItem") as Style };
             nav.Checked += (s, a) => Select(place.Current ?? place.Tabs[0]);
             place.Nav = nav;
 

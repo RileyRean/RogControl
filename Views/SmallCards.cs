@@ -42,7 +42,7 @@ namespace RogControl
     public class SupportCard : Border
     {
         readonly Grid _rows = new Grid { Margin = new Thickness(0, 6, 0, 0) };
-        readonly TextBlock _missing = Ui.HideEmpty(new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
+        readonly TextBlock _missing = Ui.HideEmpty(new TextBlock { Foreground = Ui.Text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
         readonly TextBlock _status = Ui.Status();
 
         public SupportCard()
@@ -59,7 +59,7 @@ namespace RogControl
             _rows.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(280) });
             _rows.ColumnDefinitions.Add(new ColumnDefinition());
             Child = Ui.Stack(
-                Ui.Title("What this laptop supports", again),
+                Ui.Title(PcInfo.Words("What this laptop supports", "What this PC supports"), again),
                 Ui.Note("RogControl checks this at every start and hides settings for parts that are not there. The screen is checked again when you connect or change one. Checking only reads, and hiding a setting does not change its saved value."),
                 _missing,
                 Ui.Advanced(_rows, "Everything that was checked"),
@@ -83,7 +83,7 @@ namespace RogControl
                 Put(new TextBlock { Text = state + (r.Detail.Length == 0 ? "" : ": " + (r.State == Support.No ? Loc.F("only {0}", r.Detail) : r.Detail)), Foreground = r.State == Support.Yes ? Ui.Text : Ui.Muted, TextWrapping = TextWrapping.Wrap }, i, 1);
             }
             var gone = c.Rows().Where(r => r.State == Support.No).Select(r => Loc.T(r.Name)).ToList();
-            _missing.Text = c.At == DateTime.MinValue ? "" : gone.Count == 0 ? Loc.T("Nothing is missing.") : Loc.F("Not on this laptop: {0}.", string.Join(", ", gone));
+            _missing.Text = c.At == DateTime.MinValue ? "" : gone.Count == 0 ? Loc.T("Nothing is missing.") : Loc.F(PcInfo.Words("Not on this laptop: {0}.", "Not on this PC: {0}."), string.Join(", ", gone));
             _status.Text = c.At == DateTime.MinValue ? Loc.T("Checking...") : Loc.F("Checked at {0}.", c.At.ToString("HH:mm:ss"));
         }
 

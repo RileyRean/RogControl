@@ -87,7 +87,7 @@ namespace RogControl.Services
             // Also when the risk box was unticked after values were sent: setting RogControl's own values back to 0 is always allowed.
             if (s.UvAck || TuningGuard.CurveActive)
             {
-                try { lines.Add("Curve Optimizer back to 0: " + e.Undervolt.Reset(s, false)); }
+                try { lines.Add((IntelCpu.IsIntel() ? "Undervolt taken back: " : "Curve Optimizer back to 0: ") + e.Undervolt.Reset(s, false)); }
                 catch (Exception ex) { allOk = false; lines.Add("Curve Optimizer: FAILED (" + ex.Message + ")"); }
                 // Reset reports refusals and SMU errors as text: the crash guard's record of active values tells whether 0 arrived.
                 if (TuningGuard.CurveActive) allOk = false;

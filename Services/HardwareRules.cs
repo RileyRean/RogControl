@@ -120,18 +120,64 @@ namespace RogControl.Services
         }
     }
 
+    // Desktop Ryzen processors (socket AM4 and AM5): one package power limit (PPT), two current limits (TDC, EDC) and Tctl, up to
+    // Universal x86 Tuning Utility's highest desktop preset for the model (Scripts/PremadePresets.cs).
+    public struct DesktopCeiling
+    {
+        public int Ppt, Current, Tctl;
+        public DesktopCeiling(int ppt, int current, int tctl) { Ppt = ppt; Current = current; Tctl = tctl; }
+
+        // 0 for a limit desktop processors do not have.
+        public int Of(SmuLimit l) { return l == SmuLimit.Ppt ? Ppt : l == SmuLimit.Tdc || l == SmuLimit.Edc ? Current : l == SmuLimit.Tctl ? Tctl : 0; }
+    }
+
+    public static class DesktopCeilings
+    {
+        public const int MinPptW = 45, MinTdcA = 60, MinEdcA = 90;
+
+        // Matisse and Vermeer are only sold for AM4. The AM5 chips are also laptop processors, which have HX in their name, as UXTU
+        // tells them apart; without a name it counts as a laptop, with the lower limits.
+        public static bool IsDesktop(uint codeName, string cpuName)
+        {
+            if (codeName == 3 || codeName == 11) return true;
+            if (codeName != 16 && codeName != 17) return false;
+            string n = (cpuName ?? "").ToUpperInvariant();
+            return n.Contains("RYZEN") && !n.Contains("HX");
+        }
+
+        // A model that is not recognised gets the lowest values.
+        public static DesktopCeiling For(uint codeName, string cpuName)
+        {
+            var m = Regex.Match((cpuName ?? "").ToUpperInvariant(), @"RYZEN\s+(?<class>[3579])\s+(PRO\s+)?\d{4}(?<kind>[A-Z0-9]*)");
+            string kind = m.Groups["kind"].Value;
+            if (!m.Success || kind.Contains("E")) return new DesktopCeiling(105, 142, 95);
+            if (kind.Contains("X3D")) return new DesktopCeiling(140, 190, 85);
+            if (!kind.Contains("X")) return new DesktopCeiling(105, 142, 95);
+            if (m.Groups["class"].Value != "9") return new DesktopCeiling(140, 190, 95);
+            return codeName == 3 || codeName == 11 ? new DesktopCeiling(170, 230, 95) : new DesktopCeiling(230, 310, 95);
+        }
+
+        // The last check before the hardware.
+        public static bool Allowed(DesktopCeiling c, SmuLimit l, int value)
+        {
+            int min = l == SmuLimit.Ppt ? MinPptW : l == SmuLimit.Tdc ? MinTdcA : l == SmuLimit.Edc ? MinEdcA : SmuLimitRules.MinTctlC;
+            return value >= min && value <= c.Of(l);
+        }
+    }
+
     // Whether a per-core Curve Optimizer value can be addressed for certain. The SMU counts the cores of the full chip; on a
     // processor sold with some of them switched off, Windows' core 5 may be the chip's core 6. Then only the value for all
     // cores is sent. (Which cores are off would have to be read from the chip; RogControl does not do that.)
     public static class CurveLayout
     {
-        // Cores of the full chip per code name; for the chiplet processors (16, 17, 28) per CCD. 0 = not known.
+        // Cores of the full chip per code name; for the chiplet processors (11, 16, 17, 28) per CCD. 0 = not known.
         public static int FullCores(uint codeName)
         {
             switch (codeName)
             {
                 case 1: case 13: case 22: return 8;            // Renoir, Cezanne, Lucienne
                 case 10: case 23: case 30: return 8;           // Rembrandt, Phoenix, Hawk Point
+                case 11: return 8;                             // Vermeer
                 case 12: case 25: return 4;                    // Van Gogh, Mendocino
                 case 24: return 6;                             // Phoenix 2
                 case 31: return 12;                            // Strix Point
@@ -142,7 +188,7 @@ namespace RogControl.Services
             }
         }
 
-        public static bool Chiplets(uint codeName) { return codeName == 16 || codeName == 17 || codeName == 28; }
+        public static bool Chiplets(uint codeName) { return codeName == 11 || codeName == 16 || codeName == 17 || codeName == 28; }
 
         // Null when per-core values are certain, otherwise the reason. ccdCores: the cores Windows reports per L3 group.
         public static string Problem(uint codeName, IList<int> ccdCores)

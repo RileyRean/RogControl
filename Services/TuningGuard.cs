@@ -171,7 +171,7 @@ namespace RogControl.Services
             var c = new CrashRecord
             {
                 AtUtc = v.AtUtc, Cause = v.Cause, Bugcheck = v.Bugcheck, ProcessorError = v.ProcessorError, Test = m.Test.Length > 0,
-                Values = string.Join("; ", new[] { curve ? "Curve Optimizer " + m.CurveText : "", limits && (m.LimitsText.Length > 0 || m.GpuCurve.Length == 0) ? "power limits " + m.LimitsText : "", m.GpuCurve, m.Test.Length > 0 ? "test of " + m.Test : "" }.Select(x => x.Trim()).Where(x => x.Length > 0))
+                Values = string.Join("; ", new[] { curve ? (m.CurveText.StartsWith("voltage", StringComparison.Ordinal) ? "" : "Curve Optimizer ") + m.CurveText : "", limits && (m.LimitsText.Length > 0 || m.GpuCurve.Length == 0) ? "power limits " + m.LimitsText : "", m.GpuCurve, m.Test.Length > 0 ? "test of " + m.Test : "" }.Select(x => x.Trim()).Where(x => x.Length > 0))
             };
             string what = "Crash guard: the PC went down around " + c.AtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + " with " + c.Values + " active. Cause: " + c.Cause
                 + (c.Bugcheck != 0 ? ", blue screen 0x" + c.Bugcheck.ToString("X") : "") + (c.ProcessorError ? ", processor hardware error in the Windows log" : "") + (v.LogRead ? "" : ", the Windows log did not help") + ". ";
@@ -409,6 +409,22 @@ namespace RogControl.Services
             }
         }
 
+        // Before a voltage offset goes to an Intel processor (Services/IntelCpu.cs), in words. It is taken back with
+        // CurveSent(AllCores, 0, true).
+        public static void VoltageSending(string text)
+        {
+            Check();
+            lock (Gate)
+            {
+                if (!_curveAll || _allText != text) _curveSince = DateTime.UtcNow;
+                _curveAll = true;
+                _allText = text;
+                CurveCores.Clear();
+                ZeroCores.Clear();
+                Update();
+            }
+        }
+
         // After a Curve Optimizer value was sent: a 0 the SMU accepted takes that core (or every core) off the active list.
         public static void CurveSent(uint key, int counts, bool accepted)
         {
@@ -494,7 +510,7 @@ namespace RogControl.Services
         static string ActiveText()
         {
             var l = new List<string>();
-            if (_curveAll || CurveCores.Count > 0) l.Add("negative Curve Optimizer values");
+            if (_curveAll || CurveCores.Count > 0) l.Add("an undervolt");
             if (_limits) l.Add("power limits");
             if (_gpuCurve.Length > 0) l.Add("a GPU undervolt curve");
             return l.Count == 0 ? "nothing" : string.Join(" and ", l);

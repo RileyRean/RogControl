@@ -13,22 +13,45 @@ namespace RogControl.Services
     {
         public const int CoreMin = -250, MemoryMin = -500, LimitMin = 400, LimitMax = 2995;
 
+        // The GeForce cards these ranges are meant for: GTX 10 and 16, RTX 20 to 50. For any other name the clocks can only be
+        // lowered. An empty name is not known yet, and is refused by Allowed.
+        static readonly Regex Known = new Regex(@"\bGeForce\s+(GTX\s+1[06]\d0|RTX\s+[2-5]0\d0)(?!\d)", RegexOptions.IgnoreCase);
+        public static bool KnownGpu(string gpu) { return Known.IsMatch(gpu ?? ""); }
+
+        static bool Refused(string gpu) { return !string.IsNullOrEmpty(gpu) && !KnownGpu(gpu); }
+
         public static int CoreMax(string gpu)
         {
+            if (Refused(gpu)) return 0;
             return Has(gpu, "5080", "5090") ? 400 : Has(gpu, "5070 Ti", "4080", "4090") ? 300 : 250;
         }
 
-        public static int MemoryMax(string gpu) { return Has(gpu, "5080", "5090") ? 1000 : 500; }
+        public static int MemoryMax(string gpu) { return Refused(gpu) ? 0 : Has(gpu, "5080", "5090") ? 1000 : 500; }
 
         static bool Has(string gpu, params string[] parts) { return parts.Any(p => (gpu ?? "").IndexOf(p, StringComparison.OrdinalIgnoreCase) >= 0); }
 
         // The last check before the driver: a value outside the range of this GPU is refused, never clamped.
         public static bool Allowed(string gpu, int? core, int? memory)
         {
+            if (!KnownGpu(gpu) && (core > 0 || memory > 0)) return false;
             return (!core.HasValue || (core >= CoreMin && core <= CoreMax(gpu))) && (!memory.HasValue || (memory >= MemoryMin && memory <= MemoryMax(gpu)));
         }
 
         public static bool LimitAllowed(int mhz) { return mhz >= LimitMin && mhz <= LimitMax; }
+    }
+
+    // Watts, from the driver.
+    public struct NvPowerRange { public int Min, Max, Default; }
+
+    public static class NvPowerRules
+    {
+        // Whole watts inside the driver's range (milliwatts). Null when there is nothing to choose or the answer makes no sense.
+        public static NvPowerRange? Fit(uint minMw, uint maxMw, uint defaultMw)
+        {
+            int min = (int)Math.Ceiling(minMw / 1000.0), max = (int)(maxMw / 1000), def = (int)(defaultMw / 1000);
+            if (min < 1 || max > 1000 || min >= max || def < min || def > max) return null;
+            return new NvPowerRange { Min = min, Max = max, Default = def };
+        }
     }
 
     // Memory reserved for the AMD graphics: the firmware's answer to 0x000600C4 (G-Helper AsusACPI.GetVramOptions).
