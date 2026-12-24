@@ -105,7 +105,7 @@ namespace RogControl.Services
                 Fps = fps.Ok ? fps.Fps : double.NaN,
                 FpsLow1 = fps.Ok ? fps.Low1 : double.NaN,
                 Mode = ModeName(e),
-                Busy = e.Game ?? e.Heavy ?? "",
+                Busy = e.Game ?? e.Heavy ?? (e.Installing != null ? "Installing: " + e.Installing : ""),
                 CpuTemp = e.CpuTemp,
                 GpuTemp = e.GpuOk ? e.GpuTemp : double.NaN,
                 FanTemp = e.Fans.EffectiveTemp,
@@ -193,7 +193,7 @@ namespace RogControl.Services
         // Starts a recording when a game or heavy work begins (if the user wants that) and stops it a minute after the end.
         static void AutoRecord(Engine e, Sample s)
         {
-            // Installations alone ('Installing: ...', Engine.ScanGames) do not start a recording.
+            // Installations alone ('Installing: ...', set in Add) do not start a recording.
             bool busy = s.Busy.Length > 0 && !s.Busy.StartsWith("Installing:", StringComparison.Ordinal);
             _lastBusy = busy;
             if (!busy) _autoSuppressed = false;

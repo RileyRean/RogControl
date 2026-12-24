@@ -88,7 +88,7 @@ namespace RogControl
         StackPanel _gamePrefBox;
         readonly TextBox _tbSteam = new TextBox { VerticalContentAlignment = VerticalAlignment.Center };
         readonly TextBox _tbFolders = Lines(80), _tbManual = Lines(80), _tbIgnore = Lines(80), _tbHeavy = Lines(140), _tbInstall = Lines(140);
-        readonly CheckBox _chkInstall = Ui.Check("Installations and updates count as heavy work while they work, so they do not lag");
+        readonly CheckBox _chkInstall = Ui.Check("Installations and updates do not switch to Turbo");
         readonly TextBox _tbInstalled = new TextBox { Height = 150, IsReadOnly = true, TextWrapping = TextWrapping.NoWrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
         public AutomationView(MainWindow w)
@@ -607,6 +607,7 @@ namespace RogControl
                     "Heavy work"),
                 Ui.Advanced(Ui.Stack(
                     _chkInstall,
+                    Ui.Note("While one of these works, Auto ignores the processor load and stays in your everyday mode. Energy saver stays off, so it does not lag. A game, heavy work or graphics load still means Turbo."),
                     Ui.Note("One program per line, without .exe: x* starts with, *x ends with, *x* contains. A listed program counts only while it works (5 % of one CPU core or 2 MB/s of disk) and for one minute after, because installer services stay loaded after they finish."),
                     _tbInstall,
                     Ui.Buttons(resetInstall)),

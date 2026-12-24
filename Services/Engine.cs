@@ -37,6 +37,8 @@ namespace RogControl.Services
         public string Game;
         // Benchmark, rendering or encoding app running (Settings.HeavyProcesses), or null.
         public string Heavy;
+        // Installation or update that works right now, or null. Not heavy work: it does not switch to Turbo.
+        public string Installing;
         // Why energy saver is held off right now (game, heavy work or load), or null.
         public string Busy;
         public BatteryInfo Battery = new BatteryInfo();
@@ -69,6 +71,13 @@ namespace RogControl.Services
                 Settings.SettingsVersion = 11;
                 ConfigService.Save(Settings);
                 Log.Info("Settings upgraded to version 11: Silent no longer forces boost off, Turbo uses the Best performance power mode, boost is also written to the active power mode.");
+            }
+            if (Settings.SettingsVersion < 12)
+            {
+                Settings.InstallProcesses = InstallRules.Upgrade(Settings.InstallProcesses, AppSettings.DefaultInstall());
+                Settings.SettingsVersion = 12;
+                ConfigService.Save(Settings);
+                Log.Info("Settings upgraded to version 12: installations and updates no longer switch to Turbo; an unedited installation list also has more installers and the game stores.");
             }
             Games.Configure(Settings);
             // Transparency and animations left off by a crash or a killed process: put the user's values back.
@@ -212,9 +221,6 @@ namespace RogControl.Services
             if (_gameAt != DateTime.MinValue && (DateTime.UtcNow - _gameAt).TotalSeconds < 6) return _gameCached;
             _gameCached = Games.FindRunning();
             _heavyCached = Games.HeavyRunning;
-            // Installations and updates count like heavy work (Turbo, no energy saver, no cap); listed last with 'Installing:'
-            // so the statistics' auto record can tell them apart.
-            if (Games.InstallRunning != null) _heavyCached = (_heavyCached != null ? _heavyCached + ", " : "") + "Installing: " + Games.InstallRunning;
             _gameAt = DateTime.UtcNow;
             return _gameCached;
         }
@@ -286,8 +292,9 @@ namespace RogControl.Services
                 {
                     Game = await Task.Run(() => ScanGames());
                     Heavy = _heavyCached;
+                    Installing = Games.InstallRunning;
                 }
-                else { Game = null; Heavy = null; }
+                else { Game = null; Heavy = null; Installing = null; }
             }
             catch (Exception ex) { StageFailed("game scan", ex); }
             try { SpecialKeysNow(); }
@@ -313,7 +320,7 @@ namespace RogControl.Services
             bool gaming = Game != null;
             // Games and heavy work (benchmarks, rendering) both get the performance profile and keep energy saver off.
             bool busyApp = gaming || Heavy != null;
-            try { ChargerNow = await Task.Run(() => Charger.Read(s, busyApp, Acpi)); }
+            try { ChargerNow = await Task.Run(() => Charger.Read(s, busyApp || Installing != null, Acpi)); }
             catch (Exception ex) { StageFailed("charger read", ex); }
             try { await Task.Run(() => ReadFans()); }
             catch (Exception ex) { StageFailed("fan speed read", ex); }
@@ -422,15 +429,17 @@ namespace RogControl.Services
             {
                 string lowCharger = s.SaverOnLowCharger && ChargerNow.IsLow ? ChargerNow.LowReason : null;
                 string app = gaming ? "game running: " + Game : Heavy != null ? "heavy work running: " + Heavy : null;
-                switchNow = Power.Decide(s, Mode, Battery.OnAc, Battery.Present, (int)Math.Round(double.IsNaN(Power.GpuAverage) ? GpuUtil : Power.GpuAverage), app, lowCharger, out target);
+                switchNow = Power.Decide(s, Mode, Battery.OnAc, Battery.Present, (int)Math.Round(double.IsNaN(Power.GpuAverage) ? GpuUtil : Power.GpuAverage), app, Installing, lowCharger, out target);
             }
             PState next = switchNow ? target : Power.Current;
             Busy = gaming ? "game running: " + Game
                 : Heavy != null ? "heavy work: " + Heavy
                 : manage && next == PState.Performance ? "Turbo (" + Power.Reason + ")"
+                : Installing != null ? "installation or update: " + Installing
                 : Power.LoadBusy(s);
             await Task.Run(() => Power.EnergySaverTick(s, Busy, dry));
 
+            Power.Installing = Installing != null;
             if (busyApp != Power.GameRunning)
             {
                 bool started = busyApp;

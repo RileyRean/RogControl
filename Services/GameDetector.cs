@@ -32,9 +32,8 @@ namespace RogControl.Services
         readonly Dictionary<int, InstallSample> _installSeen = new Dictionary<int, InstallSample>();
         readonly Dictionary<string, DateTime> _installActiveUntil = new Dictionary<string, DateTime>(StringComparer.OrdinalIgnoreCase);
         class InstallSample { public string Name; public long Cpu; public ulong Io; public DateTime At; }
-        // An installer counts as working at 5 % of one core or 2 MB/s of disk and network I/O, and for a minute after, so the
-        // pauses between steps (downloads, waiting for a service) do not switch Turbo off and on.
-        const double InstallCpuShare = 0.05, InstallIoBytesPerSec = 2 * 1024 * 1024;
+        // An installer counts as working (InstallRules.Working) for a minute after it last did, so its load does not switch
+        // Turbo on in the pauses between steps (downloads, waiting for a service).
         static readonly TimeSpan InstallHold = TimeSpan.FromSeconds(60);
         // Process name and path by pid; only FindRunning (pool thread) touches it. Configure (UI thread) asks for a clear through
         // _clearCache. The name is kept so a pid that Windows reused for another program is looked up again.
@@ -162,12 +161,20 @@ namespace RogControl.Services
                 InstallSample prev;
                 bool had = _installSeen.TryGetValue(pid, out prev) && string.Equals(prev.Name, name, StringComparison.OrdinalIgnoreCase);
                 _installSeen[pid] = new InstallSample { Name = name, Cpu = cpu, Io = bytes, At = now };
-                if (!had || cpu < 0) return false;
+                if (cpu < 0) return false;
+                if (!had)
+                {
+                    // A process that just started is measured from its start: waiting for a second scan would let its load
+                    // reach Turbo first. An older one (a service that is loaded all day) needs two scans.
+                    var born = DateTime.FromFileTimeUtc(c);
+                    if ((now - born).TotalSeconds > 60) return false;
+                    prev = new InstallSample { Name = name, Cpu = 0, Io = 0, At = born };
+                }
                 double secs = (now - prev.At).TotalSeconds;
                 if (secs < 0.5) return false;
                 double share = (cpu - prev.Cpu) / 1e7 / secs;
                 double ioRate = bytes >= prev.Io ? (bytes - prev.Io) / secs : 0;
-                return share >= InstallCpuShare || ioRate >= InstallIoBytesPerSec;
+                return InstallRules.Working(name, share, ioRate);
             }
             catch { return false; }
             finally { CloseHandle(h); }
@@ -202,7 +209,8 @@ namespace RogControl.Services
                     try { name = p.ProcessName; } catch { continue; }
                     if (ignore.Contains(name)) continue;
                     if (heavyOn && heavyList.Any(h => Matches(h, name))) { if (!heavy.Contains(name)) heavy.Add(name); continue; }
-                    if (installOn && installList.Any(h => Matches(h, name)))
+                    // A program the user listed as a game stays a game, whatever its name looks like.
+                    if (installOn && !(games && manual.Contains(name)) && installList.Any(h => Matches(h, name)))
                     {
                         if (InstallWorking(pid, name, now)) _installActiveUntil[name] = now + InstallHold;
                         continue;

@@ -41,6 +41,7 @@ namespace RogControl
             if (e.Game != null) return Loc.F("{0} is running.", e.Game);
             if (e.Heavy != null) return Loc.F("Heavy work is running: {0}.", e.Heavy);
             if (e.Power.Current == PState.Performance) return Loc.T("The processor or the graphics are busy.");
+            if (e.Installing != null) return Loc.F("An installation or update is running and does not need Turbo: {0}.", e.Installing);
             return Loc.T("Nothing demanding is running.");
         }
 
