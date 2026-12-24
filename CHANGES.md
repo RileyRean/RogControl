@@ -27,6 +27,8 @@ The first step towards other laptops: features follow the hardware. The ranges, 
 - **Vivobook and similar models:** the firmware mode uses their own control, as in G-Helper.
 - **Per-core undervolt** is only offered when every core of the chip is active. On processors with some cores switched off (for example 12 cores on two CCDs) a value could reach the wrong core, so they get one value for all cores.
 - **What this laptop supports** also lists the processor, the graphics, undervolt, the AMD power limits and the ASUS firmware.
+- **Processor of the G614PW:** the texts, notes and tests name the Ryzen 9 8940HX (Dragon Range, Zen 4) instead of the 9955HX. Its power limits and undervolt commands were already right and are unchanged.
+- **Fixed, Chip quality:** the maximum clock per core took AMD's core ranking for a clock and could show far too much. It is now worked out as in Linux and marked as an estimate; where the cores are only ranked, it is the same for all of them.
 - **Clearer controls:** the outlines of buttons, fields, lists and sliders are lighter, so they stand out on the cards. The self-test uses the same title size and grey as the other cards, the graph tooltip in History matches the one on Home, and disabled lists fade like other controls.
 
 ## 30.0.1

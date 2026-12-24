@@ -72,7 +72,7 @@ namespace RogControl.Models
 
         // Curve Optimizer undervolt through the AMD SMU (built in, see Services/RyzenSmu.cs).
         // Only zero or negative offsets are ever stored or sent; the upper limit is fixed at 0. The lowest is -50 (the usual Curve
-        // Optimizer range on Ryzen 9000, where UXTU stops), or -100 when the user opts in with UvExtendedRange.
+        // Optimizer range on Ryzen 7000, 8000HX and 9000, where UXTU stops), or -100 when the user opts in with UvExtendedRange.
         public const int UvHardFloor = -100;
         public int UvFloor { get { return UvExtendedRange ? UvHardFloor : -50; } }
         // Allows offsets below -50. A safety switch like UvAck: never taken from a profile.

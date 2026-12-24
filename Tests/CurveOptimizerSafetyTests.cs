@@ -139,7 +139,7 @@ namespace RogControl.Tests
         [Fact]
         public void CoreMask_NeverOverlapsTheValueBits_Raphael()
         {
-            // Raphael layout (Fire Range): up to 16 CCDs addressable, at most 8 cores per CCD (RyzenSmu.LayoutProblem).
+            // Raphael layout (Dragon Range, Fire Range): up to 16 CCDs addressable, at most 8 cores per CCD (RyzenSmu.LayoutProblem).
             for (int ccd = 0; ccd <= 15; ccd++)
                 for (int core = 0; core <= 7; core++)
                 {
