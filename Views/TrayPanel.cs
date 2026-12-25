@@ -24,6 +24,8 @@ namespace RogControl
         readonly ComboBox _profile = new ComboBox(), _keys = new ComboBox();
         readonly CheckBox _energy = new CheckBox { Content = "Energy saver" }, _dry = new CheckBox { Content = "Dry run" };
         readonly TextBlock _dryText = new TextBlock { Foreground = Ui.Muted, FontSize = 14, TextWrapping = TextWrapping.Wrap };
+        readonly TextBlock _memory = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
+        readonly Button _cleanMemory = new Button { Content = "Clean now", Margin = new Thickness(0), ToolTip = "Clean standby memory (Laptop, Memory)" };
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         bool _filling, _closing, _asking;
 
@@ -98,10 +100,23 @@ namespace RogControl
             foot.Children.Add(exit);
             foot.Children.Add(open);
 
+            _cleanMemory.Click += async (s, a) =>
+            {
+                _cleanMemory.IsEnabled = false;
+                bool dry = _w.Engine.Settings.DryRun;
+                try { await System.Threading.Tasks.Task.Run(() => StandbyMemory.CleanNow(_w.Engine, "asked for in the tray panel", dry)); }
+                finally { _cleanMemory.IsEnabled = true; }
+                if (!_closing) Refresh();
+            };
+            var memory = new DockPanel { Margin = new Thickness(0, 8, 0, 0) };
+            DockPanel.SetDock(_cleanMemory, Dock.Right);
+            memory.Children.Add(_cleanMemory);
+            memory.Children.Add(_memory);
+
             _energy.Margin = new Thickness(0, 12, 0, 6);
             _dry.Margin = new Thickness(0, 6, 0, 2);
             _dryText.Margin = new Thickness(50, 0, 0, 0);
-            var body = Ui.Stack(new ModeSelector(w, Refresh, small: true), now, Line("Profile", _profile), Line("F1-F12", _keys), _energy, _dry, _dryText, foot);
+            var body = Ui.Stack(new ModeSelector(w, Refresh, small: true), now, Line("Profile", _profile), Line("F1-F12", _keys), memory, _energy, _dry, _dryText, foot);
             body.Margin = new Thickness(20, 16, 20, 18);
             Content = new Border
             {
@@ -180,6 +195,8 @@ namespace RogControl
                 _gpu.Text = e.Power.DgpuOff ? Loc.T("Off") : NowText.Temp(e.GpuOk ? e.GpuTemp : double.NaN);
                 int rpm = Math.Max(e.CpuFanRpm, e.GpuFanRpm);
                 _fans.Text = rpm < 0 ? "–" : NowText.Rpm(rpm);
+                var m = StandbyMemory.Read();
+                _memory.Text = Loc.F("Standby memory {0}", m.Ok ? MemoryMapRules.Size(m.StandbyMb << 20) : "–");
                 _energy.IsChecked = s.UseEnergySaver;
                 _dry.IsChecked = s.DryRun;
                 _dryText.Text = Loc.T(NowText.DryRun(s.DryRun));

@@ -47,6 +47,8 @@ namespace RogControl.Services
             sb.AppendLine("Highest CPU clock (Silent/Balanced/Turbo, 0 = unchanged): " + s.SaverMaxMhz + "/" + s.BalancedMaxMhz + "/" + s.PerformanceMaxMhz + " MHz, cores awake at least "
                 + s.SaverMinCores + "/" + s.BalancedMinCores + "/" + s.PerformanceMinCores + "%, used at most " + s.SaverMaxCores + "/" + s.BalancedMaxCores + "/" + s.PerformanceMaxCores + "%");
             sb.AppendLine("Games on one CCD: " + (s.GameCcd == 0 ? "off" : "CCD " + (s.GameCcd - 1) + ". " + GameCcd.Status) + "  FPS counter: " + (!s.FpsCounter ? "off" : FpsMonitor.Running ? "running" : "waiting for a game. " + FpsMonitor.Error));
+            var mem = StandbyMemory.Read();
+            sb.AppendLine("Memory: " + (mem.Ok ? mem.TotalMb + " MB, in use " + mem.InUseMb + ", standby " + mem.StandbyMb + ", free " + mem.FreeMb + " MB" : "lists not readable") + "; standby cleaning: after a game " + (s.StandbyAfterGame ? "on" : "off") + ", idle " + (s.StandbyIdle ? "on" : "off") + ", during a game " + (s.StandbyInGame ? "on" : "off"));
             sb.AppendLine("RogControl saver limits: CPU cap " + (s.SaverCpuCap ? "ON (" + s.SaverMaxCpuPercent + "%)" : "off") + ", saver boost mode " + s.SaverBoostMode + ", never limit in games: " + s.NoCapInGame);
             sb.AppendLine();
 

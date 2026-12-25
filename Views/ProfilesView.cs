@@ -203,6 +203,7 @@ namespace RogControl
             if (n == "SteamPath" || n == "ExtraGameFolders" || n == "ManualProcesses" || n == "IgnoredProcesses" || n.StartsWith("Heavy", StringComparison.Ordinal) || n.StartsWith("Install", StringComparison.Ordinal) || n == "GameDetectionEnabled" || n == "GameCcd") return "games and heavy work";
             if (n == "PollSeconds" || n == "CloseToTray" || n == "StartMinimized" || n == "AlwaysOnTop" || n == "ClamshellMode") return "general";
             if (n == "VerboseLog") return "log";
+            if (n.StartsWith("Standby", StringComparison.Ordinal)) return "memory";
             if (n == "SaverCpuCap" || n == "SaverMaxCpuPercent" || n == "SaverEpp" || n == "PerformanceMaxCpuPercent" || n == "PerformanceEpp") return "power limits";
             return "power";
         }

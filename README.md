@@ -218,7 +218,7 @@ The menu on the left has six places. Each setting is in one place only.
 | **Home** | The running mode, why it runs and what comes next, the mode buttons, temperatures of the last 30 minutes, CPU, GPU, fans, battery and screen |
 | **Automation** | What the laptop does in each situation, what each mode does, how a situation is recognised, what games get |
 | **Tuning** | Fans, Processor (undervolt and power limits), NVIDIA GPU (power, clocks and undervolt curve), Core tests, Safety (start delay and crash guard) |
-| **Laptop** | Screen and graphics, Battery and sleep, Keyboard, System (lights and sound, ASUS services) |
+| **Laptop** | Screen and graphics, Battery and sleep, Keyboard, Memory (standby memory), System (lights and sound, ASUS services) |
 | **History** | Graphs and recordings, CPU cores |
 | **Settings** | App, Profiles, Updates, When something is wrong, Undo |
 
@@ -232,7 +232,7 @@ Cards show the main settings first; settings most people never change are in fol
 The panel at the top has the colour of the running mode: Silent blue, Balanced green, Turbo orange. The graph shows the CPU and GPU temperature with the mode that ran as a band underneath; point at it for the values. When the PC went down with an undervolt or power limits on, a warning here leads to Tuning, Safety.
 
 ### Tray icon
-A left click opens a small panel with the mode, temperatures, fans, profile, function keys, energy saver and dry run. A double click opens the window. A right click opens the menu: Open, the four modes, Profile, Function keys, Energy saver, Dry run, **Tools** (Re-apply settings, Reset CPU boost, Run diagnostics) and Exit.
+A left click opens a small panel with the mode, temperatures, fans, profile, function keys, standby memory, energy saver and dry run. A double click opens the window. A right click opens the menu: Open, the four modes, Profile, Function keys, Energy saver, Dry run, **Tools** (Re-apply settings, Reset CPU boost, Run diagnostics) and Exit.
 
 ### Profiles
 Save all settings (power, fans, battery, display, keyboard, undervolt, power limits, display colour) as a named profile in Settings, Profiles, and switch profiles there, at the top of the window or from the tray. A profile is loaded (after a confirmation) only when you close the list on another profile, or press Enter; moving through it with the arrow keys loads nothing. **Delete a profile** lists every saved profile. When the current settings differ from the active profile, the window and the tray menu say so and name what changed (for example fans or power limits); **Save changes** writes them into the profile. Dry run, the undervolt risk box, the crash guard and its start-up delay, start with Windows, the Steam folder, the extra game folders, the language and the update settings are never changed by a profile, and the update token is not stored in profile files.
@@ -381,6 +381,15 @@ The keyboard card also sets the **animation speed** and switches the **backlight
 - **Win key**, on every PC: works normally, locked while a detected game runs, or always locked. Locked, its shortcuts do nothing either; Ctrl+Esc still opens Start.
 - **Touch pad**, on every laptop with a Windows precision touch pad: on or off, following the touch pad key of the keyboard.
 - **ROG key**, on ASUS laptops: open or hide RogControl, next power mode, screenshot, play or pause, or mute. The card shows when the key was pressed last, so you can check that yours is recognised. Armoury Crate reacts to it too while its services run.
+
+### Memory
+**Standby memory** is what Windows keeps of files after their use, so they open faster next time. A lot of it is normal, because Windows gives it away when a program needs memory. Some games stutter when little memory is free; then cleaning can help. What was cleaned loads more slowly once.
+
+- **Clean now**, on the card and in the tray panel.
+- **Clean by itself**, each with its own switch, all off by default: some minutes after a game closes; when the PC has had no input for a while and little memory is free (once per break); and, experimental, during a game when little memory is free, at most every 15 minutes.
+- **During a game** RogControl knows, also **Clean now** drops only big files (from 4 MB) that belong to something else: other games, closed programs, downloads, videos and other folders on your drives. The game's folder, Windows, drivers, saves, Steam Workshop mods, shaders and files a program has open stay. If Windows does not say where the game is, nothing is cleaned. RogControl works on the files only and does not open the game's process for it. Escape from Tarkov outside Steam is not found by itself: add `EscapeFromTarkov` under Automation, Games.
+- **Otherwise it waits** during heavy work, installations, core tests, full-screen programs and while the GPU is working. There are no messages; each clean-up is a line on the card and in the log. In dry run nothing is cleaned.
+- **What is in standby memory** (experimental) lists the games, programs and folders the memory is kept for, with their biggest files. It reads the same Windows data as Sysinternals RAMMap, which Microsoft does not document, so a Windows update can break it; the card then says so.
 
 ### System
 G-Helper's extras, in Laptop. They act at once, change nothing until you use them, and only log in dry run. Each sits with the part of the laptop it belongs to.

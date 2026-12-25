@@ -34,7 +34,7 @@ namespace RogControl.Services
         const int QUNS_BUSY = 2, QUNS_RUNNING_D3D_FULL_SCREEN = 3, QUNS_PRESENTATION_MODE = 4;
 
         // Why a mode change would disturb the user now (a full-screen program or a presentation), or null.
-        static string FullScreenBusy()
+        internal static string FullScreenBusy()
         {
             int st;
             try { if (SHQueryUserNotificationState(out st) != 0) return null; }

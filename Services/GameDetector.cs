@@ -22,6 +22,8 @@ namespace RogControl.Services
         // Full exe paths of the games found by the last scan (empty when none or not readable); replaced, never changed, so
         // other threads can read it (GpuPreference).
         public IList<string> GamePaths = new List<string>();
+        // Windows did not say where one of the running games is.
+        public bool GamePathMissing;
         // Process ids of the same games (GameCcd, FpsMonitor); replaced, never changed.
         public IList<int> GamePids = new List<int>();
         // Installations or updates that worked in the last minute ("a, b"), or null.
@@ -197,6 +199,7 @@ namespace RogControl.Services
             var heavy = new List<string>();
             var paths = new List<string>();
             var pids = new List<int>();
+            bool missing = false;
             var seen = new HashSet<int>();
             var now = DateTime.UtcNow;
             foreach (var p in Process.GetProcesses())
@@ -225,7 +228,8 @@ namespace RogControl.Services
                     {
                         if (!found.Contains(name)) found.Add(name);
                         pids.Add(pid);
-                        if (path.Length > 0 && !paths.Contains(path)) paths.Add(path);
+                        if (path.Length == 0) missing = true;
+                        else if (!paths.Contains(path)) paths.Add(path);
                         continue;
                     }
                     if (path.Length == 0) continue;
@@ -245,6 +249,7 @@ namespace RogControl.Services
             // An installer that ended (or stopped working) still counts until its minute is over.
             foreach (var k in _installActiveUntil.Where(kv => kv.Value <= now || !installOn).Select(kv => kv.Key).ToList()) _installActiveUntil.Remove(k);
             InstallRunning = _installActiveUntil.Count == 0 ? null : string.Join(", ", _installActiveUntil.Keys.OrderBy(x => x));
+            GamePathMissing = missing;
             GamePaths = paths;
             GamePids = pids;
             return found.Count == 0 ? null : string.Join(", ", found);

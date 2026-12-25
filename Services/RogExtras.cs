@@ -59,7 +59,7 @@ namespace RogControl.Services
             Log.Debug("Keyboard backlight on again: " + KeyboardLightingService.SendBacklightLevel(level >= 0 ? level : _e.Settings.KeyboardBrightness));
         }
 
-        static double IdleSeconds()
+        internal static double IdleSeconds()
         {
             var i = new LASTINPUTINFO { cbSize = 8 };
             return GetLastInputInfo(ref i) ? unchecked((uint)Environment.TickCount - i.dwTime) / 1000.0 : 0;

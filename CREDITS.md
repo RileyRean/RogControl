@@ -24,6 +24,8 @@ The licenses below were read from each project's LICENSE or COPYING file in Dece
 | [tcc-g15](https://github.com/AlexIII/tcc-g15) | AlexIII | GPL-3.0 | Dell G series: the same calls on Windows and the extra fan speed. |
 | [AeroCtl](https://github.com/cabal95/aeroctl) | nitroxis and contributors | GPL-3.0 | Gigabyte Aero: WMI methods, power modes and charge policy. |
 | [gigabyte-laptop-wmi](https://github.com/tangalbert919/gigabyte-laptop-wmi) | Albert Tang | GPL-2.0-or-later | Gigabyte laptops: product families and the byte order of the fan speeds. |
+| [MemInfo](https://github.com/zodiacon/WindowsInternals) (Windows Internals tools) | Pavel Yosifovich and Alex Ionescu | MIT | The map of standby memory: the Windows calls, versions and data layouts that say what each page of memory holds and the names of the files. |
+| [phnt](https://github.com/winsiderss/phnt) (System Informer's headers) | Winsider Seminars & Solutions and contributors | MIT | The call that reads and cleans the standby list and its commands. |
 | Hydra | 1usmus | Proprietary | The idea of testing and tuning Curve Optimizer per core automatically. No code or data from Hydra is used. |
 
 ## Software RogControl ships with or uses
@@ -52,6 +54,7 @@ The licenses below were read from each project's LICENSE or COPYING file in Dece
 - Event numbers and keyword of the frame events (DXGI and the graphics kernel): [PresentMon](https://github.com/GameTechDev/PresentMon) (Intel, MIT). No code from it is included.
 - What the CPU boost modes do: Microsoft, [Processor performance boost mode](https://learn.microsoft.com/en-us/windows-server/administration/performance-tuning/hardware/power/power-performance-tuning) and [PERFBOOSTMODE](https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/options-for-perf-state-engine-perfboostmode).
 - The boost measurements of another laptop: [G-Helper CPU Boost: All 7 Modes Explained](https://techonramen.com/g-helper-cpu-boost/) (Timothy Doubovikov, TechonRamen, 2026).
+- Dropping one file from Windows' file cache by opening it without buffering: Microsoft's FAT driver sample, [fastfat create.c](https://github.com/microsoft/Windows-driver-samples/blob/main/filesys/fastfat/create.c). No code from it is included.
 - Windows' per-app graphics preference (`HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, `GpuPreference=2` for High performance), the value Settings > System > Display > Graphics writes.
 
 RogControl is not affiliated with ASUS, AMD, NVIDIA or any of the projects above. "ROG" and "ASUS" are trademarks of ASUSTeK Computer Inc.
