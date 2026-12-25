@@ -21,7 +21,7 @@ namespace RogControl
         readonly Engine _e;
         readonly Grid _bar = new Grid { Height = 18, Margin = new Thickness(0, 8, 0, 8) };
         readonly TextBlock _inUse = Value(), _standby = Value(), _free = Value();
-        readonly CheckBox _afterGame = Ui.Check("After a game closes"), _idle = Ui.Check("When the PC is not in use"), _inGame = Ui.Check("During a game, only what Windows would give up first");
+        readonly CheckBox _afterGame = Ui.Check("After a game closes"), _idle = Ui.Check("When the PC is not in use"), _inGame = Ui.Check("During a game, only files of other programs");
         readonly TextBox _afterMinutes = Ui.Number(), _idleMinutes = Ui.Number(), _least = Ui.Number(80), _below = Ui.Number(80);
         readonly TextBlock _hint = Ui.Status(), _status = Ui.Status();
         readonly Button _clean = new Button { Content = "Clean now" };
@@ -74,8 +74,9 @@ namespace RogControl
                 Ui.Row("Free memory is below", _below, Unit("MB (does not count after a game)")),
                 _status,
                 Ui.Advanced(Ui.Stack(
-                    Ui.Note("While a game runs, the whole standby memory is never cleaned by itself. The switch for games only takes the part with the lowest priority, at most every 15 minutes, and often frees little."),
-                    Ui.Note("RogControl also waits while heavy work, an installation, a core test or a full-screen program runs, or the GPU is working. Add games it does not know under Automation, Games."),
+                    Ui.Note("While a game runs, only big files that clearly belong to something else are cleaned: other games, closed programs, downloads and videos. This also goes for Clean now. The game's folder, Windows, drivers, saves, mods, shaders and files that are open stay."),
+                    Ui.Note("The switch for games searches at most every 15 minutes, or every hour when the last search freed little. A search takes a few seconds of processor time in the background. RogControl never opens the game's process for it."),
+                    Ui.Note("The other two also wait while heavy work, an installation, a core test or a full-screen program runs, or the GPU is working. Add games it does not know under Automation, Games."),
                     Ui.Note("No program loses memory it uses, and nothing is deleted from the drive. There are no messages: each clean-up is one line here and in the log.")), "How games are protected"));
             SettingsEvents.Replaced += Load;
             Loc.Changed += ShowState;
@@ -166,7 +167,7 @@ namespace RogControl
         {
             _clean.IsEnabled = false;
             bool dry = _e.Settings.DryRun;
-            try { await Task.Run(() => StandbyMemory.Clean(StandbyClean.All, "asked for", dry)); }
+            try { await Task.Run(() => StandbyMemory.CleanNow(_e, "asked for", dry)); }
             finally { _clean.IsEnabled = true; }
             await Read();
         }

@@ -1,6 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Win32.SafeHandles;
 
 namespace RogControl.Services
 {
@@ -8,7 +14,7 @@ namespace RogControl.Services
     public class MemoryNow
     {
         public bool Ok;
-        public long TotalMb, StandbyMb, FreeMb, ModifiedMb, LowMb;
+        public long TotalMb, StandbyMb, FreeMb, ModifiedMb;
         public long InUseMb { get { return Math.Max(0, TotalMb - StandbyMb - FreeMb - ModifiedMb); } }
     }
 
@@ -18,7 +24,7 @@ namespace RogControl.Services
     // When it happens is decided in Services/StandbyRules.cs.
     public static class StandbyMemory
     {
-        const int SystemMemoryListInformation = 80, PurgeStandbyList = 4, PurgeLowPriorityStandbyList = 5;
+        const int SystemMemoryListInformation = 80, PurgeStandbyList = 4;
         const int ProfileSingleProcessPrivilege = 13;
         // SYSTEM_MEMORY_LIST_INFORMATION: zeroed, free, modified, modified no-write, bad, standby by priority [8], repurposed [8], modified page file.
         const int ListFields = 22, StandbyAt = 5;
@@ -70,7 +76,6 @@ namespace RogControl.Services
                 for (int i = 0; i < 8; i++) standby += v[StandbyAt + i];
                 r.TotalMb = (long)(m.TotalPhys >> 20);
                 r.StandbyMb = standby * page >> 20;
-                r.LowMb = v[StandbyAt] * page >> 20;
                 r.FreeMb = (v[0] + v[1]) * page >> 20;
                 r.ModifiedMb = (v[2] + v[3]) * page >> 20;
                 r.Ok = true;
@@ -90,19 +95,31 @@ namespace RogControl.Services
             {
                 At = Clock.Elapsed, Game = e.Game != null, IdleSeconds = KeyboardTimeout.IdleSeconds(),
                 Busy = e.Heavy != null || e.Installing != null || CoreTuner.Active || gpu >= StandbyRules.BusyGpuPercent || DisplayService.FullScreenBusy() != null,
-                StandbyMb = m.StandbyMb, FreeMb = m.FreeMb, LowMb = m.LowMb
+                StandbyMb = m.StandbyMb, FreeMb = m.FreeMb
             };
             StandbyClean what;
             string why;
             lock (Gate) { what = Rules.Decide(s, now); why = Rules.Why; }
             if (what == StandbyClean.None || !m.Ok) return;
-            Clean(what, why, dry);
+            if (what == StandbyClean.All) { CleanAll(why, dry); return; }
+            // The search takes seconds: the engine does not wait for it.
+            Task.Run(() =>
+            {
+                long freed = CleanNotTheGame(e, why, dry);
+                lock (Gate) Rules.InGameFreed(freed);
+            });
         }
 
-        // Cleans now. In dry run it only logs. Any thread; a big list takes a moment, so not the UI thread.
-        public static void Clean(StandbyClean what, string why, bool dry)
+        // 'Clean now': everything, or while a game runs only what is not the game's. Takes a moment, so not the UI thread.
+        public static void CleanNow(Engine e, string why, bool dry)
         {
-            if (what == StandbyClean.None) return;
+            if (e.Game != null) CleanNotTheGame(e, why, dry);
+            else CleanAll(why, dry);
+        }
+
+        // In dry run it only logs.
+        static void CleanAll(string why, bool dry)
+        {
             var before = Read();
             string time = DateTime.Now.ToString("HH:mm");
             if (dry)
@@ -112,8 +129,7 @@ namespace RogControl.Services
                 return;
             }
             Allow();
-            int command = what == StandbyClean.All ? PurgeStandbyList : PurgeLowPriorityStandbyList;
-            int status;
+            int command = PurgeStandbyList, status;
             try { status = NtSetSystemInformation(SystemMemoryListInformation, ref command, sizeof(int)); }
             catch (Exception ex) { Log.Warn("Cleaning standby memory: " + ex.Message); Say("{0}: Windows refused to clean standby memory.", time); return; }
             if (status < 0)
@@ -126,6 +142,75 @@ namespace RogControl.Services
             long freed = Math.Max(0, before.StandbyMb - after.StandbyMb);
             Log.Info("Standby memory cleaned (" + why + "): " + freed + " MB; standby " + before.StandbyMb + " -> " + after.StandbyMb + " MB, free " + before.FreeMb + " -> " + after.FreeMb + " MB");
             Say("Last cleaned at {0}: {1} freed.", time, MemoryMapRules.Size(freed << 20));
+        }
+
+        // ---------- during a game: only files of other programs ----------
+
+        const uint ReadData = 0x1, Synchronize = 0x100000, ShareAll = 7, OpenExisting = 3, NoBuffering = 0x20000000, NoRecall = 0x00100000;
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        static extern SafeFileHandle CreateFileW(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+        static int _busy;
+
+        // Finds the big cached files that are not the game's (Services/StandbyFiles.cs) and drops them one by one. Works on files
+        // only and never opens the game's process. Returns the MB freed.
+        static long CleanNotTheGame(Engine e, string why, bool dry)
+        {
+            if (Interlocked.Exchange(ref _busy, 1) == 1) return 0;
+            try
+            {
+                var folders = e.Settings.ExtraGameFolders.ToList();
+                string time = DateTime.Now.ToString("HH:mm");
+                if (!GameKnown(e)) { Unknown(time, why); return 0; }
+                var map = MemoryMap.Scan(folders, true).GetAwaiter().GetResult();
+                if (map.Error != null || map.NoNames)
+                {
+                    Log.Warn("Standby memory (" + why + "): the cached files could not be listed, nothing cleaned");
+                    Say("{0}: Windows did not say which files are in memory, so nothing was cleaned.", time);
+                    return 0;
+                }
+                // Asked again, because another game may have started during the search.
+                if (!GameKnown(e)) { Unknown(time, why); return 0; }
+                var files = StandbyFiles.Pick(map.Files, e.Games.GamePaths, folders);
+                string list = files.Count + " files, " + (files.Sum(f => f.Bytes) >> 20) + " MB" + (files.Count == 0 ? "" : ", the biggest: " + string.Join(" | ", files.Take(5).Select(f => f.Path)));
+                if (dry)
+                {
+                    Log.Info("[DRYRUN] Would drop files of other programs from standby memory (" + why + "): " + list);
+                    Say("{0}: dry run is on, so nothing was cleaned.", time);
+                    return 0;
+                }
+                var before = Read();
+                int refused = files.Count(f => !Drop(f.Path));
+                var after = Read();
+                long freed = files.Count == 0 ? 0 : Math.Max(0, before.StandbyMb - after.StandbyMb);
+                Log.Info("Standby memory cleaned (" + why + "): " + freed + " MB; " + list + "; " + refused + " could not be opened; standby " + before.StandbyMb + " -> " + after.StandbyMb + " MB, free " + before.FreeMb + " -> " + after.FreeMb + " MB");
+                Say("Last cleaned at {0}: {1} freed, the game's files kept.", time, MemoryMapRules.Size(freed << 20));
+                return freed;
+            }
+            catch (Exception ex) { Log.Warn("Cleaning standby memory during a game: " + ex); return 0; }
+            finally { Interlocked.Exchange(ref _busy, 0); }
+        }
+
+        static bool GameKnown(Engine e) { return e.Games.GamePaths.Count > 0 && !e.Games.GamePathMissing; }
+
+        static void Unknown(string time, string why)
+        {
+            Log.Info("Standby memory (" + why + "): the folder of the running game is not known, nothing cleaned");
+            Say("{0}: the folder of the running game is not known, so nothing was cleaned.", time);
+        }
+
+        // Opening a file without buffering makes the file system throw away its cached copy, unless a program has the file open;
+        // changes not yet on the drive are written first. Microsoft shows it in its FAT driver ("attempt a flush and purge
+        // operation", Windows-driver-samples, filesys/fastfat/create.c); NTFS is expected to do the same. Nothing is read.
+        static bool Drop(string path)
+        {
+            try
+            {
+                if (new DriveInfo(path.Substring(0, 1)).DriveType != DriveType.Fixed) return false;
+                using (var h = CreateFileW("\\\\?\\" + path, ReadData | Synchronize, ShareAll, IntPtr.Zero, OpenExisting, NoBuffering | NoRecall, IntPtr.Zero)) return !h.IsInvalid;
+            }
+            catch { return false; }
         }
 
         static void Say(string text, params object[] values) { lock (Gate) { _last = text; _lastValues = values; } }

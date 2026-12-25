@@ -54,6 +54,7 @@ The licenses below were read from each project's LICENSE or COPYING file in Dece
 - Event numbers and keyword of the frame events (DXGI and the graphics kernel): [PresentMon](https://github.com/GameTechDev/PresentMon) (Intel, MIT). No code from it is included.
 - What the CPU boost modes do: Microsoft, [Processor performance boost mode](https://learn.microsoft.com/en-us/windows-server/administration/performance-tuning/hardware/power/power-performance-tuning) and [PERFBOOSTMODE](https://learn.microsoft.com/en-us/windows-hardware/customize/power-settings/options-for-perf-state-engine-perfboostmode).
 - The boost measurements of another laptop: [G-Helper CPU Boost: All 7 Modes Explained](https://techonramen.com/g-helper-cpu-boost/) (Timothy Doubovikov, TechonRamen, 2026).
+- Dropping one file from Windows' file cache by opening it without buffering: Microsoft's FAT driver sample, [fastfat create.c](https://github.com/microsoft/Windows-driver-samples/blob/main/filesys/fastfat/create.c). No code from it is included.
 - Windows' per-app graphics preference (`HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, `GpuPreference=2` for High performance), the value Settings > System > Display > Graphics writes.
 
 RogControl is not affiliated with ASUS, AMD, NVIDIA or any of the projects above. "ROG" and "ASUS" are trademarks of ASUSTeK Computer Inc.

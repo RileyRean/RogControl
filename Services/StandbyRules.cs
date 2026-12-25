@@ -3,7 +3,7 @@ using RogControl.Models;
 
 namespace RogControl.Services
 {
-    public enum StandbyClean { None, All, LowPriority }
+    public enum StandbyClean { None, All, NotTheGame }
 
     // What the rules look at. At is a clock that never jumps (Stopwatch), not the time of day.
     public class StandbyNow
@@ -13,17 +13,17 @@ namespace RogControl.Services
         // Heavy work, an installation, a core test, a full-screen program or a working GPU: nothing is cleaned now.
         public bool Busy;
         public double IdleSeconds;
-        // LowMb: the part of the standby memory with the lowest priority, which Windows gives up first.
-        public long StandbyMb, FreeMb, LowMb;
+        public long StandbyMb, FreeMb;
     }
 
-    // Decides when standby memory is cleaned (Services/StandbyMemory.cs does it). The whole list is never cleaned while a game
-    // runs. Pure, so Tests/StandbyRulesTests.cs can run it.
+    // Decides when standby memory is cleaned (Services/StandbyMemory.cs does it). While a game runs only files
+    // of other programs go (Services/StandbyFiles.cs), never the whole list. Pure, so Tests/StandbyRulesTests.cs can run it.
     public class StandbyRules
     {
         public static readonly TimeSpan InGameEvery = TimeSpan.FromMinutes(15);
-        // Below this the low-priority part is not worth a call during a game.
+        // A clean-up during a game that freed less than this was not worth the search: the next one waits longer.
         public const int InGameLeastMb = 256;
+        public static readonly TimeSpan InGameAfterLittle = TimeSpan.FromMinutes(60);
         // Heavy work or a full-screen program after a game: the clean-up waits for its end, but not longer than this.
         static readonly TimeSpan GiveUp = TimeSpan.FromMinutes(60);
         // GPU load in percent from which something is taken to be in use, although there is no keyboard or mouse input:
@@ -32,11 +32,15 @@ namespace RogControl.Services
 
         bool _hadGame, _idleDone;
         TimeSpan? _ended, _inGameAt;
+        TimeSpan _inGameWait = InGameEvery;
 
         // Which rule gave the last answer, for the log.
         public string Why = "";
 
         public static bool AnyOn(AppSettings s) { return s.StandbyAfterGame || s.StandbyIdle || s.StandbyInGame; }
+
+        // What the last clean-up during a game freed.
+        public void InGameFreed(long mb) { _inGameWait = mb < InGameLeastMb ? InGameAfterLittle : InGameEvery; }
 
         public StandbyClean Decide(AppSettings s, StandbyNow n)
         {
@@ -51,11 +55,11 @@ namespace RogControl.Services
             bool enough = n.StandbyMb >= s.StandbyLeastMb, tight = n.FreeMb < s.StandbyFreeBelowMb;
             if (n.Game)
             {
-                if (!detect || !s.StandbyInGame || !enough || !tight || n.LowMb < InGameLeastMb) return StandbyClean.None;
-                if (_inGameAt.HasValue && n.At - _inGameAt.Value < InGameEvery) return StandbyClean.None;
+                if (!detect || !s.StandbyInGame || !enough || !tight) return StandbyClean.None;
+                if (_inGameAt.HasValue && n.At - _inGameAt.Value < _inGameWait) return StandbyClean.None;
                 _inGameAt = n.At;
-                Why = "during a game, low priority only";
-                return StandbyClean.LowPriority;
+                Why = "during a game, files of other programs only";
+                return StandbyClean.NotTheGame;
             }
 
             if (_ended.HasValue && n.At - _ended.Value > GiveUp + TimeSpan.FromMinutes(s.StandbyAfterGameMinutes)) _ended = null;

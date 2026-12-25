@@ -8,9 +8,9 @@ namespace RogControl.Tests
     // When standby memory is cleaned (Services/StandbyRules.cs): never the whole list during a game.
     public class StandbyRulesTests
     {
-        static StandbyNow At(double minutes, bool game = false, bool busy = false, double idle = 0, long standby = 8000, long free = 300, long low = 500)
+        static StandbyNow At(double minutes, bool game = false, bool busy = false, double idle = 0, long standby = 8000, long free = 300)
         {
-            return new StandbyNow { At = TimeSpan.FromMinutes(minutes), Game = game, Busy = busy, IdleSeconds = idle * 60, StandbyMb = standby, FreeMb = free, LowMb = low };
+            return new StandbyNow { At = TimeSpan.FromMinutes(minutes), Game = game, Busy = busy, IdleSeconds = idle * 60, StandbyMb = standby, FreeMb = free };
         }
 
         static AppSettings All() { return new AppSettings { StandbyAfterGame = true, StandbyIdle = true, StandbyInGame = true }; }
@@ -69,25 +69,28 @@ namespace RogControl.Tests
         }
 
         [Fact]
-        public void DuringAGame_OnlyTheLowPriorityPart_AtMostEvery15Minutes()
+        public void DuringAGame_NeverTheWholeList_AndLessOftenWhenItFreesLittle()
         {
             var r = new StandbyRules();
             // Idle for hours (a game controller is no input for Windows): still never the whole list.
             for (double m = 0; m < 120; m += 0.05)
                 Assert.NotEqual(StandbyClean.All, r.Decide(All(), At(m, game: true, idle: 200)));
             r = new StandbyRules();
-            Assert.Equal(StandbyClean.LowPriority, r.Decide(All(), At(0, game: true)));
+            Assert.Equal(StandbyClean.NotTheGame, r.Decide(All(), At(0, game: true)));
+            r.InGameFreed(3000);
             Assert.Equal(StandbyClean.None, r.Decide(All(), At(14.9, game: true)));
-            Assert.Equal(StandbyClean.LowPriority, r.Decide(All(), At(15, game: true)));
+            Assert.Equal(StandbyClean.NotTheGame, r.Decide(All(), At(15, game: true)));
+            r.InGameFreed(40);
+            Assert.Equal(StandbyClean.None, r.Decide(All(), At(74, game: true)));
+            Assert.Equal(StandbyClean.NotTheGame, r.Decide(All(), At(75, game: true)));
         }
 
         [Fact]
-        public void DuringAGame_NeedsLittleFreeMemoryAndSomethingToTake()
+        public void DuringAGame_NeedsLittleFreeMemoryAndEnoughStandby()
         {
             var r = new StandbyRules();
             Assert.Equal(StandbyClean.None, r.Decide(All(), At(0, game: true, free: 4000)));
             Assert.Equal(StandbyClean.None, r.Decide(All(), At(0, game: true, standby: 500)));
-            Assert.Equal(StandbyClean.None, r.Decide(All(), At(0, game: true, low: 10)));
             Assert.Equal(StandbyClean.None, r.Decide(new AppSettings { StandbyAfterGame = true, StandbyIdle = true }, At(0, game: true)));
         }
 
@@ -111,7 +114,7 @@ namespace RogControl.Tests
             var s = All();
             s.StandbyIdle = false;
             var r = new StandbyRules();
-            r.Decide(s, At(0, game: true, low: 0));
+            r.Decide(s, At(0, game: true));
             // Switched off while the game still runs: RogControl no longer sees it.
             s.GameDetectionEnabled = false;
             for (double m = 1; m < 90; m++) Assert.Equal(StandbyClean.None, r.Decide(s, At(m)));

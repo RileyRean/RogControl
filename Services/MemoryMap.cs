@@ -19,13 +19,15 @@ namespace RogControl.Services
         public long Total;
         public DateTime At;
         public List<MapGroup> Groups = new List<MapGroup>();
+        // Every file with a name; only when asked for (then without Groups).
+        public List<MapFile> Files = new List<MapFile>();
     }
 
     // Finds out what is in standby memory, the way Sysinternals RAMMap and MemInfo do: Windows describes every page of memory
     // (NtQuerySystemInformation, Superfetch class), and its FileInfo driver knows the names of the files. Only reads, also in dry
     // run; no driver of its own. The calls follow MemInfo by Pavel Yosifovich and Alex Ionescu (github.com/zodiacon/WindowsInternals,
     // MIT). They are not documented by Microsoft, so every step may fail on a new Windows version and then says so.
-    // Runs only when the user asks: it takes a few seconds and up to a few hundred MB for a moment.
+    // Runs when the user asks, and before a clean-up during a game: it takes a few seconds and up to a few hundred MB for a moment.
     public static class MemoryMap
     {
         const int SystemSuperfetchInformation = 79, PfnQuery = 6, SourceQuery = 8, RangesQuery = 17;
@@ -61,7 +63,8 @@ namespace RogControl.Services
 
         static int _running;
 
-        public static Task<MapResult> Scan(IEnumerable<string> gameFolders)
+        // filesOnly: just the files, without looking up any program.
+        public static Task<MapResult> Scan(IEnumerable<string> gameFolders, bool filesOnly = false)
         {
             var folders = (gameFolders ?? new string[0]).ToList();
             var done = new TaskCompletionSource<MapResult>();
@@ -69,7 +72,7 @@ namespace RogControl.Services
             {
                 var r = new MapResult { At = DateTime.Now };
                 if (Interlocked.Exchange(ref _running, 1) == 1) { r.Error = "Already looking."; done.SetResult(r); return; }
-                try { Run(r, folders); }
+                try { Run(r, folders, filesOnly); }
                 catch (Exception ex) { r.Error = NotReadable; Log.Warn("Memory map: " + ex); }
                 finally
                 {
@@ -86,7 +89,7 @@ namespace RogControl.Services
 
         const string NotReadable = "Windows did not let RogControl read this. The log has the reason.";
 
-        static void Run(MapResult r, List<string> gameFolders)
+        static void Run(MapResult r, List<string> gameFolders, bool filesOnly)
         {
             var watch = Stopwatch.StartNew();
             bool was, haveDebug = false;
@@ -101,9 +104,10 @@ namespace RogControl.Services
                 if (!Pages(ranges, count)) { r.Error = NotReadable; return; }
                 var names = FileNames(count.Files.Keys);
                 r.NoNames = names.Count == 0 && count.Files.Count > 0;
-                var programs = Programs();
                 r.Total = count.Total;
-                r.Groups = MemoryMapRules.Groups(count, names, k => { string n; return programs.TryGetValue(k, out n) ? n : ProgramName(k); }, gameFolders, 12);
+                var programs = filesOnly ? null : Programs();
+                if (filesOnly) r.Files = MemoryMapRules.Files(count, names);
+                else r.Groups = MemoryMapRules.Groups(count, names, k => { string n; return programs.TryGetValue(k, out n) ? n : ProgramName(k); }, gameFolders, 12);
                 Log.Info("Memory map: " + (r.Total >> 20) + " MB standby, " + count.Files.Count + " files, " + names.Count + " with a name, in " + watch.ElapsedMilliseconds + " ms");
             }
             finally { if (haveDebug && !was) StandbyMemory.RtlAdjustPrivilege(DebugPrivilege, false, false, out was); }

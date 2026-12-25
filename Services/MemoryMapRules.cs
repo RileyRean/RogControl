@@ -195,11 +195,20 @@ namespace RogControl.Services
             if (c.Shared > 0) get(MapKind.Shared, "").Bytes = c.Shared;
             if (c.FileSystem > 0) get(MapKind.FileSystem, "").Bytes = c.FileSystem;
             if (c.System > 0) get(MapKind.System, "").Bytes = c.System;
-            // One file can have several keys (its data and its program code).
-            foreach (var g in groups.Values)
-                g.Files = g.Files.GroupBy(f => f.Path, StringComparer.OrdinalIgnoreCase).Select(x => new MapFile { Path = x.First().Path, Bytes = x.Sum(f => f.Bytes) })
-                    .OrderByDescending(f => f.Bytes).Take(filesPerGroup).ToList();
+            foreach (var g in groups.Values) g.Files = Merge(g.Files).Take(filesPerGroup).ToList();
             return groups.Values.OrderByDescending(g => g.Bytes).ToList();
+        }
+
+        // Every file with a name, the biggest first.
+        public static List<MapFile> Files(MapCount c, Dictionary<ulong, string> fileNames)
+        {
+            return Merge(c.Files.Where(f => fileNames.ContainsKey(f.Key)).Select(f => new MapFile { Path = fileNames[f.Key], Bytes = f.Value })).ToList();
+        }
+
+        // One file can have several keys (its data and its program code).
+        static IEnumerable<MapFile> Merge(IEnumerable<MapFile> files)
+        {
+            return files.GroupBy(f => f.Path, StringComparer.OrdinalIgnoreCase).Select(x => new MapFile { Path = x.First().Path, Bytes = x.Sum(f => f.Bytes) }).OrderByDescending(f => f.Bytes);
         }
 
         // "9.2 GB", "340 MB"
