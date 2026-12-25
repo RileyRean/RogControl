@@ -131,6 +131,7 @@ namespace RogControl
                         + Loc.T(stock ? "Nothing raised by RogControl was active, so look for another program that changes the GPU clocks." : "What was active is not stable: go one suggestion back or lower the clocks a little.");
                 case GpuTestRules.Hot: return Loc.F("Stopped at {0} °C. No errors until then.", GpuTestRules.MaxTemp);
                 case GpuTestRules.Changed: return Loc.T("Stopped, because the GPU settings changed during the test. No errors until then.");
+                case GpuTestRules.Battery: return Loc.T("Stopped, because the charger was unplugged. No errors until then.");
                 case GpuTestRules.Running: return Loc.T("The PC or RogControl went down during the last test. If the PC froze or restarted, what was active is not stable.");
                 case GpuTestRules.Stopped: return r.Beside ? Loc.F("No errors in {0}.", Time(r.Seconds)) : Loc.T("Stopped. No errors until then.");
             }

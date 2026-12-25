@@ -42,7 +42,7 @@ namespace RogControl.Services
 
         public static string StartBoostTest()
         {
-            if (Active) return "A test is already running.";
+            if (Active || GpuTest.Active) return "A test is already running.";
             string why = CannotCompareBoost();
             if (why != null) return why;
             Run(BoostJob, token =>

@@ -27,7 +27,7 @@ namespace RogControl.Services
 
         public static string StartCompare()
         {
-            if (Active) return "A test is already running.";
+            if (Active || GpuTest.Active) return "A test is already running.";
             string why = CannotCompare();
             if (why != null) return why;
             var t = Results.Tune;
@@ -55,7 +55,7 @@ namespace RogControl.Services
         static void EndCompare(TuneSession t)
         {
             if (!t.Comparing) return;
-            t.Comparing = false;
+            t.Comparing = t.ComparingResults = false;
             Save();
         }
 
@@ -84,7 +84,9 @@ namespace RogControl.Services
                     bool atResults = run == 1;
                     string head = CompareJob + ", run " + (run + 1) + " of 3 (" + (atResults ? "undervolted" : "at 0") + "): ";
                     // Saved before the values are sent, like a test step (Init).
+                    token.ThrowIfCancellationRequested();
                     t.Comparing = true;
+                    t.ComparingResults = atResults;
                     t.RunningSince = DateTime.Now;
                     t.RunningBootUtc = TuningGuard.BootUtc;
                     if (atResults) TuningGuard.Testing("all results together");
@@ -144,6 +146,8 @@ namespace RogControl.Services
                         c.Checking = true;
                         TuneRules.Fail(t, c, value, err + " with every result active");
                         t.Finished = false;
+                        // An older comparison was made with the value that has just failed.
+                        t.Compare = null;
                         return "core " + (c.Core + 1) + " failed at " + value + " (" + err + ") and now gets " + c.Final + ". Press Continue to check it again";
                     }
                     return check();

@@ -75,6 +75,8 @@ namespace RogControl.Services
         public DateTime? RunningBootUtc { get; set; }
         // The comparison with 0 is running: all results may be active together.
         public bool Comparing { get; set; }
+        // The part of it with all results active, not one at 0.
+        public bool ComparingResults { get; set; }
         public TuneCompare Compare { get; set; }
         public bool WaitingAfterCrash { get; set; }
         public bool Finished { get; set; }
@@ -130,6 +132,21 @@ namespace RogControl.Services
             if (value >= c.Stable) { c.Done = true; c.Final = null; return; }
             if (t.Refine && c.Step > 1) { c.Step = 1; return; }
             Finish(t, c);
+        }
+
+        // The PC went down with all results active together. No single core can be blamed, so every result becomes less negative
+        // and has to pass the final check again.
+        public static void FailTogether(TuneSession t)
+        {
+            foreach (var c in t.Cores.Where(x => x.Final < 0))
+            {
+                int was = c.Final.Value;
+                c.Final = Math.Min(0, was + CheckBackOff);
+                c.Checked = c.Checking = c.ReachedFloor = false;
+                c.Last = "the PC went down with all results active (" + was + " here) -> now " + c.Final;
+            }
+            t.Compare = null;
+            t.Finished = false;
         }
 
         // Ends the search of a core after a failure: the last passed value plus the safety margin.

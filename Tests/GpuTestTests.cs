@@ -53,6 +53,16 @@ namespace RogControl.Tests
             Assert.All(Enumerable.Range(0, 180).Where(GpuTestRules.Settled), s => Assert.Equal(1, GpuTestRules.Share(s)));
         }
 
+        [Theory]
+        [InlineData(25, 0.15)]
+        [InlineData(25, 0.05)]
+        [InlineData(75, 0.6)]
+        public void Rest_GivesTheAskedShareWhateverAPieceTakes(double worked, double share)
+        {
+            Assert.Equal(share, worked / (worked + GpuTestRules.Rest(worked, share)), 6);
+            Assert.Equal(0, GpuTestRules.Rest(worked, 1));
+        }
+
         [Fact]
         public void Program_RoundsTheSameWayOnEveryGpu()
         {

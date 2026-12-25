@@ -35,7 +35,7 @@ namespace RogControl.Services
     // run at stock is needed first.
     public static class GpuTestRules
     {
-        public const string Running = "running", Passed = "passed", Wrong = "wrong", DriverStopped = "driver", Stopped = "stopped", Hot = "hot", Changed = "changed", Failed = "failed";
+        public const string Running = "running", Passed = "passed", Wrong = "wrong", DriverStopped = "driver", Stopped = "stopped", Hot = "hot", Changed = "changed", Battery = "battery", Failed = "failed";
         public const int Threads = 256, Blocks = 2048;
         // The driver slows the GPU down before this; a test that gets here is not cooled well enough to go on.
         public const int MaxTemp = 92;
@@ -50,6 +50,10 @@ namespace RogControl.Services
             int s = second % 80;
             return s < 40 ? 1 : s < 50 ? 0.6 : s < 60 ? 0.35 : s < 70 ? 0.15 : s % 2 == 0 ? 1 : 0.05;
         }
+
+        // How long the GPU rests after working for 'worked' ms, so that it works 'share' of the time. Worked out from the time a
+        // piece really took: one piece is already longer than a small share of a short window.
+        public static double Rest(double worked, double share) { return share >= 1 ? 0 : worked / Math.Max(0.01, share) - worked; }
 
         // Readings for the averages: flat out, once clock and power have settled.
         public static bool Settled(int second) { int s = second % 80; return s >= 6 && s < 40; }

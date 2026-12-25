@@ -94,7 +94,7 @@ namespace RogControl.Services
             while (!_end)
             {
                 var window = Stopwatch.StartNew();
-                double busy = WindowMs * _permille / 1000;
+                double share = _permille / 1000.0, busy = WindowMs * share;
                 do
                 {
                     Piece(function, buffer, rounds);
@@ -105,8 +105,9 @@ namespace RogControl.Services
                 }
                 while (!_end && window.Elapsed.TotalMilliseconds < busy);
                 if (said.ElapsedMilliseconds >= 500) { output.WriteLine("at " + checks); said.Restart(); }
-                double rest = WindowMs - window.Elapsed.TotalMilliseconds;
-                if (_permille < 1000 && rest > 1) Thread.Sleep((int)rest);
+                // Never so long that the parent takes the silence for a hung GPU, or a new share waits.
+                double rest = Math.Min(1000, GpuTestRules.Rest(window.Elapsed.TotalMilliseconds, share));
+                if (rest >= 1) Thread.Sleep((int)rest);
             }
         }
 

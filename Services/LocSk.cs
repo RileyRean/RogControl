@@ -153,6 +153,7 @@ namespace RogControl.Services
             ["What was active is not stable: go one suggestion back or lower the clocks a little."] = "To, čo bolo aktívne, nie je stabilné: vráťte sa o jeden návrh späť alebo trochu znížte frekvencie.",
             ["Stopped at {0} °C. No errors until then."] = "Zastavené pri {0} °C. Dovtedy bez chýb.",
             ["Stopped, because the GPU settings changed during the test. No errors until then."] = "Zastavené, lebo sa počas testu zmenili nastavenia GPU. Dovtedy bez chýb.",
+            ["Stopped, because the charger was unplugged. No errors until then."] = "Zastavené, lebo bola odpojená nabíjačka. Dovtedy bez chýb.",
             ["The PC or RogControl went down during the last test. If the PC froze or restarted, what was active is not stable."] = "Počas posledného testu spadol počítač alebo RogControl. Ak počítač zamrzol alebo sa reštartoval, to, čo bolo aktívne, nie je stabilné.",
             ["No errors in {0}."] = "Bez chýb za {0}.",
             ["Stopped. No errors until then."] = "Zastavené. Dovtedy bez chýb.",

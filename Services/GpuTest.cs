@@ -46,13 +46,18 @@ namespace RogControl.Services
             catch (Exception ex) { Log.Warn("GPU test results not saved: " + ex.Message); }
         }
 
+        // The firmware is asked too: DgpuOff follows only after the switch, when the test has already lost the GPU.
+        static bool GpuOff() { return _e.Power.DgpuOff || (_e.Acpi.IsOpen && _e.Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1); }
+
+        static bool OnBattery() { return _e.Battery.Present && !_e.Battery.OnAc; }
+
         // Null = a test can start.
         public static string CannotStart()
         {
             if (_e == null || _active) return Loc.T("A GPU test is already running.");
             if (CoreTuner.Active) return Loc.T("A processor test is running. Stop it first.");
-            if (_e.Power.DgpuOff || (_e.Acpi.IsOpen && _e.Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1)) return Loc.T("The GPU is off (Eco).");
-            if (_e.Battery.Present && !_e.Battery.OnAc) return Loc.T("Plug in the charger first: on battery the GPU does not reach its clocks.");
+            if (GpuOff()) return Loc.T("The GPU is off (Eco).");
+            if (OnBattery()) return Loc.T("Plug in the charger first: on battery the GPU does not reach its clocks.");
             return null;
         }
 
@@ -157,7 +162,7 @@ namespace RogControl.Services
                                 if (_stop) return GpuTestRules.Stopped;
                                 _why = error;
                                 // Before the first result it is no verdict about the voltage.
-                                return !ready || _e.Power.DgpuOff ? GpuTestRules.Failed : GpuTestRules.DriverStopped;
+                                return !ready || GpuOff() ? GpuTestRules.Failed : GpuTestRules.DriverStopped;
                             }
                         }
                         if (_stop) return GpuTestRules.Stopped;
@@ -167,13 +172,14 @@ namespace RogControl.Services
                         r.Seconds = Seconds = second;
                         if (second >= Length) return GpuTestRules.Passed;
                         if (TuningGuard.GpuTuning != r.Tuning) return GpuTestRules.Changed;
+                        if (OnBattery()) return GpuTestRules.Battery;
                         if (_e.GpuTemp >= GpuTestRules.MaxTemp) return GpuTestRules.Hot;
                         double now = Beside ? GpuTestRules.BesideShare : GpuTestRules.Share(second);
                         if (now != share) { p.StandardInput.WriteLine("share " + now.ToString(CultureInfo.InvariantCulture)); p.StandardInput.Flush(); share = now; }
                         Look(r, second, seen);
                     }
                 }
-                catch (IOException) { _why = "the test program ended"; return ready ? GpuTestRules.DriverStopped : GpuTestRules.Failed; }
+                catch (IOException) { _why = "the test program ended"; return ready && !GpuOff() ? GpuTestRules.DriverStopped : GpuTestRules.Failed; }
                 finally
                 {
                     try { p.StandardInput.Close(); } catch (IOException) { }
