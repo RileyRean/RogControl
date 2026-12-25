@@ -21,6 +21,21 @@ namespace RogControl.Tests
         }
 
         [Fact]
+        public void A_crash_with_all_results_active_makes_every_result_less_negative()
+        {
+            var t = new TuneSession { Finished = true, Compare = new TuneCompare() };
+            foreach (int? final in new int?[] { -30, -1, 0, null }) t.Cores.Add(new CoreTune { Done = true, Final = final, Checked = true, ReachedFloor = true });
+            TuneRules.FailTogether(t);
+            Assert.Equal(new int?[] { -28, 0, 0, null }, t.Cores.Select(c => c.Final));
+            Assert.False(t.Finished);
+            Assert.Null(t.Compare);
+            Assert.True(TuneRules.NeedsCheck(t.Cores[0]));
+            Assert.False(t.Cores[0].ReachedFloor);
+            // At 0, the factory setting, there is nothing left to check.
+            Assert.DoesNotContain(t.Cores.Skip(1), TuneRules.NeedsCheck);
+        }
+
+        [Fact]
         public void BestCores_are_none_without_a_ranking()
         {
             Assert.Empty(BestIndexes());

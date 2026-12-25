@@ -78,7 +78,7 @@ namespace RogControl.Services
             if (!s.GpuCurveEnabled || !TuningGuard.GpuCurveActive) return;
             s.GpuCurveEnabled = false;
             ConfigService.Save(s);
-            _note = Status = _why = Loc.T("Switched off, because Windows restarted the graphics driver while the curve was active. A too low voltage causes that. Lower the clocks a little before you switch it on again.");
+            _note = Status = _why = Loc.T(GpuDriverWatch.ByTest ? "Switched off, because the GPU test found an error. Go one suggestion back or lower the clocks a little." : "Switched off, because Windows restarted the graphics driver while the curve was active. A too low voltage causes that. Lower the clocks a little before you switch it on again.");
         }
 
         static string NeedsGuard { get { return Loc.T("Turn the crash guard on in Tuning, Safety first: without it a curve that crashes the PC would be sent again at the next start."); } }
@@ -118,8 +118,9 @@ namespace RogControl.Services
             {
                 if (_loadedSince == DateTime.MaxValue) _loadedSince = now;
                 if (now - _loadedSince >= LoadedFor && now - _learnedAt >= LearnEvery) { _learnedAt = now; Run(Learn); return; }
-                // The voltage of the untouched GPU, for the suggested curves.
-                if (now - _loadedSince >= LoadedFor && _stock != null && !TuningGuard.GpuCurveActive && now - _loadAt >= LoadEvery) { _loadAt = now; Run(SeeLoad); return; }
+                // The voltage of the untouched GPU, for the suggested curves. The GPU test draws more power than a game, so its
+                // voltage is lower and would make the curves too slow.
+                if (now - _loadedSince >= LoadedFor && _stock != null && !(GpuTest.Active && !GpuTest.Beside) && !TuningGuard.GpuCurveActive && now - _loadAt >= LoadEvery) { _loadAt = now; Run(SeeLoad); return; }
             }
             else _loadedSince = DateTime.MaxValue;
 

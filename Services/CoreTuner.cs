@@ -85,11 +85,19 @@ namespace RogControl.Services
                 if (t != null && (t.Cores == null || t.History == null)) { Log.Warn("CPU test: the saved Curve Optimizer test is incomplete and was dropped."); Results.Tune = t = null; }
                 if (t != null && t.Comparing)
                 {
-                    // The crash guard asks about a crash, as for values from the settings; here only values left on the CPU matter.
-                    if (!(t.RunningBootUtc.HasValue && TuningGuard.OtherBoot(t.RunningBootUtc.Value, t.RunningSince))) ResetAfterAbort();
-                    t.Comparing = false;
+                    bool down = t.RunningBootUtc.HasValue && TuningGuard.OtherBoot(t.RunningBootUtc.Value, t.RunningSince);
+                    // Values may still be on the CPU.
+                    if (!down) ResetAfterAbort();
                     LastJob = CompareJob;
-                    Status = "The comparison with 0 was interrupted. If the PC crashed, use less negative values.";
+                    if (down && t.ComparingResults && TuningGuard.LastStop != CrashCause.None)
+                    {
+                        TuneRules.FailTogether(t);
+                        t.WaitingAfterCrash = true;
+                        Status = "The PC went down while all results were active together. Every result is now " + TuneRules.CheckBackOff + " points less negative. Press Continue when you are ready" + (t.FinalCheck && t.Mode != "verify" ? " to check them again." : ".");
+                    }
+                    else Status = "The comparison with 0 was interrupted.";
+                    t.Comparing = t.ComparingResults = false;
+                    lock (Results) t.History.Add(DateTime.Now.ToString("HH:mm:ss") + "  " + Status);
                     Log.Warn("CPU test: " + Status);
                     Save();
                 }
@@ -183,7 +191,7 @@ namespace RogControl.Services
         {
             Stop();
             var t = Results.Tune;
-            if (t != null && (t.RunningCore.HasValue || t.Comparing)) { t.RunningCore = null; t.Comparing = false; Save(); }
+            if (t != null && (t.RunningCore.HasValue || t.Comparing)) { t.RunningCore = null; t.Comparing = t.ComparingResults = false; Save(); }
         }
 
         // Called at exit: stops a running job and waits a little for it to put the values back.
@@ -230,7 +238,7 @@ namespace RogControl.Services
 
         public static string StartScan(double secondsPerCore)
         {
-            if (Active) return "A test is already running.";
+            if (Active || GpuTest.Active) return "A test is already running.";
             secondsPerCore = Math.Max(10, Math.Min(300, secondsPerCore));
             Run("Single-core boost test", token =>
             {
@@ -274,7 +282,7 @@ namespace RogControl.Services
 
         public static string StartAllCore(double seconds)
         {
-            if (Active) return "A test is already running.";
+            if (Active || GpuTest.Active) return "A test is already running.";
             seconds = Math.Max(20, Math.Min(1800, seconds));
             Run("All-core test", token =>
             {
@@ -361,7 +369,7 @@ namespace RogControl.Services
 
         public static string StartTune(TuneSession setup, bool fromSettings)
         {
-            if (Active) return "A test is already running.";
+            if (Active || GpuTest.Active) return "A test is already running.";
             var s = _e.Settings;
             string why = CannotTune(s);
             if (why != null) return why;
@@ -400,7 +408,7 @@ namespace RogControl.Services
 
         public static string Continue()
         {
-            if (Active) return "A test is already running.";
+            if (Active || GpuTest.Active) return "A test is already running.";
             var t = Results.Tune;
             if (t == null || t.Finished) return "There is no unfinished Curve Optimizer test.";
             string why = CannotTune(_e.Settings, t);
@@ -720,7 +728,7 @@ namespace RogControl.Services
 
         public static string ExtendBelow(int newFloor)
         {
-            if (Active) return "A test is already running.";
+            if (Active || GpuTest.Active) return "A test is already running.";
             var t = Results.Tune;
             if (t == null) return "There is no Curve Optimizer test to go on with.";
             if (t.WaitingAfterCrash) return "The test is waiting after a crash: press Continue first.";
