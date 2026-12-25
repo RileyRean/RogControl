@@ -257,6 +257,35 @@ namespace RogControl.Tests
             Assert.False(c.FullFansOn);
         }
 
+        // The old interface refuses full speed but says yes to 'off' the whole time: the new one, which switched it on, must end it.
+        [Fact]
+        public void LenovoFullFansEndWhereTheyWereSwitchedOn()
+        {
+            var st = new LenovoState();
+            var fw = Lenovo(st);
+            int full = 0;
+            fw.On["LENOVO_FAN_METHOD.Fan_Set_FullSpeed"] = a => Done;
+            fw.On["LENOVO_OTHER_METHOD.GetFeatureValue"] = a => Convert.ToInt64(a["IDs"]) == MakerLenovo.FullSpeed ? R("Value", (uint)full) : null;
+            fw.On["LENOVO_OTHER_METHOD.SetFeatureValue"] = a => { full = Convert.ToInt32(a["value"]); return Done; };
+            var c = Open(fw, Legion);
+            Assert.True(c.SetFullFans(true, Allowed(), false));
+            Assert.Equal(1, full);
+            Assert.True(c.Undo());
+            Assert.Equal(0, full);
+            Assert.False(c.FullFansOn);
+        }
+
+        [Fact]
+        public void HandingBackSaysWhenTheLaptopKeepsTheMode()
+        {
+            var st = new LenovoState { Mode = 2 };
+            var c = Open(Lenovo(st), Legion);
+            c.Tick(MakerMode.Quiet, true, true, Allowed(), false);
+            Assert.Equal(1, st.Mode);
+            st.Refuse = true;
+            Assert.False(c.Undo());
+        }
+
         // ---------- HP ----------
 
         sealed class HpCall { public uint Command, Type; public byte[] Data; public string Method; }

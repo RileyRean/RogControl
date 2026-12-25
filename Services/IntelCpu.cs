@@ -235,7 +235,9 @@ namespace RogControl.Services
         // Back to what the maker had set, normally 0.
         public string ResetVoltage()
         {
-            // Not known when nothing was sent since RogControl started; then 0, the processor's own voltage.
+            // Nothing of RogControl's is on the processor: a 0 would only remove an undervolt the maker or the BIOS has set.
+            if (CanUndervolt && !_beforeKnown && !TuningGuard.CurveActive) return null;
+            // Sent before RogControl restarted: the maker's values are not known any more; then 0, the processor's own voltage.
             string r = SetVoltage(_beforeKnown ? _coreBefore : 0, _beforeKnown ? _cacheBefore : 0);
             if (r == null) TuningGuard.CurveSent(TuningGuard.AllCores, 0, true);
             return r;

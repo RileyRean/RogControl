@@ -91,11 +91,8 @@ namespace RogControl.Services
             // Read the crash-guard marker before anything can apply (and so overwrite) it.
             if (TuningGuard.SuspectedCrash) Log.Info("What was active at the crash stays off until the crash guard is answered in Tuning, Safety");
             // Processor limits left in the power plan by a session that did not end normally. The power mode sets its own again.
-            if (WindowsPower.CpuChanged)
-            {
-                if (Settings.DryRun) Log.Info("[DRYRUN] Processor limits of the last session are still in the Windows power plan; would put your own values back");
-                else WindowsPower.RestoreCpu();
-            }
+            // Undoing RogControl's own write, so also in dry run.
+            if (WindowsPower.CpuChanged) WindowsPower.RestoreCpu();
             Acpi.TryOpen();
             FnKeyService.ApplyLater(Settings, Acpi, "at start");
             BoostGuard.RecoverTest();
@@ -525,9 +522,9 @@ namespace RogControl.Services
             try { Maker.Undo(); } catch (Exception ex) { Log.Warn("Laptop's own control at exit: " + ex.Message); }
             try { WinKeyLock.Stop(); RogKey.Stop(); } catch { }
             try { KeyboardTimeout.Stop(); } catch { }
-            try { FpsMonitor.Stop(); if (!Settings.DryRun) GameCcd.Release(); } catch { }
+            try { FpsMonitor.Stop(); GameCcd.Release(); } catch { }
             try { Clamshell.Restore(); } catch { }
-            try { Power.RestoreEnergySaver(Settings.DryRun, "at exit"); } catch { }
+            try { Power.RestoreEnergySaver("at exit"); } catch { }
             try
             {
                 if (VisualEffects.ReducedByUs)
@@ -537,10 +534,10 @@ namespace RogControl.Services
                 }
             }
             catch { }
-            try { Power.RestoreCpu(Settings, Settings.DryRun); } catch { }
+            try { Power.RestoreCpu(Settings); } catch { }
             try { Power.RestoreGpu(Settings.DryRun, Acpi); } catch { }
             try { if (Settings.DisplayEnabled) Display.RestoreMax(Settings.DryRun); } catch { }
-            try { BoostGuard.RestoreOnExit(Settings.DryRun, Power.Applied); } catch { }
+            try { BoostGuard.RestoreOnExit(Power.Applied); } catch { }
             Sensors.Dispose();
             RyzenSmu.Close();
             IntelCpu.Close();

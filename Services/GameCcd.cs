@@ -66,8 +66,9 @@ namespace RogControl.Services
                     _dry = dry;
                     Say("");
                 }
-                // Mostly games that ended; one that only no longer counts as a game may use all cores again. Dry run changes nothing.
-                if (!dry) ReleaseLocked(g => g.Value.Choice != choice || !pids.Contains(g.Key));
+                // Mostly games that ended; one that only no longer counts as a game may use all cores again. Dry run takes every
+                // game back: that only undoes RogControl's own change.
+                ReleaseLocked(g => dry || g.Value.Choice != choice || !pids.Contains(g.Key));
                 foreach (int k in Games.Where(g => !g.Value.Ours && !pids.Contains(g.Key)).Select(g => g.Key).ToList()) Games.Remove(k);
                 if (Games.Count == 0) Say("");
                 if (choice == 0) return;
