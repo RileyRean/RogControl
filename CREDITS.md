@@ -48,7 +48,7 @@ The licenses below were read from each project's LICENSE or COPYING file in Dece
 
 ## Data sources
 
-- AMD's CPPC registers (`MSR_AMD_CPPC_CAP1`) for the chip quality table, as documented by AMD and used in the Linux `amd-pstate` driver.
+- AMD's CPPC registers (`MSR_AMD_CPPC_CAP1`) for the chip quality table and the step sizes of the Curve Optimizer test, as documented by AMD and used in the Linux `amd-pstate` driver.
 - Core kinds (P-core, E-core): CPUID leaf 0x80000026 (AMD) and 0x1A (Intel), decoded as in the Linux kernel (`arch/x86/kernel/cpu/topology_common.c`).
 - Windows' preferred-core ranking from `GetSystemCpuSetInformation` (SchedulingClass) and the Kernel-Processor-Power event 55.
 - Event numbers and keyword of the frame events (DXGI and the graphics kernel): [PresentMon](https://github.com/GameTechDev/PresentMon) (Intel, MIT). No code from it is included.

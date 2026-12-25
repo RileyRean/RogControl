@@ -53,6 +53,7 @@
     <Compile Include="../Services/StandbyFiles.cs" Link="Product/StandbyFiles.cs" />
     <Compile Include="../Services/MemoryMapRules.cs" Link="Product/MemoryMapRules.cs" />
     <Compile Include="../Services/SupportRules.cs" Link="Product/SupportRules.cs" />
+    <Compile Include="../Services/TuneRules.cs" Link="Product/TuneRules.cs" />
     <Compile Include="../Services/TempFilter.cs" Link="Product/TempFilter.cs" />
   </ItemGroup>
 </Project>

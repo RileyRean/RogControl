@@ -92,7 +92,9 @@ namespace RogControl
         readonly RadioButton _fromZero = new RadioButton { Content = "Start at 0 on every core (recommended)", GroupName = "TuneStart", Margin = new Thickness(0, 8, 0, 0) };
         readonly RadioButton _fromSettings = new RadioButton { Content = "Start at my Curve Optimizer settings (Tuning, Processor)", GroupName = "TuneStart", Margin = new Thickness(0, 2, 0, 0) };
         readonly CheckBox _refine = Ui.Check("After the first failure, go on in single steps from the last value that passed");
-        readonly RadioButton _loadBuiltin = new RadioButton { Content = "Built-in load (light, AVX and cache phases with short idle pauses; checks every result)", GroupName = "TuneLoad", Margin = new Thickness(0, 4, 0, 0) };
+        readonly CheckBox _useQuality = Ui.Check("Use the factory ranking of the cores (CPPC): smaller steps and a longer final check for the best cores");
+        readonly CheckBox _finalCheck = Ui.Check("Check every result once more at the end, with short bursts of work from idle, and compare the speed with 0");
+        readonly RadioButton _loadBuiltin = new RadioButton { Content = "Built-in load (light, AVX, cache and burst phases with idle pauses; checks every result)", GroupName = "TuneLoad", Margin = new Thickness(0, 4, 0, 0) };
         readonly RadioButton _loadYc = new RadioButton { Content = "y-cruncher stress test (download it with the button below, or pick a binary you have)", GroupName = "TuneLoad", Margin = new Thickness(0, 2, 0, 0) };
         readonly TextBox _ycPath = new TextBox { MinWidth = 300, Margin = new Thickness(0, 0, 8, 0), VerticalContentAlignment = VerticalAlignment.Center };
         readonly Button _ycDownload = new Button { Content = "Download y-cruncher" };
@@ -100,7 +102,7 @@ namespace RogControl
         System.Threading.CancellationTokenSource _ycCts;
         readonly TextBlock _estimate = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
         readonly TextBlock _tuneStatus = Ui.Status();
-        readonly TextTable _tuneTable = new TextTable("Core", "CCD", "Last passed", "Testing now", "Tests", "Result", "Notes");
+        readonly TextTable _tuneTable = new TextTable("Core", "CCD", "Quality", "Last passed", "Testing now", "Tests", "Result", "Notes");
         readonly TextBox _tuneLog = new TextBox { Height = 160, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = Ui.Mono, Margin = new Thickness(0, 6, 0, 0) };
         readonly Button _start = new Button { Content = "Start" }, _stop = new Button { Content = "Stop" }, _continue = new Button { Content = "Continue" }, _use = new Button { Content = "Use these results" }, _clear = new Button { Content = "Clear" };
         readonly TextTable _quality = new TextTable("Core", "CCD", "CPPC highest", "Chip rank", "Max clock (estimated)", "Windows preferred", "1-core test max", "Curve Optimizer result", "");
@@ -110,6 +112,9 @@ namespace RogControl
         readonly Button _extendBtn = new Button { Content = "Test these cores further" };
         readonly TextBlock _floorCores = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         readonly Button _scanBtn = new Button { Content = "Single-core boost test" }, _allBtn = new Button { Content = "All-core test" }, _stopTests = new Button { Content = "Stop" };
+        readonly Button _compareBtn = new Button { Content = "Compare power and heat with 0" };
+        readonly TextBlock _compareHead = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
+        readonly TextTable _compare = new TextTable("", "Every core: at 0", "Undervolted", "Difference", "A few cores: at 0", "Undervolted", "Difference");
         int _logCount = -1;
         string _logLast;
         // When a message from a button was shown in the Curve Optimizer status line; the timer leaves it there for a while.
@@ -150,6 +155,8 @@ namespace RogControl
                 _modeVerify,
                 _fromZero,
                 _fromSettings,
+                _useQuality,
+                _finalCheck,
                 Ui.Advanced(Ui.Stack(
                     Ui.Row("Minutes per core and step", _tuneMin, Unit("min")),
                     Ui.Row("Step", _tuneStep),
@@ -168,10 +175,17 @@ namespace RogControl
                     "Test load (built-in or y-cruncher)"),
                 Ui.Advanced(Ui.Note("One core at a time runs a single-thread load at a more negative value while the other cores stay at values that already passed, so a failure points at that core. A step fails on a wrong calculation, a WHEA hardware error in the Windows log, a stalled core, or a freeze or restart of the PC. After a failure the core gets its last passed value plus the safety margin (less negative). Then the next core goes on."),
                     "How the test works"),
+                Ui.Advanced(Ui.Note("The ranking is a hint, the test decides. The best cores already run their high clocks at a low voltage, so they often take less undervolt than the others. RogControl therefore goes down in half steps on the best quarter of the cores, and every core goes as far as its own tests allow. At the end every result is tested again with short bursts from idle, where a too low value often fails, twice as long on the best cores because Windows gives them most of the light work. A core that fails there, or that is more than 2% slower than at 0, gets a value 2 points less negative and is checked again."),
+                    "Core quality and the final check"),
                 _estimate,
                 Ui.Buttons(_start, _stop, _continue, _use, Ui.Danger(_clear)),
                 _tuneTable,
                 Ui.Row("", _floorCores, new TextBlock { Text = "down to", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _extendFloor, _extendBtn),
+                Ui.Buttons(_compareBtn),
+                _compareHead,
+                _compare,
+                Ui.Advanced(Ui.Note("Runs the same load at 0, with all results active, and at 0 again: once on a few cores, about like a game, and once on every core. It takes about 6 to 10 minutes and also runs by itself after a test with the final check. 'Power for the same work' is what the undervolted processor needs for the speed it had at 0. At a power limit the watts stay the same and the clock rises instead, so this line shows the real saving. Watts are the processor's own estimate, without the graphics card, screen and charger losses. The temperature is the average of the hottest sensor."),
+                    "How power and heat are compared"),
                 Ui.Advanced(_tuneLog, "Test log"),
                 _tuneStatus));
             Children.Add(curve);
@@ -220,6 +234,14 @@ namespace RogControl
                 UpdateTune();
             };
 
+            _compareBtn.Click += (s, a) =>
+            {
+                string why = CoreTuner.CannotCompare();
+                if (why != null) { ShowTune(why); return; }
+                if (MessageBox.Show("Compare the results with 0?" + Environment.NewLine + Environment.NewLine + "It takes about 6 to 10 minutes, with every core busy and all results active together. Save your work first and leave the PC alone meanwhile.", "Curve Optimizer test", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+                ShowTune(CoreTuner.StartCompare());
+                UpdateTune();
+            };
             _start.Click += (s, a) => StartTune();
             _stop.Click += (s, a) => CoreTuner.Stop();
             _continue.Click += (s, a) => ShowTune(CoreTuner.Continue());
@@ -234,7 +256,7 @@ namespace RogControl
                 if (MessageBox.Show("Clear the Curve Optimizer test results?", "CPU", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes) CoreTuner.ClearTune();
             };
             foreach (var tb in new[] { _scanSec, _allSec, _tuneMin, _tuneStep, _tuneMargin, _tuneFloor, _ycPath }) tb.LostFocus += (s, a) => { SaveChoices(); UpdateTune(); };
-            foreach (var rb in new System.Windows.Controls.Primitives.ToggleButton[] { _modeFind, _modeVerify, _fromZero, _fromSettings, _refine, _loadBuiltin, _loadYc }) rb.Click += (s, a) => { SaveChoices(); UpdateTune(); };
+            foreach (var rb in new System.Windows.Controls.Primitives.ToggleButton[] { _modeFind, _modeVerify, _fromZero, _fromSettings, _refine, _useQuality, _finalCheck, _loadBuiltin, _loadYc }) rb.Click += (s, a) => { SaveChoices(); UpdateTune(); };
 
             LoadChoices();
             SettingsEvents.Replaced += LoadChoices;
@@ -327,6 +349,8 @@ namespace RogControl
             _tuneMargin.Text = s.CpuTuneMargin.ToString(CultureInfo.InvariantCulture);
             _tuneFloor.Text = s.CpuTuneFloor.ToString(CultureInfo.InvariantCulture);
             _refine.IsChecked = s.CpuTuneRefine;
+            _useQuality.IsChecked = s.CpuTuneUseQuality;
+            _finalCheck.IsChecked = s.CpuTuneFinalCheck;
             _modeFind.IsChecked = !s.CpuTuneVerifyOnly;
             _modeVerify.IsChecked = s.CpuTuneVerifyOnly;
             _fromZero.IsChecked = !s.CpuTuneFromSettings;
@@ -345,8 +369,10 @@ namespace RogControl
             s.CpuTuneStep = (int)D(_tuneStep, 5, 1, 20);
             s.CpuTuneMargin = (int)D(_tuneMargin, 3, 0, 15);
             // '30' and '-30' both mean -30: make the value negative first, then keep it within the undervolt limit.
-            s.CpuTuneFloor = Math.Max(s.UvFloor, -(int)Math.Abs(D(_tuneFloor, -30, -1000, 1000)));
+            s.CpuTuneFloor = Math.Max(s.UvFloor, -(int)Math.Abs(D(_tuneFloor, -50, -1000, 1000)));
             s.CpuTuneRefine = _refine.IsChecked == true;
+            s.CpuTuneUseQuality = _useQuality.IsChecked == true;
+            s.CpuTuneFinalCheck = _finalCheck.IsChecked == true;
             s.CpuTuneVerifyOnly = _modeVerify.IsChecked == true;
             s.CpuTuneFromSettings = _fromSettings.IsChecked == true;
             s.CpuTuneLoad = _loadYc.IsChecked == true ? "ycruncher" : "builtin";
@@ -428,6 +454,8 @@ namespace RogControl
                 YCruncherExe = s.YCruncherExe,
                 StepSize = s.CpuTuneStep,
                 Refine = s.CpuTuneRefine,
+                UseQuality = s.CpuTuneUseQuality && !s.CpuTuneVerifyOnly,
+                FinalCheck = s.CpuTuneFinalCheck,
                 Margin = s.CpuTuneMargin,
                 Floor = s.CpuTuneFloor
             };
@@ -497,6 +525,37 @@ namespace RogControl
                 + " Clocks in GHz; readings every few seconds.";
         }
 
+        void ShowCompare(TuneSession t)
+        {
+            var c = t == null ? null : t.Compare;
+            _compareBtn.IsEnabled = !CoreTuner.Active && t != null && t.Finished && t.Cores.Any(x => x.Final < 0);
+            _compareHead.Visibility = _compare.Visibility = c == null ? Visibility.Collapsed : Visibility.Visible;
+            if (c == null) return;
+            _compareHead.Text = "What the undervolt saves (" + c.At.ToString("yyyy-MM-dd HH:mm") + "). Every core busy: " + TuneRules.CompareText(c.AllZero, c.AllSet);
+            Func<string, Func<LoadSample, double>, string, string, bool, string[]> row = (name, get, format, unit, percent) =>
+            {
+                Func<double, string> v = x => double.IsNaN(x) ? "-" : x.ToString(format, CultureInfo.InvariantCulture) + unit;
+                double az = get(c.AllZero), aset = get(c.AllSet), fz = get(c.FewZero), fset = get(c.FewSet);
+                return new[] { name, v(az), v(aset), TuneRules.Change(az, aset, format, unit, percent), v(fz), v(fset), TuneRules.Change(fz, fset, format, unit, percent) };
+            };
+            var rows = new List<string[]>
+            {
+                row("Power for the same work", s => s == c.AllSet ? TuneRules.SameWorkWatts(c.AllZero, s) : s == c.FewSet ? TuneRules.SameWorkWatts(c.FewZero, s) : s.Watts, "0.0", " W", true),
+                row("Measured power", s => s.Watts, "0.0", " W", true),
+                row("Temperature", s => s.Temp, "0.0", " °C", false),
+                row("CPU clock", s => s.Mhz / 1000, "0.00", " GHz", true),
+                row("Speed (work per second)", s => s.Speed, "0.0", "", true),
+                row("CPU fan", s => s.Fan, "0", " rpm", false)
+            };
+            _compare.SetRows(rows);
+        }
+
+        static string QualityText(CoreTune c)
+        {
+            var q = ChipQuality.Cores.FirstOrDefault(x => x.Core == c.Core);
+            return (q == null || q.Highest < 0 ? "-" : "#" + q.Rank) + (c.Best ? " best" : "");
+        }
+
         void UpdateTune()
         {
             var t = CoreTuner.Results.Tune;
@@ -514,10 +573,13 @@ namespace RogControl
             var s = _e.Settings;
             int n = CpuTopology.Cores.Count;
             int floor = Math.Max(s.UvFloor, Math.Min(0, s.CpuTuneFloor)); // as the test will use it
-            int steps = s.CpuTuneVerifyOnly ? 1 : Math.Max(1, (int)Math.Ceiling(-floor / (double)Math.Max(1, s.CpuTuneStep)));
-            double hours = n * s.CpuTuneMinutes / 60.0;
-            _estimate.Text = "One round over " + n + " cores takes about " + hours.ToString("0.0", CultureInfo.InvariantCulture) + " h"
-                + (s.CpuTuneVerifyOnly ? "." : "; going from " + (s.CpuTuneFromSettings ? "your settings" : "0") + " down to " + floor + " in steps of " + s.CpuTuneStep + " needs up to " + steps + " rounds (about " + (hours * steps).ToString("0", CultureInfo.InvariantCulture) + " h), plus single steps after failures. Cores that fail early drop out, so it is usually much shorter.")
+            var best = s.CpuTuneUseQuality ? TuneRules.BestCores(CpuTopology.Cores.Select(c => ChipQuality.Cores.Where(q => q.Core == c.Index).Select(q => q.Highest).DefaultIfEmpty(-1).First()).ToList()) : new List<bool>();
+            Func<int, bool> isBest = i => i < best.Count && best[i];
+            double round = n * s.CpuTuneMinutes / 60.0;
+            double check = s.CpuTuneFinalCheck ? Enumerable.Range(0, n).Sum(i => TuneRules.CheckMinutes(s.CpuTuneMinutes, isBest(i)) + 0.5) / 60.0 : 0;
+            double most = check + Enumerable.Range(0, n).Sum(i => Math.Ceiling(-floor / (double)TuneRules.StepFor(s.CpuTuneStep, isBest(i)))) * s.CpuTuneMinutes / 60.0;
+            _estimate.Text = "One round over " + n + " cores takes about " + round.ToString("0.0", CultureInfo.InvariantCulture) + " h"
+                + (s.CpuTuneVerifyOnly ? "." : "; going from " + (s.CpuTuneFromSettings ? "your settings" : "0") + " all the way down to " + floor + (check > 0 ? " with the final check (" + check.ToString("0.0", CultureInfo.InvariantCulture) + " h)" : "") + " would take about " + most.ToString("0", CultureInfo.InvariantCulture) + " h, plus single steps after failures. Cores that fail early drop out, so it is usually much shorter. You can stop at any time and continue later.")
                 + " The lowest value is limited to " + s.UvFloor + " (Tuning, Processor).";
 
             string why = CoreTuner.CannotTune(s);
@@ -541,10 +603,11 @@ namespace RogControl
                     {
                         "Core " + (c.Core + 1),
                         c.Core < topo.Count ? (topo[c.Core].Ccd + 1).ToString() : "-",
+                        QualityText(c),
                         c.Stable.ToString(CultureInfo.InvariantCulture),
-                        now ? t.RunningValue + " (" + Math.Max(0, t.MinutesPerStep - (DateTime.Now - t.RunningSince).TotalMinutes).ToString("0.0") + " min left)" : "",
+                        now ? t.RunningValue + " (" + Math.Max(0, t.RunningMinutes - (DateTime.Now - t.RunningSince).TotalMinutes).ToString("0.0") + " min left)" : "",
                         c.Tests.ToString(CultureInfo.InvariantCulture),
-                        c.Done ? (c.Final.HasValue ? c.Final.Value.ToString(CultureInfo.InvariantCulture) : "failed") : "searching",
+                        c.Done ? (c.Final.HasValue ? c.Final.Value.ToString(CultureInfo.InvariantCulture) + (c.Checked ? " (checked)" : t.FinalCheck && TuneRules.NeedsCheck(c) ? " (not checked yet)" : "") : "failed") : "searching",
                         c.Last ?? ""
                     });
                 }
@@ -560,6 +623,7 @@ namespace RogControl
             }
             else if (_logCount != 0) { _logCount = 0; _logLast = null; _tuneLog.Text = ""; }
             _tuneTable.SetRows(rows);
+            ShowCompare(t);
 
             var atFloor = CoreTuner.CoresAtFloor();
             bool canExtend = !CoreTuner.Active && atFloor.Count > 0;
