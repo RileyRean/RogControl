@@ -184,7 +184,7 @@ namespace RogControl
         // while you use the app and would mark every profile as changed.
         static bool NotCompared(string n)
         {
-            return Kept.Contains(n) || n == "UpdateToken" || n == "DashThreadsByCore" || n.StartsWith("Stats", StringComparison.Ordinal) || n == "YCruncherExe" || n.StartsWith("CpuScan", StringComparison.Ordinal)
+            return Kept.Contains(n) || n == "UpdateToken" || n == "DashThreadsByCore" || n.StartsWith("Stats", StringComparison.Ordinal) || n.StartsWith("Fps", StringComparison.Ordinal) || n == "YCruncherExe" || n.StartsWith("CpuScan", StringComparison.Ordinal)
                 || n.StartsWith("CpuAllCore", StringComparison.Ordinal) || n.StartsWith("CpuTune", StringComparison.Ordinal);
         }
 
@@ -198,7 +198,7 @@ namespace RogControl
             if (n.StartsWith("GpuWake", StringComparison.Ordinal) || n == "GpuPollSeconds" || n == "GameGpuPreference" || n == "EcoInSaver" || n == "EcoStopNvServices" || n == "EcoCloseGpuApps") return "graphics";
             if (n.StartsWith("Hz", StringComparison.Ordinal) || n.StartsWith("Display", StringComparison.Ordinal) || n.StartsWith("Vrr", StringComparison.Ordinal) || n == "OptimalBrightness") return "display";
             if (n.StartsWith("EnergySaver", StringComparison.Ordinal) || n.StartsWith("UseEnergySaver", StringComparison.Ordinal) || n == "SaverVisualEffects") return "energy saver";
-            if (n == "SteamPath" || n == "ExtraGameFolders" || n == "ManualProcesses" || n == "IgnoredProcesses" || n.StartsWith("Heavy", StringComparison.Ordinal) || n.StartsWith("Install", StringComparison.Ordinal) || n == "GameDetectionEnabled") return "games and heavy work";
+            if (n == "SteamPath" || n == "ExtraGameFolders" || n == "ManualProcesses" || n == "IgnoredProcesses" || n.StartsWith("Heavy", StringComparison.Ordinal) || n.StartsWith("Install", StringComparison.Ordinal) || n == "GameDetectionEnabled" || n == "GameCcd") return "games and heavy work";
             if (n == "PollSeconds" || n == "CloseToTray" || n == "StartMinimized" || n == "AlwaysOnTop" || n == "ClamshellMode") return "general";
             if (n == "VerboseLog") return "log";
             if (n == "SaverCpuCap" || n == "SaverMaxCpuPercent" || n == "SaverEpp" || n == "PerformanceMaxCpuPercent" || n == "PerformanceEpp") return "power limits";

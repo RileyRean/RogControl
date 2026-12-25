@@ -63,7 +63,7 @@ namespace RogControl
                     Column("", () => Without("These settings need an ASUS laptop.", c => c.Asus))));
 
             Shell.AddPlace(w, "History", HistoryIcon, "History", null,
-                Page("Graphs", () => new StatsView(w)),
+                Page("Graphs", () => new StatsView(w), () => new FpsCard(w)),
                 Page("CPU cores", () => new CoresView(e), () => cpu == null ? null : cpu.CoreStatsCard));
 
             Shell.AddPlace(w, "Settings", SettingsIcon, "Settings", null,

@@ -7,7 +7,8 @@ using System.Text.Json;
 
 namespace RogControl.Services
 {
-    // Settings of the active Windows power plan that the card 'Sleep and lid' switches (as in G-Helper, Mode/PowerNative.cs).
+    // Settings of the active Windows power plan that the card 'Sleep and lid' switches (as in G-Helper, Mode/PowerNative.cs)
+    // and the processor limits of the power modes.
     // Windows keeps them; RogControl only stores the values it found before its first write (windows-power-original.json), so
     // switching off or 'Hand control back to Windows' brings the user's own values back.
     public static class WindowsPower
@@ -23,6 +24,13 @@ namespace RogControl.Services
         public static readonly Item StandbyNetwork = new Item("SUB_NONE", "CONNECTIVITYINSTANDBY"); // 0 off, 1 on, 2 managed by Windows
         public static readonly Item HibernateAfter = new Item("SUB_SLEEP", "HIBERNATEIDLE");        // seconds, 0 never
         public static readonly Item Lid = new Item("SUB_BUTTONS", "LIDACTION");                     // 0 nothing, 1 sleep, 2 hibernate, 3 shut down
+
+        // Processor limits per power mode (PowerManager), as in Universal x86 Tuning Utility (Scripts/WindowsProcessorPower.cs).
+        // The second one of each pair is for the faster kind of cores on processors that have two kinds.
+        public static readonly Item[] MaxClock = { new Item("SUB_PROCESSOR", "PROCFREQMAX"), new Item("SUB_PROCESSOR", "PROCFREQMAX1") }; // MHz, 0 no limit
+        public static readonly Item[] MinCores = { new Item("SUB_PROCESSOR", "CPMINCORES"), new Item("SUB_PROCESSOR", "CPMINCORES1") };   // % never parked
+        public static readonly Item[] MaxCores = { new Item("SUB_PROCESSOR", "CPMAXCORES"), new Item("SUB_PROCESSOR", "CPMAXCORES1") };   // % used at most
+        static Item[] CpuItems { get { return MaxClock.Concat(MinCores).Concat(MaxCores).ToArray(); } }
 
         static readonly object Gate = new object();
         static string FilePath { get { return Path.Combine(Log.Dir, "windows-power-original.json"); } }
@@ -79,6 +87,23 @@ namespace RogControl.Services
             }
         }
 
+        // Sets a limit of a power mode for plugged in and battery; 0 puts the user's own value back if RogControl changed it.
+        public static void Keep(Item[] pair, int value)
+        {
+            bool twoKinds = CpuTopology.Cores.Select(c => c.Kind).Distinct().Count() > 1;
+            foreach (var i in pair.Take(twoKinds ? 2 : 1))
+            {
+                if (value <= 0) { if (Changed(i)) Restore(i); continue; }
+                var now = Read(i);
+                if (now == null) { Log.Debug("Windows does not report " + i.Setting + ", so it is not changed"); continue; }
+                if (now[0] != value || now[1] != value) Write(i, value, value);
+            }
+        }
+
+        public static bool CpuChanged { get { return CpuItems.Any(Changed); } }
+
+        public static void RestoreCpu() { foreach (var i in CpuItems) if (Changed(i)) Restore(i); }
+
         // Puts the user's own values back in every plan RogControl changed. Undoing its own write, so also in dry run.
         public static bool Restore(Item i)
         {
@@ -111,7 +136,7 @@ namespace RogControl.Services
             }
         }
 
-        public static bool RestoreAll() { return new[] { LinkState, StandbyNetwork, HibernateAfter, Lid }.Select(Restore).ToList().All(x => x); }
+        public static bool RestoreAll() { return new[] { LinkState, StandbyNetwork, HibernateAfter, Lid }.Concat(CpuItems).Select(Restore).ToList().All(x => x); }
     }
 
     // Closing the lid does nothing while the laptop is plugged in and an external screen is connected; otherwise the user's own

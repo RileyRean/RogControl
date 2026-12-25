@@ -51,7 +51,7 @@ namespace RogControl.Services
         bool _uvStartDone, _uvWaitLogged;
         bool _dryKnown, _lastDry;
         // PowerManagerEnabled at the last SettingsChanged, and whether the last tick managed power (manager on or a mode picked by hand).
-        bool _pmLast, _manageLast;
+        bool _pmLast, _manageLast, _testLast;
         DateTime _gameAt = DateTime.MinValue;
         string _gameCached;
         static bool _hooked;
@@ -79,6 +79,12 @@ namespace RogControl.Services
             }
             // Read the crash-guard marker before anything can apply (and so overwrite) it.
             if (TuningGuard.SuspectedCrash) Log.Info("What was active at the crash stays off until the crash guard is answered in Tuning, Safety");
+            // Processor limits left in the power plan by a session that did not end normally. The power mode sets its own again.
+            if (WindowsPower.CpuChanged)
+            {
+                if (Settings.DryRun) Log.Info("[DRYRUN] Processor limits of the last session are still in the Windows power plan; would put your own values back");
+                else WindowsPower.RestoreCpu();
+            }
             Acpi.TryOpen();
             FnKeyService.ApplyLater(Settings, Acpi, "at start");
             BoostGuard.SnapshotIfNeeded();
@@ -293,6 +299,12 @@ namespace RogControl.Services
                 await Task.Run(() => GpuPreference.Tick(s, paths, dry));
             }
             catch (Exception ex) { StageFailed("GPU preference", ex); }
+            try
+            {
+                var pids = s.GameDetectionEnabled && Game != null ? Games.GamePids : null;
+                await Task.Run(() => { GameCcd.Tick(s.GameCcd, pids, dry); FpsMonitor.Tick(s.FpsCounter, pids); });
+            }
+            catch (Exception ex) { StageFailed("games on one CCD and FPS counter", ex); }
             GpuDriverWatch.Tick();
             try { GpuCurve.Tick(); }
             catch (Exception ex) { StageFailed("GPU undervolt curve", ex); }
@@ -430,6 +442,11 @@ namespace RogControl.Services
                 }
             }
 
+            // The CPU tests run without the clock and core limits (PowerManager.Get).
+            bool test = CoreTuner.Active;
+            bool testChanged = test != _testLast;
+            _testLast = test;
+
             if (manage)
             {
                 if (switchNow)
@@ -439,7 +456,7 @@ namespace RogControl.Services
                     // A re-apply asked for while Apply ran keeps the state Unknown, so the next tick applies again.
                     if (Power.ReapplyRequests == req) Power.Commit(target);
                 }
-                else if (Power.RecheckDue(s) || Power.OverlayPending && PowerNative.EnergySaverOn() != true)
+                else if (testChanged || Power.RecheckDue(s) || Power.OverlayPending && PowerNative.EnergySaverOn() != true)
                     await Task.Run(() => Power.Apply(Power.Current, s, dry, Acpi, true));
                 // Eco waits a few minutes after a game or heavy work ended (PowerManager.EcoHold), then comes on here.
                 else if (Power.EcoDue)
@@ -472,6 +489,7 @@ namespace RogControl.Services
             try { Fans.Restore(Acpi, Settings.DryRun); } catch { }
             try { WinKeyLock.Stop(); RogKey.Stop(); } catch { }
             try { KeyboardTimeout.Stop(); } catch { }
+            try { FpsMonitor.Stop(); if (!Settings.DryRun) GameCcd.Release(); } catch { }
             try { Clamshell.Restore(); } catch { }
             try { Power.RestoreEnergySaver(Settings.DryRun, "at exit"); } catch { }
             try

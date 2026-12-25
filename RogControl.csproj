@@ -30,5 +30,8 @@
       <PackageReference Include="System.Management" Version="10.0.15" />
       <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
       <PackageReference Include="NvAPIWrapper.Net" Version="0.8.1.101" />
+    <!-- FPS counter. Its build files would add the folders amd64, arm64 and x86 (tools RogControl does not use), and the starter
+         and the updater refuse a program folder with folders they do not know. -->
+    <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.2.3" ExcludeAssets="build;buildTransitive" />
     </ItemGroup>
 </Project>

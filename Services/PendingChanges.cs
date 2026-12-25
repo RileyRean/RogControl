@@ -70,6 +70,16 @@ namespace RogControl.Services
             P("Energy preference in Silent", s => N(s.SaverEpp), "SaverEpp"),
             P("CPU limit in Balanced and Turbo", s => s.PerformanceMaxCpuPercent + " %", "PerformanceMaxCpuPercent"),
             P("Energy preference in Balanced and Turbo", s => N(s.PerformanceEpp), "PerformanceEpp"),
+            P("Highest CPU clock in Silent", s => Mhz(s.SaverMaxMhz), "SaverMaxMhz"),
+            P("Highest CPU clock in Balanced", s => Mhz(s.BalancedMaxMhz), "BalancedMaxMhz"),
+            P("Highest CPU clock in Turbo", s => Mhz(s.PerformanceMaxMhz), "PerformanceMaxMhz"),
+            P("Cores awake at least in Silent", s => Share(s.SaverMinCores), "SaverMinCores"),
+            P("Cores awake at least in Balanced", s => Share(s.BalancedMinCores), "BalancedMinCores"),
+            P("Cores awake at least in Turbo", s => Share(s.PerformanceMinCores), "PerformanceMinCores"),
+            P("Cores used at most in Silent", s => Share(s.SaverMaxCores), "SaverMaxCores"),
+            P("Cores used at most in Balanced", s => Share(s.BalancedMaxCores), "BalancedMaxCores"),
+            P("Cores used at most in Turbo", s => Share(s.PerformanceMaxCores), "PerformanceMaxCores"),
+            I("Games run on", s => s.GameCcd == 0 ? "All cores" : "CCD " + (s.GameCcd - 1), "GameCcd"),
             P("No CPU limit in games", s => OnOff(s.NoCapInGame), "NoCapInGame"),
             P("Turbo from GPU load", s => OnOff(s.UseGpuThreshold), "UseGpuThreshold"),
             P("GPU load for Turbo", s => s.GpuThresholdPercent + " %", "GpuThresholdPercent"),
@@ -119,6 +129,9 @@ namespace RogControl.Services
             I("Read the sensors every", s => s.PollSeconds + " s", "PollSeconds"),
             I("Check settings again every", s => s.EnforceMinutes == 0 ? "Off" : s.EnforceMinutes + " min", "EnforceMinutes")
         };
+
+        static string Mhz(int v) { return v == 0 ? "Unchanged" : v + " MHz"; }
+        static string Share(int v) { return v == 0 ? "Unchanged" : v + " %"; }
 
         static string After(int seconds) { return seconds == 0 ? "Never" : seconds + " s"; }
 

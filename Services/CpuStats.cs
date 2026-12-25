@@ -129,9 +129,15 @@ namespace RogControl.Services
         static extern bool GetSystemCpuSetInformation(IntPtr information, uint length, out uint returned, IntPtr process, uint flags);
 
         // Windows logical processor -> SchedulingClass. Empty when Windows does not report it.
-        public static Dictionary<int, int> SchedulingClass()
+        public static Dictionary<int, int> SchedulingClass() { return CpuSets().ToDictionary(x => x.Key, x => x.Value.Value); }
+
+        // Windows logical processor -> CPU set id (Services/GameCcd.cs).
+        public static Dictionary<int, uint> CpuSetIds() { return CpuSets().ToDictionary(x => x.Key, x => x.Value.Key); }
+
+        // Windows logical processor -> CPU set id and SchedulingClass.
+        static Dictionary<int, KeyValuePair<uint, int>> CpuSets()
         {
-            var d = new Dictionary<int, int>();
+            var d = new Dictionary<int, KeyValuePair<uint, int>>();
             try
             {
                 uint len;
@@ -154,7 +160,7 @@ namespace RogControl.Services
                             int group = (ushort)Marshal.ReadInt16(buf, off + 12);
                             int lp = Marshal.ReadByte(buf, off + 14);
                             int sc = Marshal.ReadByte(buf, off + 20);
-                            d[group * 64 + lp] = sc;
+                            d[group * 64 + lp] = new KeyValuePair<uint, int>((uint)Marshal.ReadInt32(buf, off + 8), sc);
                         }
                         off += size;
                     }

@@ -68,7 +68,8 @@ namespace RogControl.Services
             catch (Exception ex) { allOk = false; lines.Add("Fans: FAILED (" + ex.Message + ")"); }
 
             bool plan = WindowsPower.RestoreAll();
-            lines.Add("Sleep and lid settings of the power plan: " + Mark(plan));
+            GameCcd.Release();
+            lines.Add("Sleep, lid and processor settings of the power plan: " + Mark(plan));
             allOk &= plan;
 
             // Also when the risk box was unticked after values were sent: setting RogControl's own values back to 0 is always allowed.

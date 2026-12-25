@@ -80,6 +80,35 @@ namespace RogControl.Services
         }
     }
 
+    // The setting 'Games run on' (Services/GameCcd.cs): 0 leave alone, 1 the first CCD, 2 the second one, ...
+    public static class CcdRules
+    {
+        public static bool Valid(int choice, int ccds) { return ccds > 1 && choice >= 0 && choice <= ccds; }
+
+        // The CCD whose cores Windows ranks highest, or -1 when they do not differ. ranks: one list of core ranks per CCD.
+        public static int Preferred(IList<List<int>> ranks)
+        {
+            if (ranks == null || ranks.Count < 2 || ranks.Any(r => r.Count == 0)) return -1;
+            var avg = ranks.Select(r => r.Average()).ToList();
+            double best = avg.Max();
+            return avg.Count(a => a == best) == 1 ? avg.IndexOf(best) : -1;
+        }
+    }
+
+    // Processor limits of the Windows power plan per power mode. 0 = leave Windows' value alone.
+    public static class PlanLimitRules
+    {
+        public const int MinMhz = 1000, MaxMhz = 6000;
+
+        public static int Mhz(int v) { return v <= 0 ? 0 : Math.Max(MinMhz, Math.Min(MaxMhz, v)); }
+
+        // Shares of the cores: 25, 50, 75 or 100 %. Never fewer than a quarter, so the laptop stays usable.
+        public static int Cores(int percent) { return percent <= 0 ? 0 : Math.Max(25, Math.Min(100, (percent + 12) / 25 * 25)); }
+
+        // 'At least' may not ask for more cores than 'at most' allows.
+        public static int AtLeast(int min, int max) { return min > 0 && max > 0 ? Math.Min(min, max) : min; }
+    }
+
     public static class ExtraRules
     {
         // Keyboard backlight: whether it should be dark now. timeout 0 = never switched off.
