@@ -272,7 +272,7 @@ namespace RogControl.Services
             ["Brightness"] = "Jas",
             ["Brightness of the colour"] = "Jas farby",
             ["Brightness, contrast and gamma of the main screen through the Windows gamma ramp (works the same on AMD and NVIDIA). Drag a slider or type a value and press Enter; nothing is applied while dry run is on."] = "Jas, kontrast a gama hlavnej obrazovky cez gama krivku Windows (funguje rovnako na AMD aj NVIDIA). Potiahnite posuvník alebo zadajte hodnotu a stlačte Enter; v skúšobnom režime sa nič nepoužije.",
-            ["Built-in load (light, AVX and cache phases with short idle pauses; checks every result)"] = "Vstavaná záťaž (ľahká, AVX a cache fázy s krátkymi pauzami; kontroluje každý výsledok)",
+            ["Built-in load (light, AVX, cache and burst phases with idle pauses; checks every result)"] = "Vstavaná záťaž (ľahká, AVX, cache a dávková fáza s pauzami; kontroluje každý výsledok)",
             ["By CPU number (like Task Manager)"] = "Podľa čísla CPU (ako Správca úloh)",
             ["By hand"] = "Ručne",
             ["Bypass the battery write test (apply the limit without passing the self-test)"] = "Obísť test zápisu batérie (použiť limit bez úspešného autotestu)",
@@ -1313,6 +1313,11 @@ namespace RogControl.Services
             ["Folders and file lists of the drives"] = "Priečinky a zoznamy súborov na diskoch",
             ["Windows itself"] = "Samotný Windows",
             ["Files without a known name"] = "Súbory bez známeho názvu",
+            ["Use the factory ranking of the cores (CPPC): smaller steps and a longer final check for the best cores"] = "Použiť poradie jadier z výroby (CPPC): menšie kroky a dlhšia záverečná kontrola pre najlepšie jadrá",
+            ["Check every result once more at the end, with short bursts of work from idle, and compare the speed with 0"] = "Na konci každý výsledok ešte raz overiť krátkymi dávkami práce z nečinnosti a porovnať rýchlosť s hodnotou 0",
+            ["Core quality and the final check"] = "Kvalita jadier a záverečná kontrola",
+            ["Quality"] = "Kvalita",
+            ["The ranking is a hint, the test decides. The best cores already run their high clocks at a low voltage, so they often take less undervolt than the others. RogControl therefore goes down in half steps on the best quarter of the cores, and every core goes as far as its own tests allow. At the end every result is tested again with short bursts from idle, where a too low value often fails, twice as long on the best cores because Windows gives them most of the light work. A core that fails there, or that is more than 2% slower than at 0, gets a value 2 points less negative and is checked again."] = "Poradie je len pomôcka, rozhoduje test. Najlepšie jadrá už dosahujú vysoké takty pri nízkom napätí, preto často znesú menší undervolt ako ostatné. RogControl preto pri najlepšej štvrtine jadier klesá polovičnými krokmi a každé jadro ide tak ďaleko, ako dovolia jeho vlastné testy. Na konci sa každý výsledok otestuje znova krátkymi dávkami z nečinnosti, kde príliš nízka hodnota často zlyhá, na najlepších jadrách dvakrát tak dlho, lebo im Windows dáva väčšinu ľahkej práce. Jadro, ktoré tam zlyhá alebo je o viac ako 2 % pomalšie ako pri 0, dostane hodnotu o 2 body menej zápornú a overí sa znova.",
         };
     }
 }

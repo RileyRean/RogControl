@@ -20,47 +20,6 @@ namespace RogControl.Services
         public string Error { get; set; }
     }
 
-    // One core in a Curve Optimizer test session.
-    public class CoreTune
-    {
-        public int Core { get; set; }
-        public int Stable { get; set; }          // the lowest value that passed so far (or the start value)
-        public int Step { get; set; }            // the current step size
-        public bool Done { get; set; }
-        public int? Final { get; set; }          // the value to use: Stable plus the safety margin after a failure
-        public int Tests { get; set; }
-        public string Last { get; set; } = "";
-        public int? FailedAt { get; set; }
-        // The last value a test passed at (null = none yet; a start value counts only once a test passed there).
-        public int? PassedAt { get; set; }
-        // Reached the lowest value to try without any error: this core may go lower (see ExtendBelow).
-        public bool ReachedFloor { get; set; }
-    }
-
-    public class TuneSession
-    {
-        public string Mode { get; set; } = "tune";              // tune = search downwards, verify = test the start values once
-        public DateTime Started { get; set; }
-        public double MinutesPerStep { get; set; } = 6;
-        public string Load { get; set; } = "builtin";           // builtin or ycruncher
-        public string YCruncherExe { get; set; } = "";
-        public int StepSize { get; set; } = 5;
-        public bool Refine { get; set; } = true;
-        public int Margin { get; set; } = 3;
-        public int Floor { get; set; } = -30;
-        public List<CoreTune> Cores { get; set; } = new List<CoreTune>();
-        // Set while one step runs, cleared after it: still set at the next start means the PC went down during that step.
-        public int? RunningCore { get; set; }
-        public int RunningValue { get; set; }
-        public DateTime RunningSince { get; set; }
-        // TuningGuard.BootUtc when the step started (null in files of older versions): another value at the next start
-        // means Windows started again, so the PC went down during that step.
-        public DateTime? RunningBootUtc { get; set; }
-        public bool WaitingAfterCrash { get; set; }
-        public bool Finished { get; set; }
-        public List<string> History { get; set; } = new List<string>();
-    }
-
     public class TestResults
     {
         public DateTime ScanAt { get; set; }
@@ -133,7 +92,7 @@ namespace RogControl.Services
                     bool normal = pcDown && TuningGuard.LastStop == CrashCause.None;
                     if (c != null && pcDown && !normal)
                     {
-                        Fail(t, c, t.RunningValue, "the PC crashed, froze or restarted");
+                        TuneRules.Fail(t, c, t.RunningValue, "the PC crashed, froze or restarted");
                         t.WaitingAfterCrash = true;
                         LastJob = "Curve Optimizer test";
                         Status = "The PC went down while core " + (c.Core + 1) + " was tested at " + t.RunningValue + ". That value is marked as failed. Press Continue when you are ready.";
@@ -173,25 +132,6 @@ namespace RogControl.Services
                 }
                 catch (Exception ex) { Log.Warn("CPU test: setting the Curve Optimizer back to 0 failed: " + ex.Message); }
             });
-        }
-
-        // Marks a failed step: refine with single steps, or finish the core with the safety margin.
-        static void Fail(TuneSession t, CoreTune c, int value, string why)
-        {
-            c.Last = "failed at " + value + ": " + why;
-            c.FailedAt = value;
-            if (t.Mode == "verify") { c.Done = true; c.Final = null; return; }
-            // The start value itself failed: no value of this core has passed, so there is no result.
-            if (value >= c.Stable) { c.Done = true; c.Final = null; return; }
-            if (t.Refine && c.Step > 1) { c.Step = 1; return; }
-            Finish(t, c);
-        }
-
-        // Ends the search of a core after a failure: the last passed value plus the safety margin.
-        static void Finish(TuneSession t, CoreTune c)
-        {
-            c.Done = true;
-            c.Final = Math.Min(0, c.Stable + t.Margin);
         }
 
         static void Run(string name, Action<CancellationToken> body)
@@ -505,7 +445,8 @@ namespace RogControl.Services
                 string r0 = UndervoltService.SendVector(CpuTopology.Cores.Select(c => 0).ToList(), _e.Settings);
                 if (r0 != null) throw new Exception("the Curve Optimizer could not be set: " + r0);
                 BuiltinLoad.Prepare(true);
-                Say("Curve Optimizer test " + (t.Mode == "verify" ? "(checking the start values) " : "") + "started: " + t.MinutesPerStep + " min per core and step, load " + (t.Load == "ycruncher" ? "y-cruncher" : "built-in") + ", lowest value " + t.Floor + ", safety margin " + t.Margin + ".");
+                if (t.UseQuality) MarkBestCores(t);
+                Say("Curve Optimizer test " + (t.Mode == "verify" ? "(checking the start values) " : "") + "started: " + t.MinutesPerStep + " min per core and step, load " + (t.Load == "ycruncher" ? "y-cruncher" : "built-in") + ", lowest value " + t.Floor + ", safety margin " + t.Margin + (t.FinalCheck && t.Mode != "verify" ? ", with a final check" : "") + ".");
                 try
                 {
                     while (true)
@@ -530,14 +471,15 @@ namespace RogControl.Services
                                 // Never test a value that failed (or a lower one) again: the refinement ends below the last passed value.
                                 if (c.FailedAt.HasValue && value <= c.FailedAt.Value)
                                 {
-                                    Finish(t, c);
+                                    TuneRules.Finish(t, c);
                                     c.Last = "passed at " + c.Stable + ", failed at " + c.FailedAt.Value + " -> result " + c.Final;
                                     Say("Core " + (c.Core + 1) + " done: " + c.Last + ".");
                                     Save();
                                     continue;
                                 }
                             }
-                            string err = TestOne(t, c, value, cpuOf[c.Core], token);
+                            double gain;
+                            string err = TestOne(t, c, value, cpuOf[c.Core], token, false, out gain);
                             c.Tests++;
                             if (err == null)
                             {
@@ -548,15 +490,16 @@ namespace RogControl.Services
                             }
                             else
                             {
-                                Fail(t, c, value, err);
+                                TuneRules.Fail(t, c, value, err);
                                 Say("Core " + (c.Core + 1) + " FAILED at " + value + ": " + err + (c.Done ? (c.Final.HasValue ? " -> result " + c.Final : "") : " -> going on in single steps from " + c.Stable) + ".");
                             }
                             t.RunningCore = null;
                             Save();
                         }
                     }
+                    if (t.FinalCheck && t.Mode != "verify") CheckResults(t, cpuOf, token);
                     t.Finished = true;
-                    Say("Curve Optimizer test finished. Results: " + string.Join("  ", t.Cores.Select(c => (c.Core + 1) + ":" + (c.Final.HasValue ? c.Final.ToString() : "fail"))) + ". Press 'Use these results' to put them into the Curve Optimizer settings.");
+                    Say("Curve Optimizer test finished. Results: " + string.Join("  ", t.Cores.Select(c => (c.Core + 1) + ":" + (c.Final.HasValue ? c.Final.ToString() : "fail"))) + "." + TuneRules.Compare(t.Cores) + " Press 'Use these results' to put them into the Curve Optimizer settings.");
                 }
                 finally
                 {
@@ -567,13 +510,90 @@ namespace RogControl.Services
             });
         }
 
-        // Tests one core at one value: the other cores stay at values that passed. Returns null when it passed.
-        static string TestOne(TuneSession t, CoreTune c, int value, int cpu, CancellationToken token)
+        // Marks the cores the factory ranked highest (CPPC). Only a hint for the step size and the length of the final check:
+        // which value a core gets is always decided by its own tests.
+        static void MarkBestCores(TuneSession t)
         {
+            if (ChipQuality.Cores.Count == 0) ChipQuality.Read();
+            var marks = TuneRules.BestCores(t.Cores.Select(c => ChipQuality.Cores.Where(q => q.Core == c.Core).Select(q => q.Highest).DefaultIfEmpty(-1).First()).ToList());
+            // The ranking could not be read this time: keep what the test started with.
+            if (!marks.Contains(true) && t.Cores.Any(c => c.Best)) return;
+            for (int i = 0; i < t.Cores.Count; i++)
+            {
+                var c = t.Cores[i];
+                if (c.Best == marks[i]) continue;
+                c.Best = marks[i];
+                // Not after a failure: that core already goes on in single steps.
+                if (!c.FailedAt.HasValue) c.Step = TuneRules.StepFor(t.StepSize, c.Best);
+            }
+            Say(marks.Contains(true) ? "Highest ranked cores (CPPC): " + string.Join(", ", t.Cores.Where(c => c.Best).Select(c => c.Core + 1)) + ". They go down in smaller steps and get a longer final check."
+                : "The processor does not rank its cores (CPPC), so every core is tested the same way.");
+        }
+
+        // The last part of a search: every core once more at its result, with all other cores at theirs and a load of short bursts
+        // from idle, where a too low value often fails although it passed a steady load. A core that fails gets a less negative value
+        // and is checked again.
+        static void CheckResults(TuneSession t, Dictionary<int, int> cpuOf, CancellationToken token)
+        {
+            while (true)
+            {
+                var round = t.Cores.Where(TuneRules.NeedsCheck).OrderBy(c => CpuTopology.Cores[c.Core].CoreInCcd).ThenBy(c => CpuTopology.Cores[c.Core].Ccd).ToList();
+                if (round.Count == 0) return;
+                foreach (var c in round)
+                {
+                    token.ThrowIfCancellationRequested();
+                    string block = CannotTune(_e.Settings, t);
+                    if (block != null) throw new Exception("stopped before the next step: " + block);
+                    int value = c.Final.Value;
+                    double gain;
+                    c.Checking = true;
+                    string err = TestOne(t, c, value, cpuOf[c.Core], token, true, out gain) ?? TuneRules.TooSlow(gain);
+                    c.Tests++;
+                    if (err == null)
+                    {
+                        c.Checking = false;
+                        c.Checked = true;
+                        c.SpeedGain = gain;
+                        c.Last = "final check passed at " + value + TuneRules.SpeedText(gain);
+                        Say("Core " + (c.Core + 1) + ": " + c.Last + ".");
+                    }
+                    else
+                    {
+                        TuneRules.Fail(t, c, value, err);
+                        Say("Core " + (c.Core + 1) + " FAILED the final check at " + value + ": " + err + (c.Final.HasValue ? " -> now " + c.Final : "") + ".");
+                    }
+                    t.RunningCore = null;
+                    Save();
+                }
+            }
+        }
+
+        // Typical time of one piece of light work on this core: a value that makes the core skip clocks shows as more time, although
+        // the clock reading stays high.
+        static double WorkMs(int cpu, Func<string> also, CancellationToken token)
+        {
+            using (var load = new BuiltinLoad(true))
+            {
+                load.Start(cpu);
+                Func<string> check = () => load.Check() ?? also();
+                Wait(2, token, check);
+                load.ResetTiming();
+                Wait(10, token, check);
+                return load.TypicalMs;
+            }
+        }
+
+        // Tests one core at one value: the other cores stay at values that passed. Returns null when it passed.
+        // final: the check of a result, with the burst load; gain is then the speed against 0, in percent.
+        static string TestOne(TuneSession t, CoreTune c, int value, int cpu, CancellationToken token, bool final, out double gain)
+        {
+            gain = double.NaN;
+            double minutes = final ? TuneRules.CheckMinutes(t.MinutesPerStep, c.Best) : t.MinutesPerStep;
             var vec = Vector(t, c.Core, value);
             // Saved before the value is sent: a crash right at the switch to the new value must also be put down to it.
             t.RunningCore = c.Core;
             t.RunningValue = value;
+            t.RunningMinutes = minutes;
             t.RunningSince = DateTime.Now;
             t.RunningBootUtc = TuningGuard.BootUtc;
             TuningGuard.Testing("core " + (c.Core + 1) + " at " + value);
@@ -581,9 +601,9 @@ namespace RogControl.Services
             var since = DateTime.UtcNow;
             string sent = UndervoltService.SendVector(vec, _e.Settings);
             if (sent != null) throw new Exception("the Curve Optimizer could not be set: " + sent);
-            Say("Testing core " + (c.Core + 1) + " (CPU " + cpu + ") at " + value + " for " + t.MinutesPerStep + " min.", false);
+            Say("Testing core " + (c.Core + 1) + " (CPU " + cpu + ") at " + value + " for " + minutes + " min" + (final ? " (final check)" : "") + ".", false);
             // CannotTune checked the y-cruncher path before this step; YCruncherLoad.Start checks it again.
-            ICoreLoad load = t.Load == "ycruncher" ? (ICoreLoad)new YCruncherLoad(t.YCruncherExe) : new BuiltinLoad();
+            ICoreLoad load = final ? new BuiltinLoad(false, true) : t.Load == "ycruncher" ? (ICoreLoad)new YCruncherLoad(t.YCruncherExe) : new BuiltinLoad();
             try
             {
                 load.Start(cpu);
@@ -592,9 +612,7 @@ namespace RogControl.Services
                 {
                     string e = load.Check();
                     if (e != null) return e;
-                    var r = _e.Cpu;
-                    // Too hot is not an error of the value under test: stop the whole test (Continue tests this value again).
-                    if (r != null && !double.IsNaN(r.MaxTemp) && r.MaxTemp >= 100) throw new Exception("the CPU reached " + r.MaxTemp.ToString("0") + " °C (stopped for safety)");
+                    TooHot();
                     if ((DateTime.UtcNow - lastWhea).TotalSeconds >= 20)
                     {
                         lastWhea = DateTime.UtcNow;
@@ -603,11 +621,35 @@ namespace RogControl.Services
                     }
                     return null;
                 };
-                try { Wait(t.MinutesPerStep * 60, token, check); }
+                double at = double.NaN;
+                try
+                {
+                    Wait(minutes * 60, token, check);
+                    if (final)
+                    {
+                        load.Dispose();
+                        at = WorkMs(cpu, () => TooHot(), token);
+                    }
+                }
                 catch (LoadError le) { return le.Message; }
-                return WheaSince(since);
+                string whea = WheaSince(since);
+                if (whea != null || !final) return whea;
+                // The same work at 0 right after it, while the core is just as warm.
+                string r0 = UndervoltService.SendVector(CpuTopology.Cores.Select(x => 0).ToList(), _e.Settings);
+                if (r0 != null) throw new Exception("the Curve Optimizer could not be set: " + r0);
+                try { gain = TuneRules.Gain(WorkMs(cpu, () => TooHot(), token), at); }
+                catch (LoadError le) { throw new Exception("the core failed at 0, its factory setting: " + le.Message); }
+                return null;
             }
             finally { load.Dispose(); }
+        }
+
+        // Too hot is not an error of the value under test: stops the whole test (Continue tests this value again).
+        static string TooHot()
+        {
+            var r = _e.Cpu;
+            if (r != null && !double.IsNaN(r.MaxTemp) && r.MaxTemp >= 100) throw new Exception("the CPU reached " + r.MaxTemp.ToString("0") + " °C (stopped for safety)");
+            return null;
         }
 
         // WHEA processor errors logged since the step started: 18 (fatal machine check) and 19 (corrected machine check, which
@@ -680,7 +722,9 @@ namespace RogControl.Services
                 c.Done = false;
                 c.Final = null;
                 c.ReachedFloor = false;
-                c.Step = Math.Max(1, t.StepSize);
+                c.Checked = false;
+                c.Checking = false;
+                c.Step = TuneRules.StepFor(t.StepSize, c.Best);
                 c.Last = "testing further below " + t.Floor;
             }
             lock (Results) t.History.Add(DateTime.Now.ToString("HH:mm:ss") + "  Going further below " + t.Floor + " down to " + newFloor + " for cores " + string.Join(", ", cores.Select(c => c.Core + 1)) + ".");
