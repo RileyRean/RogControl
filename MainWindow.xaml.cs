@@ -26,6 +26,7 @@ namespace RogControl
             InitializeComponent();
             Engine = new Engine();
             LoadToUi();
+            AddCurrentValues();
             tbLog.Text = Log.Dump();
             _logLen = tbLog.Text.Length;
             Log.Line += OnLog;
@@ -49,6 +50,23 @@ namespace RogControl
             }));
             ApplyKeyboardLater("at startup");
             var _ = TickAsync();
+        }
+
+        // The 'Now:' lines of the cards in MainWindow.xaml (Views/Now.cs).
+        void AddCurrentValues()
+        {
+            spLimitNow.Children.Add(Now.Line(() => ChargeManager.LimitNow(Engine.Settings, Engine.Acpi), v =>
+            {
+                string limit = v == null ? Loc.T("limit not reported") : v == 100 ? Loc.T("no limit") : Loc.F("limit {0} %", v);
+                return Engine.Battery.Present ? limit + ", " + Loc.F("battery {0} %", Engine.Battery.Percent) : limit;
+            }));
+            spCalNow.Children.Add(Now.Line(() => Engine.Settings.LastCalibration, v => v == DateTime.MinValue ? Loc.T("never calibrated with RogControl") : Loc.F("last calibrated {0}", v.ToString("d"))));
+            Func<double, string> temp = t => double.IsNaN(t) ? Loc.T("not reported") : t.ToString("0") + " \u00B0C";
+            Func<int, string> rpm = r => r < 0 ? Loc.T("not reported") : r + " RPM";
+            spFanNow.Children.Add(Now.Line(() => 0, v => Loc.F("CPU {0}, fan {1}; GPU {2}, fan {3}", temp(Engine.CpuTemp), rpm(Engine.CpuFanRpm), temp(Engine.GpuTemp), rpm(Engine.GpuFanRpm)), 2));
+            spKbNow.Children.Add(Now.Line(() => KeyboardLightingService.LastSent, v => v.Length == 0 ? Loc.T("the keyboard does not report its colour") : Loc.F("the keyboard does not report its colour, last sent {0}", v), 1));
+            spKbLevelNow.Children.Add(Now.Line(() => FnKeyHook.BacklightLevel, v => v < 0 ? Loc.T("the keyboard does not report its level") : Loc.F("level {0} of 3, as last set", v), 1));
+            spStartNow.Children.Add(Now.Line(StartupService.Exists, v => Loc.T(v ? "RogControl starts with Windows" : "RogControl does not start with Windows"), 30, 50));
         }
 
         public void ShowFromTray() { Show(); WindowState = WindowState.Normal; Activate(); }

@@ -159,6 +159,80 @@ namespace RogControl.Tests
             }
         }
 
+        // GpuCurveLab's published scan of an RTX 5080 desktop card (docs/screenshots/auto-tuner.png): mV, stock MHz.
+        static readonly int[] Rtx5080 = { 725, 225, 760, 929, 785, 1500, 810, 2057, 835, 2222, 860, 2335, 885, 2432, 910, 2537, 935, 2627, 960, 2710, 1015, 2905, 1240, 3290 };
+
+        static StockCurve Real(int loadMv)
+        {
+            var points = Enumerable.Range(0, 104).Select(i => 725 + i * 5).Select((mv, i) =>
+            {
+                int k = 0;
+                while (k + 4 < Rtx5080.Length && mv >= Rtx5080[k + 2]) k += 2;
+                return new VfPoint { Slot = i, Mv = mv, StockMhz = Rtx5080[k + 1] + (Rtx5080[k + 3] - Rtx5080[k + 1]) * (mv - Rtx5080[k]) / (Rtx5080[k + 2] - Rtx5080[k]) };
+            }).ToList();
+            return new StockCurve { Gpu = "g", Driver = "d", LoadMv = loadMv, Points = points };
+        }
+
+        [Fact]
+        public void Suggest_KeepsTheSpeedAtALowerVoltage()
+        {
+            foreach (int load in Enumerable.Range(0, 51).Select(i => 850 + i * 5))
+            {
+                var stock = Real(load);
+                int before = 0, voltage = load;
+                foreach (int raise in new[] { GpuCurveRules.Careful, GpuCurveRules.Medium, GpuCurveRules.Strong })
+                {
+                    var c = GpuCurveRules.Suggest(stock, raise);
+                    Assert.True(GpuCurveRules.Valid(c), load + " mV, +" + raise);
+                    // The speed of the GPU under load, less the rounding to 5 MHz.
+                    Assert.InRange(stock.Points.Last(p => p.Mv <= load).StockMhz - GpuCurveRules.Top(c), 0, 4);
+                    int most = GpuCurveRules.Highest(c, stock.Points).OffsetMhz;
+                    Assert.InRange(most, before + 1, raise);
+                    before = most;
+                    // Each size needs less voltage than the one before.
+                    Assert.True(c.Last().Mv < voltage, load + " mV, +" + raise);
+                    voltage = c.Last().Mv;
+                    // Below what the scans covered the GPU keeps its own clocks.
+                    var offsets = GpuCurveRules.Offsets(c, stock.Points);
+                    Assert.All(stock.Points.Where(p => p.Mv < load - 150), p => Assert.True(offsets[p.Slot] <= 0));
+                    Assert.True(GpuCurveRules.Allowed(offsets, stock.Points, GpuCurveRules.Top(c)));
+                }
+            }
+        }
+
+        [Fact]
+        public void Suggest_StaysUnderWhatTheScannedCardHeld()
+        {
+            var stock = Real(955);
+            var c = GpuCurveRules.Suggest(stock, GpuCurveRules.Strong);
+            var held = new Dictionary<int, int> { { 810, 2505 }, { 835, 2655 }, { 860, 2655 }, { 885, 2730 }, { 910, 2790 }, { 935, 2790 }, { 960, 2790 } };
+            foreach (var h in held) Assert.True(GpuCurveRules.Target(c, h.Key, stock.Points.First(p => p.Mv == h.Key).StockMhz) < h.Value, h.Key + " mV");
+        }
+
+        [Fact]
+        public void Suggest_NeedsTheVoltageUnderLoad()
+        {
+            Assert.Null(GpuCurveRules.Suggest(null, 100));
+            Assert.Null(GpuCurveRules.Suggest(Real(0), 100));
+            Assert.Null(GpuCurveRules.Suggest(Real(725), 100));
+            Assert.Null(GpuCurveRules.Suggest(Real(955), 0));
+            Assert.Null(GpuCurveRules.Suggest(Real(955), GpuCurveRules.MaxAboveStock + 5));
+        }
+
+        [Fact]
+        public void VoltageUnderLoad_KeepsTheHighestAndStaysWithTheGpu()
+        {
+            var k = Real(0);
+            Assert.Same(k, GpuCurveRules.SeenLoad(k, 0));
+            Assert.Same(k, GpuCurveRules.SeenLoad(k, 5000));
+            k = GpuCurveRules.SeenLoad(k, 950);
+            Assert.Equal(950, k.LoadMv);
+            Assert.Same(k, GpuCurveRules.SeenLoad(k, 900));
+            int rise;
+            Assert.Equal(950, GpuCurveRules.Learn(k, "g", "d", k.Points, out rise).LoadMv);
+            Assert.Equal(0, GpuCurveRules.Learn(k, "g", "new driver", k.Points, out rise).LoadMv);
+        }
+
         [Fact]
         public void Tables_ReadTheCoreSteps()
         {

@@ -153,6 +153,15 @@ namespace RogControl.Services
             return wmiOk && regOk;
         }
 
+        // The limit the laptop has now in percent, 100 = none; null when neither the firmware nor ASUS' registry value names one.
+        public static int? LimitNow(AppSettings s, AsusAcpi acpi)
+        {
+            int? copy = null;
+            try { using (var k = Registry.LocalMachine.OpenSubKey(AsusOptKey)) copy = k == null ? null : k.GetValue(ChargingRateName) as int?; }
+            catch (Exception ex) { Log.Debug("ASUS ChargingRate not read: " + ex.Message); }
+            return NowRules.ChargeLimit(acpi.TryOpen() ? acpi.DeviceGet(DeviceOf(s)) : -1, copy);
+        }
+
         static bool WriteChargingRate(int pct)
         {
             try

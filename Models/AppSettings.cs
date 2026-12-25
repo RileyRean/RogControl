@@ -208,7 +208,10 @@ namespace RogControl.Models
         public int CpuTuneStep { get; set; } = 5;
         public bool CpuTuneRefine { get; set; } = true;
         public int CpuTuneMargin { get; set; } = 3;
-        public int CpuTuneFloor { get; set; } = -30;
+        public int CpuTuneFloor { get; set; } = -50;
+        // Smaller steps and a longer final check for the cores the factory ranked highest (CPPC); a final check of every result.
+        public bool CpuTuneUseQuality { get; set; } = true;
+        public bool CpuTuneFinalCheck { get; set; } = true;
         public bool CpuTuneFromSettings { get; set; } = false;
         public bool CpuTuneVerifyOnly { get; set; } = false;
         public string CpuTuneLoad { get; set; } = "builtin";

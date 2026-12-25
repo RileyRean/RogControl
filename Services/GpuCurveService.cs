@@ -22,7 +22,7 @@ namespace RogControl.Services
     public sealed class GpuCurveService
     {
         const int CorrectFromMhz = 30;      // stock clocks read this much higher: the offsets are worked out again
-        static readonly TimeSpan LoadedFor = TimeSpan.FromSeconds(20), LearnEvery = TimeSpan.FromMinutes(5), RetryAfter = TimeSpan.FromMinutes(5);
+        static readonly TimeSpan LoadedFor = TimeSpan.FromSeconds(20), LearnEvery = TimeSpan.FromMinutes(5), RetryAfter = TimeSpan.FromMinutes(5), LoadEvery = TimeSpan.FromSeconds(10);
 
         readonly Engine _e;
         readonly object _work = new object();
@@ -33,7 +33,7 @@ namespace RogControl.Services
         string _why = "";                   // why it was switched off, shown once the GPU is back to stock
         string _note = "";                  // stays in the status line while the curve is off
         int _revision;                      // goes up when the stock clocks were corrected
-        DateTime _loadedSince = DateTime.MaxValue, _learnedAt = DateTime.MinValue, _failedAt = DateTime.MinValue, _backFailedAt = DateTime.MinValue;
+        DateTime _loadedSince = DateTime.MaxValue, _learnedAt = DateTime.MinValue, _loadAt = DateTime.MinValue, _failedAt = DateTime.MinValue, _backFailedAt = DateTime.MinValue;
 
         // One sentence about the curve, in the window's language.
         public string Status { get; private set; } = "";
@@ -118,6 +118,8 @@ namespace RogControl.Services
             {
                 if (_loadedSince == DateTime.MaxValue) _loadedSince = now;
                 if (now - _loadedSince >= LoadedFor && now - _learnedAt >= LearnEvery) { _learnedAt = now; Run(Learn); return; }
+                // The voltage of the untouched GPU, for the suggested curves.
+                if (now - _loadedSince >= LoadedFor && _stock != null && !TuningGuard.GpuCurveActive && now - _loadAt >= LoadEvery) { _loadAt = now; Run(SeeLoad); return; }
             }
             else _loadedSince = DateTime.MaxValue;
 
@@ -213,8 +215,24 @@ namespace RogControl.Services
             if (!first && rise == 0) return;
             _stock = k;
             if (first || rise >= CorrectFromMhz) { _revision++; _again |= !first; Log.Info("GPU stock clocks read under load: " + r.Gpu + ", " + k.Points.Count + " steps, up to " + k.Points[k.Points.Count - 1].StockMhz + " MHz" + (first ? "" : ", " + rise + " MHz higher than before")); }
+            Keep(k);
+        }
+
+        static void Keep(StockCurve k)
+        {
             try { ConfigService.WriteAtomic(StockPath, JsonSerializer.Serialize(k)); }
             catch (Exception ex) { Log.Warn("The GPU's stock clocks could not be saved: " + ex.Message); }
+        }
+
+        void SeeLoad()
+        {
+            int mv, mhz;
+            NvidiaCurve.Now(out mv, out mhz);
+            var k = GpuCurveRules.SeenLoad(_stock, mv);
+            if (k == _stock) return;
+            _stock = k;
+            Log.Info("GPU voltage under load: up to " + mv + " mV");
+            Keep(k);
         }
 
         void Send()

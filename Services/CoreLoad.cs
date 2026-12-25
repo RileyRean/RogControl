@@ -90,23 +90,25 @@ namespace RogControl.Services
 
     // RogControl's own load, in the spirit of CoreCycler's single-thread tests: one thread pinned to the core, cycling
     // through a heavy vector phase (FMA on 256 or 512-bit registers), a light integer phase that lets the core boost highest,
-    // a cache/memory phase, and a short idle pause (boost and idle transitions are where a too-low Curve Optimizer value
+    // a cache/memory phase, short bursts from idle, and an idle pause (boost and idle transitions are where a too-low Curve Optimizer value
     // usually fails). Every chunk of work is checked against results computed at the start with the Curve Optimizer at 0;
     // a different result means the core calculated wrongly.
     public sealed class BuiltinLoad : ICoreLoad
     {
         public static bool UseAvx512 = Avx512F.IsSupported;
-        public string Name { get { return _lightOnly ? "built-in (light integer load)" : "built-in (light + " + (UseAvx512 && Avx512F.IsSupported ? "AVX-512" : Fma.IsSupported ? "AVX2/FMA" : "SSE") + " + cache + idle)"; } }
+        public string Name { get { return _lightOnly ? "built-in (light integer load)" : "built-in (light + " + (UseAvx512 && Avx512F.IsSupported ? "AVX-512" : Fma.IsSupported ? "AVX2/FMA" : "SSE") + " + cache + bursts + idle)"; } }
 
         // Reference results, worked out once per session on core 0 with the Curve Optimizer at 0 (Prepare).
-        static ulong _refInt, _refFp, _refMem;
+        static ulong _refInt, _refSmall, _refFp, _refMem;
         static bool _prepared;
         static readonly double[] FpA = new double[2048], FpB = new double[2048];
         static readonly uint[] Mem = new uint[2 * 1024 * 1024]; // 8 MB: past L2, into L3
 
         // lightOnly: just the integer phase without pauses, for measuring the highest single-core boost clock.
         readonly bool _lightOnly;
-        public BuiltinLoad(bool lightOnly = false) { _lightOnly = lightOnly; }
+        // burstsOnly: only short pieces of work with idle in between, for the final check of the Curve Optimizer tester.
+        readonly bool _burstsOnly;
+        public BuiltinLoad(bool lightOnly = false, bool burstsOnly = false) { _lightOnly = lightOnly; _burstsOnly = burstsOnly; }
 
         Thread _thread;
         volatile bool _stop;
@@ -116,6 +118,15 @@ namespace RogControl.Services
         // Finished pieces of work since Start; with lightOnly every piece is the same size.
         public long Rounds { get { return Interlocked.Read(ref _rounds); } }
 
+        // How long the pieces of light work took since ResetTiming (lightOnly only). The middle value, so other programs that
+        // interrupt some of them do not count.
+        readonly System.Collections.Generic.List<double> _times = new System.Collections.Generic.List<double>();
+        public void ResetTiming() { lock (_times) _times.Clear(); }
+        public double TypicalMs
+        {
+            get { lock (_times) return _times.Count == 0 ? double.NaN : _times.OrderBy(x => x).ElementAt(_times.Count / 2); }
+        }
+
         // force: work the references out again (the Curve Optimizer tester does it right after setting every core to 0).
         public static void Prepare(bool force = false)
         {
@@ -124,17 +135,18 @@ namespace RogControl.Services
             for (int i = 0; i < FpA.Length; i++) { FpA[i] = r.NextDouble() + 0.5; FpB[i] = r.NextDouble() * 1e-3; }
             uint x = 2463534242;
             for (int i = 0; i < Mem.Length; i++) { x ^= x << 13; x ^= x >> 17; x ^= x << 5; Mem[i] = x; }
-            ulong a = 0, b = 0, c = 0;
+            ulong a = 0, b = 0, c = 0, d = 0;
             var t = new Thread(() =>
             {
                 Pin(0);
                 a = IntChunk(7);
                 b = FpChunk();
                 c = MemChunk(11);
+                d = IntWork(7, SmallRounds);
             });
             t.Start();
             t.Join();
-            _refInt = a; _refFp = b; _refMem = c;
+            _refInt = a; _refFp = b; _refMem = c; _refSmall = d;
             _prepared = true;
         }
 
@@ -149,8 +161,9 @@ namespace RogControl.Services
         static ulong IntChunk(ulong seed) { return IntWork(seed, 40_000_000); }
 
         // A few milliseconds of the same integer work, for timing how fast a core gets going (CoreTuner.ShortTasks).
+        const int SmallRounds = 4_000_000;
         static ulong _sink;
-        internal static void SmallTask() { _sink = IntWork(7, 4_000_000); }
+        internal static void SmallTask() { _sink = IntWork(7, SmallRounds); }
 
         static ulong IntWork(ulong seed, int rounds)
         {
@@ -221,6 +234,18 @@ namespace RogControl.Services
             return h;
         }
 
+        // One burst: one to eight small pieces of work (now and then a heavy vector piece) right out of idle, then 5 to 120 ms of
+        // idle, so the core keeps jumping between rest and its highest clock. Returns the error, or null.
+        static string Burst(Random r)
+        {
+            if (r.Next(16) == 0) { if (FpChunk() != _refFp) return "wrong result in the vector (FMA) test after idle"; }
+            else
+                for (int n = r.Next(1, 9); n > 0; n--)
+                    if (IntWork(7, SmallRounds) != _refSmall) return "wrong result in the burst test";
+            Thread.Sleep(r.Next(5, 121));
+            return null;
+        }
+
         public void Start(int cpu)
         {
             Prepare();
@@ -237,15 +262,22 @@ namespace RogControl.Services
             {
                 if (!Pin(cpu)) { _error = "the test thread could not be pinned to CPU " + cpu; return; }
                 var phase = Stopwatch.StartNew();
+                var rnd = new Random(cpu + 1);
                 int step = 0;
                 while (!_stop)
                 {
-                    // About 20 s per phase: heavy vector work, light integer work (highest boost), cache walk, then a 2 s pause.
+                    // About 20 s per phase: heavy vector work, light integer work (highest boost), cache walk, bursts from idle, then a 2 s pause.
                     long ms = phase.ElapsedMilliseconds;
-                    int p = _lightOnly ? 1 : (int)(ms / 20000 % 4);
+                    int p = _lightOnly ? 1 : _burstsOnly ? 3 : (int)(ms / 20000 % 5);
                     if (p == 0) { if (FpChunk() != _refFp) { _error = "wrong result in the vector (FMA) test"; return; } }
-                    else if (p == 1) { if (IntChunk(7) != _refInt) { _error = "wrong result in the integer test"; return; } }
+                    else if (p == 1)
+                    {
+                        long from = Stopwatch.GetTimestamp();
+                        if (IntChunk(7) != _refInt) { _error = "wrong result in the integer test"; return; }
+                        if (_lightOnly) lock (_times) _times.Add((Stopwatch.GetTimestamp() - from) * 1000.0 / Stopwatch.Frequency);
+                    }
                     else if (p == 2) { if (MemChunk(11) != _refMem) { _error = "wrong result in the cache test"; return; } }
+                    else if (p == 3) { string bad = Burst(rnd); if (bad != null) { _error = bad; return; } }
                     else
                     {
                         for (int i = 0; i < 20 && !_stop; i++) Thread.Sleep(100);

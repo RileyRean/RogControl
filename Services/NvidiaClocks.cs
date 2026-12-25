@@ -62,6 +62,24 @@ namespace RogControl.Services
             catch (Exception ex) { return "failed: " + ex.Message; }
         }
 
+        // The offsets {core, memory} in MHz the driver has now, null when it does not say. Wakes a sleeping GPU: ask only while it works.
+        public static int[] OffsetsNow()
+        {
+            try
+            {
+                lock (Gate)
+                {
+                    var gpu = Gpu();
+                    if (gpu == null) return null;
+                    NvAPIWrapper.Native.Interfaces.GPU.IPerformanceStates20ClockEntry[] clocks;
+                    if (!GPUApi.GetPerformanceStates20(gpu.Handle).Clocks.TryGetValue(PerformanceStateId.P0_3DPerformance, out clocks)) return null;
+                    Func<PublicClockDomain, int> of = d => clocks.Where(c => c.DomainId == d).Select(c => c.FrequencyDeltaInkHz.DeltaValue / 1000).FirstOrDefault();
+                    return new[] { of(PublicClockDomain.Graphics), of(PublicClockDomain.Memory) };
+                }
+            }
+            catch (Exception ex) { Log.Debug("NVIDIA clock offsets not read: " + ex.Message); return null; }
+        }
+
         static PerformanceStates20ClockEntryV1? Entry(PublicClockDomain domain, int? mhz)
         {
             return mhz.HasValue ? new PerformanceStates20ClockEntryV1(domain, new PerformanceStates20ParameterDelta(mhz.Value * 1000)) : (PerformanceStates20ClockEntryV1?)null;

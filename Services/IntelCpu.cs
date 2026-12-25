@@ -205,6 +205,22 @@ namespace RogControl.Services
             catch (IntelException ex) { maybeSent = ex.MaybeChanged; return ex.Message; }
         }
 
+        // What the processor has now, null when it does not answer. Only read.
+        public IntelLimits? LimitsNow()
+        {
+            if (!CanLimits) return null;
+            try { return Locked(() => (IntelLimits?)_registers.ReadLimits()); }
+            catch (IntelException ex) { Log.Debug("Intel power limits not read: " + ex.Message); return null; }
+        }
+
+        // {cores, cache} in millivolts.
+        public int[] VoltageNow()
+        {
+            if (!CanUndervolt) return null;
+            try { return Locked(() => new[] { _registers.ReadMv(IntelRegisters.Core), _registers.ReadMv(IntelRegisters.Cache) }); }
+            catch (IntelException ex) { Log.Debug("Intel voltage offsets not read: " + ex.Message); return null; }
+        }
+
         // The offset of the cores and of the cache, in millivolts. Null when both are in use, otherwise the problem.
         public string SetVoltage(int coreMv, int cacheMv)
         {

@@ -38,9 +38,11 @@ namespace RogControl
             foreach (var c in BrightnessChoices) _brightness.Items.Add(new ComboBoxItem { Content = c });
             _memoryRow = Ui.Stack(
                 Ui.Row("Memory for the AMD graphics", _memory, _setMemory),
+                Now.Line(() => new { InUse = GpuAdapters.AmdMemoryMb(), Firmware = Options() }, v => MemoryNow(v.InUse, v.Firmware)),
                 Ui.Note("Taken from the laptop's RAM. Auto lets the firmware decide. It counts from the next restart."));
             _brightnessRow = Ui.Stack(
                 Ui.Row("Optimal display brightness", _brightness),
+                Now.Line(() => Firmware(AsusAcpi.DEV_OPTIMAL_BRIGHTNESS), v => Loc.T(NowRules.OnOff(v))),
                 Ui.Note("The screen dims itself to save power, depending on what it shows."));
             _setMemory.Click += (s, a) => SetMemory();
             _brightness.SelectionChanged += (s, a) =>
@@ -53,13 +55,38 @@ namespace RogControl
             _led.Click += (s, a) => Switch(_led, "Status LEDs", AsusAcpi.DEV_STATUS_LED, 7);
             Child = part == Part.Graphics ? Ui.Stack(Ui.Title("AMD graphics"), _memoryRow, _status)
                 : part == Part.Screen ? Ui.Stack(Ui.Title("Optimal brightness"), Ui.AtOnce(), _brightnessRow, _status)
-                : Ui.Stack(Ui.Title("Lights and sound"), Ui.AtOnce(), _bootSound, _led, _status);
+                : Ui.Stack(Ui.Title("Lights and sound"), Ui.AtOnce(), _bootSound, _led,
+                    Now.Line(() => new { Sound = Firmware(AsusAcpi.DEV_BOOT_SOUND), Led = Firmware(AsusAcpi.DEV_STATUS_LED) },
+                        v => Loc.F("boot sound {0}, status LEDs {1}", Loc.T(NowRules.OnOff(v.Sound) ?? "not reported"), Loc.T(NowRules.OnOff(v.Led) ?? "not reported")), 5, 50),
+                    _status);
             SettingsEvents.Replaced += Load;
             SystemCheck.Changed += () => Dispatcher.BeginInvoke(new Action(Load));
             Load();
         }
 
         static Visibility Shown(Support s) { return s == Support.No ? Visibility.Collapsed : Visibility.Visible; }
+
+        // null: the firmware does not say.
+        int? Firmware(uint id)
+        {
+            var acpi = _w.Engine.Acpi;
+            int v = acpi.TryOpen() ? acpi.DeviceGet(id) : -1;
+            return v >= 0 ? v : (int?)null;
+        }
+
+        VramOptions Options()
+        {
+            var acpi = _w.Engine.Acpi;
+            return VramOptions.Parse(acpi.TryOpen() ? acpi.DeviceGetBytes(AsusAcpi.DEV_VRAM) : null);
+        }
+
+        // The size in use since the last start, and the one after the next restart when the firmware names another.
+        static string MemoryNow(long? inUse, VramOptions firmware)
+        {
+            if (inUse == null) return firmware.Current > 0 ? Loc.F("{0} set in the firmware", firmware.Label(firmware.Current)) : null;
+            var next = NowRules.MemoryNext(inUse, firmware.Current, firmware.UnitMb);
+            return next == null ? Loc.F("{0} in use", NowRules.Memory(inUse.Value)) : Loc.F("{0} in use, {1} from the next restart", NowRules.Memory(inUse.Value), NowRules.Memory(next.Value));
+        }
 
         void Load()
         {
@@ -78,7 +105,7 @@ namespace RogControl
                 _led.IsChecked = open && acpi.DeviceGet(AsusAcpi.DEV_STATUS_LED) > 0;
                 _bootSound.IsEnabled = _led.IsEnabled = open;
 
-                _options = VramOptions.Parse(open ? acpi.DeviceGetBytes(AsusAcpi.DEV_VRAM) : null);
+                _options = Options();
                 _memory.Items.Clear();
                 foreach (int v in _options.Values) _memory.Items.Add(new ComboBoxItem { Content = _options.Label(v) });
                 // Some firmware answers 0 for the current value; then the one RogControl sent last counts, as in G-Helper.
@@ -146,17 +173,23 @@ namespace RogControl
             _link.Click += async (s, a) => await Toggle(_link, WindowsPower.LinkState, null, 2, null);
             _setHibernate.Click += async (s, a) => await SetHibernate();
             var hibernate = Ui.Row("Hibernate after sleeping on battery for", _hibernate, new TextBlock { Text = "minutes (0 = never)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) }, _setHibernate);
+            var lidNow = Now.Line(() => WindowsPower.Read(WindowsPower.Lid), v => v == null ? null : Loc.F("closing the lid does: {0}", Now.Plan(v, NowRules.Lid)), 5, 50);
+            var hibernateNow = Now.Line(() => WindowsPower.Read(WindowsPower.HibernateAfter), v => v == null ? null : v[1] == 0 ? Loc.T("never") : Loc.F("after {0} minutes", v[1] / 60));
             UIElement[] portable = { _lid, hibernate,
                 Ui.Note("Lid: without an external screen, or on battery, your own lid action applies. It also comes back when RogControl closes."),
-                Ui.Note("Hibernation writes the memory to the drive and uses no battery at all. It has to be available in Windows.") };
+                Ui.Note("Hibernation writes the memory to the drive and uses no battery at all. It has to be available in Windows."), lidNow, hibernateNow };
             Child = Ui.Stack(
                 Ui.Title(PcInfo.Words("Sleep and lid", "Sleep")),
                 Ui.AtOnce(),
                 Ui.Note("They change the active Windows power plan. Unticking a box, or 'Hand control back to Windows', brings your own values back."),
                 _lid,
+                lidNow,
                 _network,
+                Now.Line(() => WindowsPower.Read(WindowsPower.StandbyNetwork), v => Now.Plan(v, NowRules.StandbyNetwork), 5, 50),
                 _link,
+                Now.Line(() => WindowsPower.Read(WindowsPower.LinkState), v => Now.Plan(v, NowRules.LinkState), 5, 50),
                 hibernate,
+                hibernateNow,
                 Ui.Advanced(Ui.Stack(
                     portable[2],
                     Ui.Note(PcInfo.Words("Network: saves battery during sleep, but mail and downloads wait until you wake the laptop.", "Network: saves power during sleep, but mail and downloads wait until you wake the PC.")),

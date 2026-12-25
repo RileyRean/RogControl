@@ -30,6 +30,7 @@
     <Compile Include="../Services/ChargeManager.cs" Link="Product/ChargeManager.cs" />
     <Compile Include="../Services/CrashRules.cs" Link="Product/CrashRules.cs" />
     <Compile Include="../Services/ExtraRules.cs" Link="Product/ExtraRules.cs" />
+    <Compile Include="../Services/NowRules.cs" Link="Product/NowRules.cs" />
     <Compile Include="../Services/FpsRules.cs" Link="Product/FpsRules.cs" />
     <Compile Include="../Services/GpuCurveRules.cs" Link="Product/GpuCurveRules.cs" />
     <Compile Include="../Services/CurveCodec.cs" Link="Product/CurveCodec.cs" />
@@ -52,6 +53,7 @@
     <Compile Include="../Services/StandbyFiles.cs" Link="Product/StandbyFiles.cs" />
     <Compile Include="../Services/MemoryMapRules.cs" Link="Product/MemoryMapRules.cs" />
     <Compile Include="../Services/SupportRules.cs" Link="Product/SupportRules.cs" />
+    <Compile Include="../Services/TuneRules.cs" Link="Product/TuneRules.cs" />
     <Compile Include="../Services/TempFilter.cs" Link="Product/TempFilter.cs" />
   </ItemGroup>
 </Project>

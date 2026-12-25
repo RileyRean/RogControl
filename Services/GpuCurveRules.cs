@@ -20,6 +20,8 @@ namespace RogControl.Services
     {
         public string Gpu { get; set; } = "";
         public string Driver { get; set; } = "";
+        // The highest core voltage seen while the GPU worked without a curve, 0 = not read yet. The suggested curves are built from it.
+        public int LoadMv { get; set; }
         public List<VfPoint> Points { get; set; } = new List<VfPoint>();
     }
 
@@ -141,6 +143,7 @@ namespace RogControl.Services
             rise = 0;
             var r = new StockCurve { Gpu = gpu, Driver = driver };
             bool same = SameGpu(known, gpu, driver, read);
+            if (same) r.LoadMv = known.LoadMv;
             for (int i = 0; i < read.Count; i++)
             {
                 int old = same ? known.Points[i].StockMhz : 0;
@@ -148,6 +151,14 @@ namespace RogControl.Services
                 if (same) rise = Math.Max(rise, read[i].StockMhz - old);
             }
             return r;
+        }
+
+        // The same stock curve with a voltage read under load, or 'known' itself when that is no news.
+        public static StockCurve SeenLoad(StockCurve known, int mv)
+        {
+            var p = known.Points;
+            if (mv <= known.LoadMv || mv <= p[0].Mv || mv > p[p.Count - 1].Mv) return known;
+            return new StockCurve { Gpu = known.Gpu, Driver = known.Driver, LoadMv = mv, Points = p };
         }
 
         // Whether the offsets sent are still in the driver; it forgets them when it restarts, for example after a crash.
@@ -173,6 +184,51 @@ namespace RogControl.Services
                 if (r.Count == 0 || (p.Mv > r[r.Count - 1].Mv && p.StockMhz >= r[r.Count - 1].Mhz)) r.Add(new GpuCurvePoint { Mv = p.Mv, Mhz = p.StockMhz });
             }
             return r;
+        }
+
+        // The suggested curves, in MHz above stock. Every GPU differs, so they are only places to start from. The error-checked
+        // scans GpuCurveLab publishes held at least 250 MHz above stock from 810 to 910 mV on an RTX 5080 desktop card, and about 300
+        // on an RTX 5070 Ti laptop; there is no such scan of an RTX 5080 laptop.
+        public const int Careful = 100, Medium = 175, Strong = 250;
+        // How far below the voltage under load the clocks are raised: what those scans covered on both GPUs. Lower steps stay stock.
+        const int SuggestBelowMv = 150;
+
+        // A curve that raises every step by at most 'raise' MHz up to the clock the GPU has at its highest voltage under load. So it
+        // keeps its speed at a lower voltage. Null when there is nothing to build it from.
+        public static List<GpuCurvePoint> Suggest(StockCurve stock, int raise)
+        {
+            if (stock == null || stock.LoadMv <= 0 || raise <= 0 || raise > MaxAboveStock) return null;
+            var load = stock.Points.LastOrDefault(p => p.Mv <= stock.LoadMv);
+            if (load == null) return null;
+            int top = Math.Min(MhzMax, load.StockMhz) / 5 * 5;
+            // Straight lines between a few points can run above the curved stock line plus the raise; then all points go down a little.
+            for (int r = raise; r > 0; r -= 5)
+            {
+                var c = Raised(stock.Points, stock.LoadMv - SuggestBelowMv, top, r);
+                if (!Valid(c)) return null;
+                var most = Highest(c, stock.Points);
+                if (most == null) return null;
+                if (most.OffsetMhz <= raise) return c;
+            }
+            return null;
+        }
+
+        static List<GpuCurvePoint> Raised(List<VfPoint> stock, int fromMv, int top, int raise)
+        {
+            var end = stock.FirstOrDefault(p => p.Mv >= fromMv && p.StockMhz + raise >= top);
+            if (end == null) return null;
+            // Not right beside the last point, or the two cannot be told apart in the graph.
+            var use = stock.Where(p => p.Mv >= fromMv && p.Mv <= end.Mv - 10).ToList();
+            var c = new List<GpuCurvePoint>();
+            int n = Math.Min(6, use.Count);
+            for (int i = 0; i < n; i++)
+            {
+                var p = use[n == 1 ? 0 : i * (use.Count - 1) / (n - 1)];
+                int mhz = (p.StockMhz + raise) / 5 * 5;
+                if (c.Count == 0 || (p.Mv > c[c.Count - 1].Mv && mhz >= c[c.Count - 1].Mhz)) c.Add(new GpuCurvePoint { Mv = p.Mv, Mhz = mhz });
+            }
+            c.Add(new GpuCurvePoint { Mv = end.Mv, Mhz = top });
+            return c;
         }
     }
 

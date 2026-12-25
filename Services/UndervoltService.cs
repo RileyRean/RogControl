@@ -146,6 +146,19 @@ namespace RogControl.Services
             }
         }
 
+        // The offset each core has now, null for one that did not answer or answered with something that is no offset. Null altogether where the SMU cannot be asked, and during
+        // the core tests, which own the SMU. Only reads.
+        public static int?[] CoresNow()
+        {
+            var smu = RyzenSmu.Shared;
+            if (!smu.CanReadCurve || CoreTuner.Active) return null;
+            return CpuTopology.Cores.Select(c =>
+            {
+                int v;
+                return smu.GetCurveCore(c.Ccd, c.CoreInCcd, out v) == SmuResult.Ok && v >= -100 && v <= 50 ? v : (int?)null;
+            }).ToArray();
+        }
+
         // Reads back the value of every core (only where the SMU offers it).
         public string ReadBack()
         {

@@ -15,6 +15,20 @@ namespace RogControl.Services
         [DllImport("nvml.dll", EntryPoint = "nvmlDeviceSetPowerManagementLimit")]
         static extern int Set(IntPtr device, uint mw);
 
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPowerManagementLimit")]
+        static extern int GetNow(IntPtr device, out uint mw);
+
+        // The limit the card has now in watts, null when the driver does not say.
+        public static int? LimitNow()
+        {
+            try
+            {
+                uint mw = 0;
+                return With(d => GetNow(d, out mw)) == 0 && mw > 0 ? (int)(mw / 1000) : (int?)null;
+            }
+            catch (Exception ex) { Log.Debug("NVIDIA power limit not read: " + ex.Message); return null; }
+        }
+
         // Null when the driver offers no range to choose from.
         public static NvPowerRange? Read()
         {

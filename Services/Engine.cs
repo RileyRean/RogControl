@@ -81,6 +81,14 @@ namespace RogControl.Services
                 ConfigService.Save(Settings);
                 Log.Info("Settings upgraded to version 12: installations and updates no longer switch to Turbo; an unedited installation list also has more installers and the game stores.");
             }
+            if (Settings.SettingsVersion < 13)
+            {
+                // The old default of the lowest value to try; a value of your own stays.
+                if (Settings.CpuTuneFloor == -30) Settings.CpuTuneFloor = -50;
+                Settings.SettingsVersion = 13;
+                ConfigService.Save(Settings);
+                Log.Info("Settings upgraded to version 13: the Curve Optimizer test goes down to -50 instead of -30, unless you chose another lowest value.");
+            }
             Games.Configure(Settings);
             // Transparency and animations left off by a crash or a killed process: put the user's values back.
             if (VisualEffects.ReducedByUs)
