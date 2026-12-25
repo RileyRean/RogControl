@@ -30,6 +30,13 @@ namespace RogControl
         readonly TextBlock _status = Ui.Status();
         readonly Button _now = new Button { Content = "Send now", ToolTip = "Sends the curve or offset in use at once, without waiting for the start delay" };
         readonly Button _start = new Button { Content = "Start from stock", ToolTip = "Fills the graph and the text with the GPU's own clocks; nothing is saved or sent" };
+        readonly Button[] _suggest =
+        {
+            Suggested("Careful: up to +100 MHz", GpuCurveRules.Careful), Suggested("Medium: up to +175 MHz", GpuCurveRules.Medium), Suggested("Strong: up to +250 MHz", GpuCurveRules.Strong)
+        };
+        readonly TextBlock _suggestNote = Ui.Note("");
+        // What the suggestion in the graph does, until the curve is changed.
+        string _suggested = "";
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         List<GpuCurvePoint> _curve = new List<GpuCurvePoint>();
         // Stock clocks read at rest: only drawn, never used to send anything.
@@ -37,6 +44,8 @@ namespace RogControl
         bool _valid = true, _writing, _reading, _liveOn, _loading;
 
         static RadioButton Pick(string text) { return new RadioButton { Content = text, GroupName = "GpuCoreClock", Margin = new Thickness(0, 0, 20, 4) }; }
+
+        static Button Suggested(string text, int raise) { return new Button { Content = text, Tag = raise, ToolTip = "Fills the graph and the text; nothing is saved or sent" }; }
 
         // The curve counts only with the box about the risk.
         bool CurveOn { get { return _pickCurve.IsChecked == true && _w.Engine.Settings.GpuCurveAck; } }
@@ -64,11 +73,14 @@ namespace RogControl
                 GeneralExtras.Warning("A too low voltage crashes games or restarts the graphics driver, and rarely freezes the PC. Raise the clocks in small steps (15 MHz) and test each one in a demanding game."),
                 _ack,
                 _needsAck,
+                _suggestNote,
+                Ui.Buttons(_suggest),
                 Ui.Beside(_graph, Ui.Stack(new TextBlock { Text = "mV,MHz per line", Margin = new Thickness(0, 0, 0, 4) }, _text, Ui.Buttons(_start))),
                 Ui.Note("Drag a point, or Tab into the graph and use the arrow keys (5 mV or 15 MHz, with Shift 25 mV or 75 MHz); Tab moves to the next point. Double-click adds a point, Delete removes the chosen one. The text changes with the graph."),
                 _hint,
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("The last point is the top: the GPU runs at most that clock and never uses a higher voltage. Example: 875,2600 as the last line means 2600 MHz at 875 mV. Between the points the clock follows the line; before the first one the GPU keeps its own clocks. A point below the dotted stock curve changes nothing, because it would need more voltage than from the factory."),
+                    Ui.Note("A suggestion raises the clocks from 150 mV below the highest voltage your GPU used under load. Its top is the clock the GPU has at that voltage, so it keeps its speed. The three sizes come from error-checked scans of two other GPUs (GpuCurveLab): an RTX 5080 desktop card held at least 250 MHz above stock, an RTX 5070 Ti laptop about 300 MHz."),
                     Ui.Note("RogControl first reads the stock clocks while the GPU works hard, because at rest the driver can report them too low. It does that by itself during a game, once the box above is ticked, and again after a driver update."),
                     Ui.Note("The core clock limit is set to the top of the curve, or to your own limit below when that is lower. Do not use MSI Afterburner or another GPU tuning program at the same time. Eco, a restart of the graphics driver and a restart of Windows clear the curve. If it disappears for no known reason, RogControl switches it off."),
                     Ui.Note("NVIDIA does not document these driver functions, so a driver update can stop them from working. RogControl checks every answer and reads the curve back after sending it. GeForce RTX 20 to 50.")),
@@ -103,6 +115,7 @@ namespace RogControl
                 await _w.Engine.GpuCurve.SendNow();
                 ShowState();
             };
+            foreach (var b in _suggest) b.Click += (s, a) => Suggest((int)((Button)s).Tag);
             _start.Click += async (s, a) => await FromStock();
             SettingsEvents.Collecting += Collect;
             SettingsEvents.Reloading += Load;
@@ -189,6 +202,7 @@ namespace RogControl
             if (_writing) return;
             var c = GpuCurveRules.Parse(_text.Text);
             _valid = c != null;
+            _suggested = "";
             if (c != null) _curve = c;
             _graph.ResetSelection();
             _graph.InvalidateVisual();
@@ -197,6 +211,7 @@ namespace RogControl
 
         void GraphEdited()
         {
+            _suggested = "";
             _writing = true;
             try { _text.Text = GpuCurveRules.Text(_curve); }
             finally { _writing = false; }
@@ -215,6 +230,19 @@ namespace RogControl
             ShowState();
         }
 
+        void Suggest(int raise)
+        {
+            var stock = _w.Engine.GpuCurve.Stock;
+            var c = GpuCurveRules.Suggest(stock, raise);
+            if (c == null) { ShowState(); return; }
+            _curve = c;
+            _graph.ResetSelection();
+            GraphEdited();
+            var top = c[c.Count - 1];
+            _suggested = " " + Loc.F("{0} MHz at {1} mV instead of {2} mV.", top.Mhz, top.Mv, stock.LoadMv);
+            ShowState();
+        }
+
         void ShowHint()
         {
             string problem = Problem();
@@ -224,7 +252,7 @@ namespace RogControl
             {
                 var most = GpuCurveRules.Highest(_curve, stock.Points);
                 t = most == null ? Loc.T("This curve raises no clock above stock; it only limits the top.")
-                    : Loc.F("Largest step: {0} MHz above stock at {1} mV.", most.OffsetMhz, most.Mv);
+                    : Loc.F("Largest step: {0} MHz above stock at {1} mV.", most.OffsetMhz, most.Mv) + _suggested;
             }
             _hint.Foreground = problem != null ? Ui.Warn : Ui.Muted;
             _hint.Text = t;
@@ -237,6 +265,10 @@ namespace RogControl
             if (_liveOn && !s.GpuCurveEnabled && s.GpuCurveAck) { ShowPick(); PendingBar.Accept(nameof(AppSettings.GpuCurveEnabled)); }
             _liveOn = s.GpuCurveEnabled;
             _start.IsEnabled = s.GpuCurveAck;
+            bool ready = GpuCurveRules.Suggest(_w.Engine.GpuCurve.Stock, GpuCurveRules.Careful) != null;
+            foreach (var b in _suggest) b.IsEnabled = s.GpuCurveAck && ready;
+            _suggestNote.Text = Loc.T(ready ? "Suggested curves, built from your GPU's own stock clocks. Every GPU differs, so none of them is tested on yours: apply Careful, play a demanding game for a few hours, then try the next one. After a crash go one back."
+                : "Play a demanding game for about a minute with the box above ticked and the curve off. RogControl then knows your GPU's clocks and voltage and can suggest curves.");
             _needsAck.Visibility = s.GpuCurveAck ? Visibility.Collapsed : Visibility.Visible;
             _status.Text = _w.Engine.GpuCurve.Status;
             ShowHint();
