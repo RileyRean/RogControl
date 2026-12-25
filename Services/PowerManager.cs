@@ -34,11 +34,19 @@ namespace RogControl.Services
             set { if (_gameRunning && !value) _busyEndedAt = DateTime.UtcNow; _gameRunning = value; }
         }
         bool _gameRunning;
+        // An installation or update works (set by the Engine). Eco does not switch the NVIDIA GPU off meanwhile (it could be
+        // the NVIDIA driver that is installed) and waits EcoHold after it; a GPU that is off already stays off.
+        public bool Installing
+        {
+            get { return _installing; }
+            set { if (_installing && !value) _busyEndedAt = DateTime.UtcNow; _installing = value; }
+        }
+        bool _installing;
         DateTime _busyEndedAt = DateTime.MinValue;
         static readonly TimeSpan EcoHold = TimeSpan.FromMinutes(3);
         // Eco was held back by EcoHold and is due once it has passed (Engine calls EcoAgain).
         bool _ecoWaiting;
-        public bool EcoDue { get { return _ecoWaiting && !_gameRunning && DateTime.UtcNow - _busyEndedAt >= EcoHold; } }
+        public bool EcoDue { get { return _ecoWaiting && !_gameRunning && !_installing && DateTime.UtcNow - _busyEndedAt >= EcoHold; } }
         // The power mode could not be set because energy saver was on; it is set again once energy saver is off.
         public bool OverlayPending;
         double _cpuAvg = double.NaN, _gpuAvg = double.NaN;
@@ -128,7 +136,7 @@ namespace RogControl.Services
             return p;
         }
 
-        public bool Decide(AppSettings s, UserMode mode, bool onAc, bool battPresent, int gpuUtil, string game, string lowCharger, out PState target)
+        public bool Decide(AppSettings s, UserMode mode, bool onAc, bool battPresent, int gpuUtil, string game, string installing, string lowCharger, out PState target)
         {
             PState want;
             string why;
@@ -145,11 +153,12 @@ namespace RogControl.Services
                 if (Current == PState.Performance) { thr = Math.Max(1, thr - 10); cthr = Math.Max(1, cthr - 10); }
                 bool gpuBusy = s.UseGpuThreshold && gpuUtil > thr;
                 bool cpuBusy = s.UseCpuThreshold && !double.IsNaN(_cpuAvg) && _cpuAvg > cthr;
-                bool busy = game != null || gpuBusy || cpuBusy;
+                bool busy = InstallRules.Turbo(game != null, gpuBusy, cpuBusy, installing != null);
                 PState idle = string.Equals(s.AutoIdleProfile, "balanced", StringComparison.OrdinalIgnoreCase) ? PState.Balanced : PState.Saver;
                 want = busy ? PState.Performance : idle;
                 if (game != null) why = game;
                 else if (gpuBusy) why = "GPU " + gpuUtil + "% > " + thr + "%";
+                else if (installing != null) why = "installation or update running, no Turbo for it: " + installing;
                 else if (cpuBusy) why = "CPU " + _cpuAvg.ToString("0") + "% > " + cthr.ToString("0") + "%";
                 else why = "GPU " + gpuUtil + "% and CPU " + (double.IsNaN(_cpuAvg) ? "n/a" : _cpuAvg.ToString("0") + "%") + " below the thresholds, no game";
                 delayMin = want == PState.Performance ? s.EnterPerformanceAfterMinutes : s.EnterSaverAfterMinutes;
@@ -189,9 +198,9 @@ namespace RogControl.Services
             if (!want) _ecoWaiting = false;
             if (!s.EcoInSaver && !DgpuOff) return;
             if (want == DgpuOff && !recheck) return;
-            if (want && !DgpuOff && DateTime.UtcNow - _busyEndedAt < EcoHold)
+            if (want && !DgpuOff && (Installing || DateTime.UtcNow - _busyEndedAt < EcoHold))
             {
-                if (!_ecoWaiting) Log.Info("Eco mode waits " + EcoHold.TotalMinutes.ToString("0") + " min after the game or heavy work ended before the NVIDIA GPU is switched off");
+                if (!_ecoWaiting) Log.Info("Eco mode waits " + EcoHold.TotalMinutes.ToString("0") + " min after a game, heavy work or an installation ended before the NVIDIA GPU is switched off");
                 _ecoWaiting = true;
                 return;
             }

@@ -38,7 +38,7 @@ namespace RogControl.Services
             sb.AppendLine("Hardware check: " + SystemCheck.Now.Summary());
             sb.AppendLine(CrashReport.Summary(14));
             sb.AppendLine("Power mode: " + e.Mode + ", state: " + e.Power.Current + ", reason: " + e.Power.Reason);
-            sb.AppendLine("Game: " + (e.Game ?? "none") + ", heavy work: " + (e.Heavy ?? "none") + ", charger: " + e.ChargerNow.Text);
+            sb.AppendLine("Game: " + (e.Game ?? "none") + ", heavy work: " + (e.Heavy ?? "none") + ", installing: " + (e.Installing ?? "none") + ", charger: " + e.ChargerNow.Text);
             sb.AppendLine("Energy saver automation: " + (s.UseEnergySaver ? e.Power.EnergySaverStatus + (e.Busy != null ? " - held off by " + e.Busy : "") : "off")
                 + "; smoothed load CPU " + (double.IsNaN(e.Power.CpuAverage) ? "n/a" : e.Power.CpuAverage.ToString("0") + "%") + ", GPU " + (double.IsNaN(e.Power.GpuAverage) ? "n/a" : e.Power.GpuAverage.ToString("0") + "%"));
             var pl = PowerLimitStore.Data;

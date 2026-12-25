@@ -136,9 +136,10 @@ namespace RogControl.Models
         // profile and energy saver (not for the gaming refresh rate). A name ending in * matches every process starting with it.
         public bool HeavyAppDetection { get; set; } = true;
         public List<string> HeavyProcesses { get; set; } = DefaultHeavy();
-        // Installations and updates (installers, Windows Update, winget): count like heavy work, but only while the process
-        // actually works (CPU or disk), because installer services stay loaded long after they finish. Patterns: x* starts
-        // with, *x ends with, *x* contains.
+        // Installations and updates (installers, Windows Update, winget, game stores): no reason for Turbo, so while one works
+        // the CPU load rule is paused. Energy saver stays off, so they do not lag. One counts only while the process actually
+        // works (InstallRules), because installer services stay loaded long after they finish. Patterns: x* starts with,
+        // *x ends with, *x* contains.
         public bool InstallDetection { get; set; } = true;
         public List<string> InstallProcesses { get; set; } = DefaultInstall();
         // Energy saver also goes off during sustained load (smoothed over about half a minute), for work no list knows.
@@ -335,7 +336,10 @@ namespace RogControl.Models
             {
                 "msiexec", "TiWorker", "TrustedInstaller", "MoUsoCoreWorker", "DismHost", "winget", "WindowsPackageManagerServer",
                 "setup", "setup*", "*setup", "*-setup*", "*_setup*", "*installer*", "install", "unins*", "vc_redist*", "dotnet-*",
-                "*updater*", "SteamService", "EpicInstaller*"
+                "*updater*", "SteamService", "EpicInstaller*",
+                // Inno Setup (*.tmp) and NSIS (Au_, Un_A) run under these names; the rest are runtimes that games install.
+                "*.tmp", "Au_", "Un_A", "vcredist*", "*prereq*", "dotNetFx*", "oalinst",
+                "steam", "EpicGamesLauncher", "Battle.net", "GalaxyClient"
             };
         }
 
