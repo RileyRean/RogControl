@@ -28,6 +28,8 @@ namespace RogControl
         readonly GpuCurveGraph _graph;
         readonly TextBlock _hint = Ui.Status();
         readonly TextBlock _status = Ui.Status();
+        // Where the GPU works now. Empty until the box about the risk is ticked, because nothing is read before.
+        readonly TextBlock _clockNow = Ui.HideEmpty(new TextBlock { Foreground = Ui.Text, FontSize = 14, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) });
         readonly Button _now = new Button { Content = "Send now", ToolTip = "Sends the curve or offset in use at once, without waiting for the start delay" };
         readonly Button _start = new Button { Content = "Start from stock", ToolTip = "Fills the graph and the text with the GPU's own clocks; nothing is saved or sent" };
         readonly Button[] _suggest =
@@ -77,6 +79,7 @@ namespace RogControl
                 Ui.Buttons(_suggest),
                 Ui.Beside(_graph, Ui.Stack(new TextBlock { Text = "mV,MHz per line", Margin = new Thickness(0, 0, 0, 4) }, _text, Ui.Buttons(_start))),
                 Ui.Note("Drag a point, or Tab into the graph and use the arrow keys (5 mV or 15 MHz, with Shift 25 mV or 75 MHz); Tab moves to the next point. Double-click adds a point, Delete removes the chosen one. The text changes with the graph."),
+                _clockNow,
                 _hint,
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("The last point is the top: the GPU runs at most that clock and never uses a higher voltage. Example: 875,2600 as the last line means 2600 MHz at 875 mV. Between the points the clock follows the line; before the first one the GPU keeps its own clocks. A point below the dotted stock curve changes nothing, because it would need more voltage than from the factory."),
@@ -290,6 +293,8 @@ namespace RogControl
                 finally { _reading = false; }
             }
             LiveMv = mv; LiveMhz = mhz;
+            _clockNow.Text = !e.Settings.GpuCurveAck ? "" : Loc.F("Now: {0}", e.Power.DgpuOff ? Loc.T("the GPU is off (Eco)") : !awake ? Loc.T("shown while the GPU works")
+                : mv > 0 && mhz > 0 ? Loc.F("{0} MHz at {1} mV", mhz, mv) : Loc.T("not reported"));
             _graph.InvalidateVisual();
         }
     }

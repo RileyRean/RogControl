@@ -222,12 +222,17 @@ namespace RogControl
         void ShowNow(int?[] v)
         {
             for (int i = 0; i < _coresNow.Count; i++) _coresNow[i].Text = v == null ? "" : Loc.F("Now: {0}", v[i].HasValue ? Text(v[i].Value) : Loc.T("not reported"));
+            _allNow.Text = Loc.F("Now: {0}", OffsetsText(v) ?? Loc.T("not reported"));
+        }
+
+        // The offsets of all cores in one line (UndervoltService.CoresNow), null when nothing is known. Also on the Core tests page.
+        internal static string OffsetsText(int?[] v)
+        {
             var known = v == null ? new List<int>() : v.Where(x => x.HasValue).Select(x => x.Value).ToList();
             var sent = UndervoltService.UserVector;
-            string text = CoreTuner.Active ? Loc.T("the core test sets the offsets")
+            return CoreTuner.Active ? Loc.T("the core test sets the offsets")
                 : known.Count > 0 ? Range(known)
                 : sent != null ? Loc.F("the processor does not report it, last sent {0}", Range(sent)) : null;
-            _allNow.Text = Loc.F("Now: {0}", text ?? Loc.T("not reported"));
         }
 
         static string Range(List<int> v) { return v.Min() == v.Max() ? Loc.F("{0} on all cores", Text(v[0])) : Loc.F("{0} to {1}, different per core", Text(v.Min()), Text(v.Max())); }

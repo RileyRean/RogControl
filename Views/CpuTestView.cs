@@ -155,6 +155,7 @@ namespace RogControl
                 _modeVerify,
                 _fromZero,
                 _fromSettings,
+                Now.Line(UndervoltService.CoresNow, CurveOptimizerCard.OffsetsText, 60),
                 _useQuality,
                 _finalCheck,
                 Ui.Advanced(Ui.Stack(

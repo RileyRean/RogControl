@@ -1360,6 +1360,7 @@ namespace RogControl.Services
             ["{0} to {1}, different per core"] = "{0} až {1}, na každom jadre iné",
             ["the GPU is off (Eco)"] = "grafická karta je vypnutá (Eco)",
             ["shown while the GPU works"] = "zobrazí sa, keď grafická karta pracuje",
+            ["{0} MHz at {1} mV"] = "{0} MHz pri {1} mV",
             ["set by the undervolt curve"] = "nastavuje to krivka podvoltovania",
             ["{0} W for the whole GPU"] = "{0} W pre celú grafickú kartu",
             ["{0} {1}, {2} W for the whole GPU"] = "{0} {1}, {2} W pre celú grafickú kartu",
