@@ -142,7 +142,7 @@ namespace RogControl
             var browse = new Button { Content = "Choose y-cruncher binary..." };
             browse.Click += (s, a) => Browse();
             _ycDownload.Click += (s, a) => DownloadYCruncher();
-            Children.Add(Ui.Card(Ui.Stack(
+            var curve = Ui.Card(Ui.Stack(
                 Ui.Title("Curve Optimizer test per core (PBO undervolt)", true),
                 Ui.Note("Finds how far each core can be undervolted, one core at a time, the way CoreCycler's automatic mode and Hydra work."),
                 new TextBlock { Text = "Expect the PC to freeze or restart during this test: save and close your work first. After such a restart, RogControl marks the value as failed and waits for you to press Continue. The values are only used after you press 'Use these results' and then apply them in Tuning, Processor.", Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 6) },
@@ -173,7 +173,8 @@ namespace RogControl
                 _tuneTable,
                 Ui.Row("", _floorCores, new TextBlock { Text = "down to", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _extendFloor, _extendBtn),
                 Ui.Advanced(_tuneLog, "Test log"),
-                _tuneStatus)));
+                _tuneStatus));
+            Children.Add(curve);
 
             // ---- boost and all-core tests ----
             Children.Add(Ui.Card(Ui.Stack(
@@ -193,13 +194,19 @@ namespace RogControl
             _stopTests.Click += (s, a) => CoreTuner.Stop();
 
             // ---- chip quality ----
-            Children.Add(Ui.Card(Ui.Stack(
+            var quality = Ui.Card(Ui.Stack(
                 Ui.Title("Chip quality", _qualityBtn),
                 Ui.Note("Every core's factory-fused 'highest performance' value, read straight from the processor: a higher value means a better core that boosts higher."),
                 _quality,
                 Ui.Advanced(Ui.Note("The value comes from the CPPC capabilities (MSR 0xC00102B0), the same value AMD's preferred-core order and Linux's amd-pstate driver use; where it only ranks the cores, the estimated maximum clock is the same for all of them. Next to it: Windows' preferred-core order, the clock each core held in the single-core boost test, and how far each core went in the Curve Optimizer test. Good cores often take less undervolt, not more - the Curve Optimizer test is what really tells."),
                     "How to read this table"),
-                _qualityNote)));
+                _qualityNote));
+            Children.Add(quality);
+            // Both read or write what only AMD processors have; the core tests run on every PC.
+            quality.Visibility = IntelCpu.IsIntel() ? Visibility.Collapsed : Visibility.Visible;
+            Action showCurve = () => curve.Visibility = SystemCheck.Now.Undervolt == Support.No ? Visibility.Collapsed : Visibility.Visible;
+            SystemCheck.Changed += () => Dispatcher.BeginInvoke(showCurve);
+            showCurve();
             _qualityBtn.Click += (s, a) => ReadQuality();
 
             _extendBtn.Click += (s, a) =>

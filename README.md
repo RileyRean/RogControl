@@ -157,7 +157,7 @@ Home says why. Usually it is heavy work or a load above the limit. Installations
 <details>
 <summary><b>My game was not recognised.</b></summary>
 
-Games are found in your Steam library and a few usual folders. Add its folder or program name in **Automation, How a situation is recognised, Games**. A high load switches to Turbo even without that.
+Games are found in your Steam library and a few usual folders. Add its folder or program name in **Automation, How a situation is recognised, Which programs are games**. A high load switches to Turbo even without that.
 </details>
 
 <details>
@@ -216,7 +216,7 @@ The menu on the left has six places. Each setting is in one place only.
 | Place | What is there |
 |---|---|
 | **Home** | The running mode, why it runs and what comes next, the mode buttons, temperatures of the last 30 minutes, CPU, GPU, fans, battery and screen |
-| **Automation** | What the laptop does in each situation, what each mode does, how a situation is recognised |
+| **Automation** | What the laptop does in each situation, what each mode does, how a situation is recognised, what games get |
 | **Tuning** | Fans, Processor (undervolt and power limits), NVIDIA GPU (power, clocks and undervolt curve), Core tests, Safety (start delay and crash guard) |
 | **Laptop** | Screen and graphics, Battery and sleep, Keyboard, System (lights and sound, ASUS services) |
 | **History** | Graphs and recordings, CPU cores |

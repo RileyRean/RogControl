@@ -34,6 +34,8 @@ namespace RogControl
             public ScrollViewer Scroll;
             public FrameworkElement Content;
             public RadioButton Pick;
+            // False for a tab whose settings are all for parts this PC does not have.
+            public bool Shown = true;
             public string Where { get { return Loc.T(Place.Name) + (Name.Length > 0 ? ", " + Loc.T(Name) : ""); } }
         }
 
@@ -108,8 +110,22 @@ namespace RogControl
         {
             var p = Places.FirstOrDefault(x => x.Name == place);
             if (p == null) return;
-            var t = tab == null ? p.Current ?? p.Tabs[0] : p.Tabs.FirstOrDefault(x => x.Name == tab) ?? p.Tabs[0];
+            var t = tab == null ? p.Current ?? p.Tabs[0] : p.Tabs.FirstOrDefault(x => x.Name == tab && x.Shown) ?? p.Tabs[0];
             Select(t);
+        }
+
+        // Shows or hides a tab, by the English names used in Views/Places.cs. The first tab of a place is never hidden.
+        public static void ShowTab(string place, string tab, bool shown)
+        {
+            var p = Places.FirstOrDefault(x => x.Name == place);
+            var t = p == null ? null : p.Tabs.Skip(1).FirstOrDefault(x => x.Name == tab);
+            if (t == null || t.Shown == shown) return;
+            t.Shown = shown;
+            t.Pick.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+            if (shown || p.Current != t) return;
+            // It was open: its place goes to the first tab, at once when the place is in view.
+            if (p.Root.Visibility == Visibility.Visible) Select(p.Tabs[0]);
+            else p.Current = p.Tabs[0];
         }
 
         // ---------- building ----------
@@ -312,7 +328,7 @@ namespace RogControl
             foreach (var place in Places)
             {
                 Consider(hits, seen, words, Loc.T(place.Name), place.Tabs[0], null, 0);
-                foreach (var tab in place.Tabs)
+                foreach (var tab in place.Tabs.Where(t => t.Shown))
                 {
                     if (tab.Name.Length > 0) Consider(hits, seen, words, Loc.T(tab.Name), tab, null, 0);
                     Collect(tab.Content, tab, words, hits, seen);

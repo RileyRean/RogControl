@@ -58,6 +58,7 @@ namespace RogControl
         readonly ComboBox _ccd = new ComboBox { MinWidth = 300 };
         readonly TextBlock _ccdState = Ui.Status();
         StackPanel _ccdBox;
+        Border _gamesCard;
         readonly ComboBox _eco = Cell("On", "Switched off (Eco)");
         readonly CheckBox _chkBoostOv = Ui.Check("Also write boost and CPU limits into the Windows power mode itself (needed when the power mode overrides the plan)");
         readonly CheckBox _chkCap = Ui.Check("Limit the processor through Windows: cap the maximum processor state and set the energy preference");
@@ -101,6 +102,7 @@ namespace RogControl
             Children.Add(BuildModes());
             Children.Add(new BoostCard(w));
             Children.Add(BuildDetection());
+            Children.Add(BuildGames());
 
             Load();
             SettingsEvents.Collecting += Collect;
@@ -331,12 +333,14 @@ namespace RogControl
         {
             var c = SystemCheck.Now;
             RowShown(_table, 2, c.RateSwitching);
-            RowShown(_modes, 3, c.FirmwareMode);
-            RowShown(_modes, 4, c.Eco);
+            RowShown(_modes, 4, c.FirmwareMode);
+            RowShown(_modes, 5, c.Eco);
             Shown(_fwNote, c.FirmwareMode);
             Shown(_ecoNote, c.Eco);
+            Shown(_ecoFold, c.Eco);
             Shown(_chkUsbC, c.ChargerType);
             Shown(_gamePrefBox, c.Nvidia);
+            ShowGamesCard();
             // Without a battery neither of the first two situations can come up. After the rows: hidden wins.
             Shown(_batteryNote, c.Battery);
             Shown(_chargerFold, c.Battery);
@@ -417,9 +421,10 @@ namespace RogControl
             }
             _chkOverlay.VerticalAlignment = _chkFw.VerticalAlignment = VerticalAlignment.Center;
             Put(grid, new TextBlock { Text = "CPU boost", VerticalAlignment = VerticalAlignment.Center }, 1, 0);
-            Put(grid, _chkOverlay, 2, 0);
-            Put(grid, _chkFw, 3, 0);
-            Put(grid, new TextBlock { Text = "NVIDIA GPU", VerticalAlignment = VerticalAlignment.Center }, 4, 0);
+            ModeRow(grid, 2, "Highest CPU clock", _mhz);
+            Put(grid, _chkOverlay, 3, 0);
+            Put(grid, _chkFw, 4, 0);
+            Put(grid, new TextBlock { Text = "NVIDIA GPU", VerticalAlignment = VerticalAlignment.Center }, 5, 0);
             var boosts = new[] { _bSaver, _bBal, _bPerf };
             var ovs = new[] { _oSaver, _oBal, _oPerf };
             var fw = new TextBlock[3];
@@ -429,16 +434,15 @@ namespace RogControl
                 Label(ovs[i], "Windows power mode", Ui.ModeName(states[i]));
                 boosts[i].VerticalAlignment = ovs[i].VerticalAlignment = VerticalAlignment.Center;
                 Put(grid, boosts[i], 1, i + 1);
-                Put(grid, ovs[i], 2, i + 1);
+                Put(grid, ovs[i], 3, i + 1);
                 fw[i] = CellText(Ui.ModeName(states[i]));
-                Put(grid, fw[i], 3, i + 1);
+                Put(grid, fw[i], 4, i + 1);
             }
             Label(_eco, "NVIDIA GPU", "Silent");
             _eco.VerticalAlignment = VerticalAlignment.Center;
-            Put(grid, _eco, 4, 1);
-            Put(grid, CellText("On"), 4, 2);
-            Put(grid, CellText("On"), 4, 3);
-            ModeRow(grid, 5, "Highest CPU clock", _mhz);
+            Put(grid, _eco, 5, 1);
+            Put(grid, CellText("On"), 5, 2);
+            Put(grid, CellText("On"), 5, 3);
             // Core parking, in the fold-out.
             var parking = new Grid { Margin = new Thickness(0, 6, 0, 0) };
             parking.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
@@ -482,7 +486,7 @@ namespace RogControl
                     Ui.Section("Core parking"),
                     Ui.Note("Windows puts idle cores to sleep. Keeping more awake can help against short stutters and uses more power; using fewer saves power and makes heavy work slower."),
                     parking),
-                    "Boost details and Windows CPU limits"),
+                    "Boost details, Windows CPU limits and core parking"),
                 _ecoFold,
                 Ui.Buttons(reapply, check),
                 _check));
@@ -531,6 +535,7 @@ namespace RogControl
         void ShowCcd()
         {
             _ccdBox.Visibility = GameCcd.Available ? Visibility.Visible : Visibility.Collapsed;
+            ShowGamesCard();
             _ccdState.Text = !_e.Settings.GameDetectionEnabled && _e.Settings.GameCcd > 0 ? Loc.T("Game detection is off, so no game is set.") : GameCcd.Status;
         }
 
@@ -567,26 +572,6 @@ namespace RogControl
             resetHeavy.Click += (s, a) => _tbHeavy.Text = Join(AppSettings.DefaultHeavy());
             var resetInstall = new Button { Content = "Default installation list" };
             resetInstall.Click += (s, a) => _tbInstall.Text = Join(AppSettings.DefaultInstall());
-            _gamePref.Click += (s, a) =>
-            {
-                var st = _e.Settings;
-                st.GameGpuPreference = _gamePref.IsChecked == true;
-                ConfigService.Save(st);
-                Log.Info("Games use the NVIDIA GPU (Windows graphics preference): " + (st.GameGpuPreference ? "on" : "off, earlier values are put back"));
-                ShowGamePref();
-            };
-
-            _gamePrefBox = Ui.Stack(
-                Ui.Section("Games and the NVIDIA GPU"),
-                _gamePref,
-                _gamePrefState,
-                Ui.Note("Each detected game gets 'High performance' in the Windows graphics settings, the same setting Windows writes. It counts from the next start of the game. RogControl writes each game once; if you change a game's setting in Windows afterwards, your choice stays. Switching this off puts back the values from before."));
-
-            _ccdBox = Ui.Stack(
-                Ui.Section("Games on one part of the processor"),
-                Ui.Row("Games run on", _ccd),
-                _ccdState,
-                Ui.Note("Your processor is built from separate groups of cores (CCDs), each with its own cache. A game that stays on one of them can run smoother; one that needs more cores than that can get slower. Try both and compare with the FPS counter in History, Graphs. It counts at once, also for a running game, and ends with the game."));
 
             _chargerFold = Ui.Advanced(Ui.Stack(
                 Ui.Row("A charger counts as weak below", _tbLowW, Unit("W")),
@@ -609,10 +594,8 @@ namespace RogControl
                     _tbFolders,
                     Label("Ignored programs (never count as a game, for example Wallpaper Engine)"),
                     _tbIgnore,
-                    installedFold,
-                    _gamePrefBox,
-                    _ccdBox),
-                    "Games"),
+                    installedFold),
+                    "Which programs are games"),
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("Benchmarks, rendering, encoding and stress tests. While one of these runs, Auto uses Turbo and energy saver stays off, like for a game. One program per line, without .exe; a name ending in * matches every name that starts with it."),
                     _tbHeavy,
@@ -634,6 +617,44 @@ namespace RogControl
                     Ui.Row("Leave Turbo after the load is gone", _tbToIdle, Unit("min")),
                     _chkNoCap),
                     "Sustained load and delays")));
+        }
+
+        // ---------- games ----------
+
+        // What a detected game gets, whatever the mode.
+        Border BuildGames()
+        {
+            _gamePref.Click += (s, a) =>
+            {
+                var st = _e.Settings;
+                st.GameGpuPreference = _gamePref.IsChecked == true;
+                ConfigService.Save(st);
+                Log.Info("Games use the NVIDIA GPU (Windows graphics preference): " + (st.GameGpuPreference ? "on" : "off, earlier values are put back"));
+                ShowGamePref();
+            };
+
+            _gamePrefBox = Ui.Stack(
+                Ui.Section("Games and the NVIDIA GPU"),
+                _gamePref,
+                _gamePrefState,
+                Ui.Note("Each detected game gets 'High performance' in the Windows graphics settings, the same setting Windows writes. It counts from the next start of the game. RogControl writes each game once; if you change a game's setting in Windows afterwards, your choice stays. Switching this off puts back the values from before."));
+
+            _ccdBox = Ui.Stack(
+                Ui.Section("Games on one part of the processor"),
+                Ui.Row("Games run on", _ccd),
+                _ccdState,
+                Ui.Note("Your processor is built from separate groups of cores (CCDs), each with its own cache. A game that stays on one of them can run smoother; one that needs more cores than that can get slower. Try both and compare with the FPS counter in History, Graphs. It counts at once, also for a running game, and ends with the game."));
+
+            return _gamesCard = Ui.Card(Ui.Stack(
+                Ui.Title("Games"),
+                _gamePrefBox,
+                _ccdBox));
+        }
+
+        // Without an NVIDIA GPU and with one group of cores there is nothing to choose.
+        void ShowGamesCard()
+        {
+            _gamesCard.Visibility = _gamePrefBox.Visibility == Visibility.Visible || _ccdBox.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
         }
 
         void ShowInstalled(List<string> games = null)

@@ -41,9 +41,10 @@ namespace RogControl
                 Ui.Advanced(Ui.Stack(
                     Measured(),
                     Ui.Note("ROG Zephyrus G16 with a Ryzen AI 9 HX 370, Cinebench 2024 with all cores, in Turbo. The four choices with boost are equal here: their differences are as small as those between two runs. Your processor gives other numbers: compare below. Source: techonramen.com, 2026.")),
-                    "Measured on another ROG laptop", true),
+                    "Measured on another ROG laptop"),
                 Ui.Section("On this PC"),
-                Ui.Note("Runs the same load with every choice, one after the other, and shows what your processor really does. The charger must be plugged in."),
+                Ui.Note("Runs the same load with every choice, one after the other, and shows what your processor really does."),
+                PcInfo.Desktop ? null : Ui.Note("The charger must be plugged in."),
                 Ui.Buttons(_start, _stop),
                 _status,
                 _results,
