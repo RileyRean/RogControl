@@ -32,7 +32,8 @@ namespace RogControl.Tests
         public void EveryLimitHasARange()
         {
             foreach (SmuLimit l in Enum.GetValues(typeof(SmuLimit)))
-                Assert.True(SmuLimitRules.Allowed(l, 60), l + " has no accepted value; add it to SmuLimitRules.Allowed");
+                if (l != SmuLimit.Ppt) // only on desktop processors: DesktopRulesTests
+                    Assert.True(SmuLimitRules.Allowed(l, 60), l + " has no accepted value; add it to SmuLimitRules.Allowed");
         }
     }
 }

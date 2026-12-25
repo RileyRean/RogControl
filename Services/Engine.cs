@@ -20,6 +20,8 @@ namespace RogControl.Services
         public readonly DisplayService Display = new DisplayService();
         public readonly VrrService Vrr = new VrrService();
         public readonly UndervoltService Undervolt = new UndervoltService();
+        // Laptops of other makers; empty on an ASUS one.
+        public readonly MakerControl Maker = new MakerControl();
 
         public event Action Resumed;
         // The mode went back to Auto because the power manager was switched off (the views update their mode buttons).
@@ -148,6 +150,7 @@ namespace RogControl.Services
             Display.Reset();
             OptimalBrightness.Again();
             Clamshell.Again();
+            Maker.Again();
             Power.RequestReapply();
             // Fn+Esc or sleep may have switched the F keys back; does nothing while the choice is "unchanged".
             FnKeyService.ApplyLater(Settings, Acpi, "re-applied");
@@ -203,6 +206,14 @@ namespace RogControl.Services
 
         void ReadFans()
         {
+            if (Maker.Laptop != null)
+            {
+                Maker.Read();
+                CpuFanRpm = Maker.Fans.Cpu;
+                GpuFanRpm = Maker.Fans.Gpu;
+                MidFanRpm = Maker.Fans.Mid;
+                return;
+            }
             if (!Acpi.IsOpen) return;
             if (!_midChecked)
             {
@@ -341,6 +352,20 @@ namespace RogControl.Services
             // to Turbo, because Windows locks the power mode while it is on.
             try { await PowerStage(s, dry, gpu, gaming, busyApp); }
             catch (Exception ex) { StageFailed("power management", ex); }
+
+            try
+            {
+                if (Maker.Laptop != null)
+                {
+                    var p = Power.Current;
+                    MakerMode? want = p == PState.Saver ? MakerMode.Quiet : p == PState.Balanced ? MakerMode.Balanced : p == PState.Performance ? MakerMode.Turbo : (MakerMode?)null;
+                    // A game or heavy work in Silent uses Turbo's settings (PowerManager.Apply), so it gets Balanced here.
+                    if (p == PState.Saver && s.NoCapInGame && Power.GameRunning) want = MakerMode.Balanced;
+                    bool managed = _manageLast, onAc = Battery.OnAc || !Battery.Present;
+                    await Task.Run(() => Maker.Tick(want, managed, onAc, s, dry));
+                }
+            }
+            catch (Exception ex) { StageFailed("laptop of another maker", ex); }
 
             try
             {
@@ -497,6 +522,7 @@ namespace RogControl.Services
             try { TuningGuard.AppExit(); } catch (Exception ex) { Log.Warn("Crash guard at exit: " + ex.Message); }
             try { SystemEvents.PowerModeChanged -= OnPowerMode; } catch { }
             try { Fans.Restore(Acpi, Settings.DryRun); } catch { }
+            try { Maker.Undo(); } catch (Exception ex) { Log.Warn("Laptop's own control at exit: " + ex.Message); }
             try { WinKeyLock.Stop(); RogKey.Stop(); } catch { }
             try { KeyboardTimeout.Stop(); } catch { }
             try { FpsMonitor.Stop(); if (!Settings.DryRun) GameCcd.Release(); } catch { }
@@ -517,6 +543,7 @@ namespace RogControl.Services
             try { BoostGuard.RestoreOnExit(Settings.DryRun, Power.Applied); } catch { }
             Sensors.Dispose();
             RyzenSmu.Close();
+            IntelCpu.Close();
             Acpi.Dispose();
         }
     }

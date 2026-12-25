@@ -1,0 +1,198 @@
+using System;
+using System.Linq;
+using RogControl.Models;
+
+namespace RogControl.Services
+{
+    // Decides what is sent to a laptop of another maker (MakerLaptop.cs) and when. Reading always works. Sending needs the
+    // owner's tick (AppSettings.MakerControl, off by default, never from a profile) and dry run off, because no model has been
+    // confirmed yet. What was sent is taken back when the tick or the setting goes off, in dry run and when RogControl ends;
+    // only the battery limit stays, like the one of ASUS laptops.
+    public sealed class MakerControl
+    {
+        readonly object _gate = new object();
+        readonly Func<DateTime> _now;
+
+        // Null: an ASUS laptop, a maker RogControl does not know, or a model without the maker's interface.
+        public MakerLaptop Laptop { get; private set; }
+        public MakerFans Fans = new MakerFans();
+        // What the last command came to, for the card. English; the card translates it.
+        public string ModeStatus = "", FanStatus = "", BatteryStatus = "";
+        public bool FullFansOn { get; private set; }
+
+        // A refused command is not sent again before this time: the firmware should not be asked every few seconds.
+        const int RetryMinutes = 5;
+        const int None = -1;
+        int _sentMode = None, _firstMode = None, _dryMode = None, _dryLimit = None, _sentLimit = None;
+        bool _modeTouched, _fansAgain;
+        DateTime _modeAt, _modeRetry, _fansAt, _limitRetry;
+
+        public MakerControl() : this(() => DateTime.UtcNow) { }
+        public MakerControl(Func<DateTime> now) { _now = now; }
+
+        // Looks for the maker's interface. Only reads. Asked again by 'Check again'; what was sent stays known.
+        public void Open(PcIds pc, IMakerFirmware fw)
+        {
+            lock (_gate)
+            {
+                if (Laptop != null) return;
+                var l = MakerLaptop.Detect(pc, fw);
+                if (l == null || !l.Open()) return;
+                Laptop = l;
+                var msi = l as MakerMsi;
+                Log.Info(l.Brand + " laptop (" + pc.Model + (msi != null ? ", embedded controller " + msi.Version : pc.Board.Length > 0 ? ", board " + pc.Board : "") + "): fan speeds " + Yes(l.HasFans)
+                    + ", power modes " + Yes(l.HasModes) + ", full fan speed " + Yes(l.HasFullFans) + ", battery limit " + Yes(l.BatteryLimits.Length > 0));
+            }
+        }
+
+        static string Yes(bool v) { return v ? "yes" : "no"; }
+
+        public void Read()
+        {
+            lock (_gate) if (Laptop != null && Laptop.HasFans) Fans = Laptop.ReadFans();
+        }
+
+        // After sleep or a changed dry run: send everything once more.
+        public void Again() { lock (_gate) { _sentMode = _dryMode = _sentLimit = _dryLimit = None; _modeRetry = _limitRetry = DateTime.MinValue; _fansAgain = FullFansOn; } }
+
+        // want: the power mode RogControl is in, null while that is being decided. managed: RogControl sets power modes at all.
+        public void Tick(MakerMode? want, bool managed, bool onAc, AppSettings s, bool dry)
+        {
+            lock (_gate)
+            {
+                if (Laptop == null) return;
+                bool follow = s.MakerControl && s.MakerModeFollow && managed && Laptop.HasModes;
+                if (!follow || dry) UndoMode();
+                if (!follow) _dryMode = None;
+                if (!s.MakerControl || dry) UndoFans();
+                if (follow && want.HasValue) Mode(want.Value, onAc, dry);
+                if (FullFansOn && (_fansAgain || Laptop.FullFansAgainSeconds > 0 && (_now() - _fansAt).TotalSeconds >= Laptop.FullFansAgainSeconds))
+                {
+                    _fansAgain = false;
+                    _fansAt = _now();
+                    if (!Laptop.WriteFullFans(true)) Log.Warn(Laptop.Brand + ": full fan speed could not be sent again; the laptop goes back to its own fan control");
+                }
+                if (s.MakerControl && s.MakerBatteryLimit > 0) Limit(s.MakerBatteryLimit, dry);
+                else { _sentLimit = _dryLimit = None; BatteryStatus = ""; }
+            }
+        }
+
+        // Makers do not allow their fastest mode on battery, or the laptop leaves it by itself: Balanced is used there.
+        public static MakerMode Allowed(MakerMode want, bool onAc) { return want == MakerMode.Turbo && !onAc ? MakerMode.Balanced : want; }
+
+        void Mode(MakerMode want, bool onAc, bool dry)
+        {
+            want = Allowed(want, onAc);
+            int mode = Laptop.ModeFor(want);
+            if (mode < 0) return;
+            string name = want == MakerMode.Quiet ? "quiet" : want == MakerMode.Turbo ? "performance" : "balanced";
+            if (dry)
+            {
+                if (_dryMode != mode) Log.Info("[DRYRUN] Would set the " + Laptop.Brand + " power mode to " + name);
+                _dryMode = mode;
+                ModeStatus = "Dry run is on, so nothing was changed.";
+                return;
+            }
+            int again = Laptop.ModeAgainSeconds(mode);
+            // Sent only when RogControl changes its mode, so a mode picked with the laptop's own key stays until then.
+            bool repeat = again > 0 && (_now() - _modeAt).TotalSeconds >= again;
+            if (_sentMode == mode && !repeat) return;
+            if (_sentMode != mode && _now() < _modeRetry) return;
+            if (!_modeTouched) { _firstMode = Laptop.ReadMode(); _modeTouched = true; }
+            bool ok = Laptop.WriteMode(mode);
+            _modeAt = _now();
+            if (_sentMode != mode) Log.Info(Laptop.Brand + " power mode " + name + (ok ? " set" : " was not accepted by the laptop"));
+            _sentMode = ok ? mode : None;
+            if (!ok) _modeRetry = _now().AddMinutes(RetryMinutes);
+            ModeStatus = !ok ? "The laptop did not accept the power mode." : "";
+        }
+
+        void UndoMode()
+        {
+            _sentMode = None;
+            _modeRetry = DateTime.MinValue;
+            ModeStatus = "";
+            if (!_modeTouched) return;
+            _modeTouched = false;
+            // Back to the mode found first if it is one of the three, otherwise Balanced.
+            bool known = new[] { MakerMode.Quiet, MakerMode.Balanced, MakerMode.Turbo }.Any(m => Laptop.ModeFor(m) == _firstMode) && _firstMode >= 0;
+            bool ok = Laptop.WriteMode(known ? _firstMode : Laptop.ModeFor(MakerMode.Balanced));
+            Log.Info(Laptop.Brand + " power mode put back to " + (known ? "the one before" : "balanced") + (ok ? "" : ": not accepted by the laptop"));
+        }
+
+        // The button 'Fans at full speed'. Not a saved setting, so it never comes on by itself.
+        public bool SetFullFans(bool on, AppSettings s, bool dry)
+        {
+            lock (_gate)
+            {
+                if (Laptop == null || !Laptop.HasFullFans) return false;
+                if (!on) { UndoFans(); return !FullFansOn; }
+                if (!s.MakerControl) return false;
+                if (dry)
+                {
+                    Log.Info("[DRYRUN] Would set the fans of the " + Laptop.Brand + " laptop to full speed");
+                    FanStatus = "Dry run is on, so nothing was changed.";
+                    return false;
+                }
+                // Even a refused call may have reached one fan, so it is taken back too.
+                FullFansOn = true;
+                bool ok = Laptop.WriteFullFans(true);
+                _fansAt = _now();
+                Log.Info(Laptop.Brand + " fans at full speed: " + (ok ? "sent" : "not accepted by the laptop"));
+                if (!ok) UndoFans();
+                FanStatus = ok ? "" : "The laptop did not accept full fan speed.";
+                return ok;
+            }
+        }
+
+        void UndoFans()
+        {
+            if (!FullFansOn) return;
+            bool ok = Laptop.WriteFullFans(false);
+            Log.Info(Laptop.Brand + " fans back to the laptop's own control: " + (ok ? "sent" : "not accepted by the laptop"));
+            // Not accepted: still counts as on, so the next tick or the button tries again.
+            FullFansOn = !ok;
+            FanStatus = ok ? "" : "The laptop did not take the fans back yet. RogControl tries again; restarting the laptop also helps.";
+        }
+
+        void Limit(int percent, bool dry)
+        {
+            if (!Laptop.BatteryLimits.Contains(percent)) return;
+            if (dry)
+            {
+                if (_dryLimit != percent) Log.Info("[DRYRUN] Would set the battery limit of the " + Laptop.Brand + " laptop to " + percent + "%");
+                _dryLimit = percent;
+                BatteryStatus = "Dry run is on, so nothing was changed.";
+                return;
+            }
+            if (_sentLimit == percent || _now() < _limitRetry) return;
+            bool ok = Laptop.ReadBatteryLimit() == percent || Laptop.WriteBatteryLimit(percent);
+            Log.Info(Laptop.Brand + " battery limit " + percent + "%: " + (ok ? "in use" : "not accepted by the laptop"));
+            if (ok) _sentLimit = percent; else _limitRetry = _now().AddMinutes(RetryMinutes);
+            BatteryStatus = ok ? "" : "The laptop did not accept the battery limit.";
+        }
+
+        // When RogControl ends or gives control back: undoing its own changes is allowed in dry run too.
+        public bool Undo()
+        {
+            lock (_gate)
+            {
+                if (Laptop == null) return true;
+                UndoMode();
+                UndoFans();
+                return !FullFansOn;
+            }
+        }
+
+        // 'Hand control back to Windows': also no battery limit any more.
+        public bool NoBatteryLimit()
+        {
+            lock (_gate)
+            {
+                if (Laptop == null || Laptop.BatteryLimits.Length == 0) return true;
+                _sentLimit = None;
+                return Laptop.ReadBatteryLimit() == 100 || Laptop.WriteBatteryLimit(100);
+            }
+        }
+    }
+}

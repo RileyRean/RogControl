@@ -17,8 +17,8 @@ namespace RogControl.Tests
         [InlineData("NVIDIA GeForce RTX 5070 Ti Laptop GPU", 300, 500)]
         [InlineData("NVIDIA GeForce RTX 5070 Laptop GPU", 250, 500)]
         [InlineData("NVIDIA GeForce RTX 4090 Laptop GPU", 300, 500)]
-        [InlineData("", 250, 500)]
-        [InlineData(null, 250, 500)]
+        [InlineData("NVIDIA GeForce RTX 3060", 250, 500)]
+        [InlineData("NVIDIA GeForce GTX 1660 SUPER", 250, 500)]
         public void ClockOffsets_StopAtTheRangeOfTheGpu(string gpu, int core, int memory)
         {
             Assert.True(NvClockRules.Allowed(gpu, core, memory));

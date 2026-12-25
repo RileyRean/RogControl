@@ -129,7 +129,7 @@ namespace RogControl
             foreach (var src in Sources) if (src.Changes().Count > 0) src.Apply();
             Log.Info("Settings " + (dry ? "saved (dry run: only logged): " : "saved and applied: ") + what);
             SettingsEvents.RaiseReloading();
-            _head.Text = Loc.T(dry ? "Saved. Dry run is on, so nothing was written to the laptop." : "Applied.");
+            _head.Text = Loc.T(dry ? PcInfo.Words("Saved. Dry run is on, so nothing was written to the laptop.", "Saved. Dry run is on, so nothing was written to the PC.") : "Applied.");
             _list.Visibility = _problem.Visibility = _apply.Visibility = _discard.Visibility = Visibility.Collapsed;
             _shown = "";
             _doneUntil = DateTime.UtcNow.AddSeconds(dry ? 5 : 3);

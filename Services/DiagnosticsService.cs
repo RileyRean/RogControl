@@ -72,6 +72,12 @@ namespace RogControl.Services
             sb.AppendLine("CPU topology: " + topo.Count + " cores, " + topo.Sum(x => x.Threads.Count) + " threads, " + CpuTopology.Ccds.Count + " L3 group(s)" + (CpuTopology.FromWindows ? "" : " (estimated)"));
             sb.AppendLine("CPU package power: " + (double.IsNaN(e.Cpu.PackageW) ? "n/a" : e.Cpu.PackageW.ToString("0") + " W") + ", GPU power: " + (double.IsNaN(e.GpuPowerW) ? "n/a" : e.GpuPowerW.ToString("0") + " W") + (double.IsNaN(e.GpuLimitW) ? "" : " (limit " + e.GpuLimitW.ToString("0") + " W)"));
             var smu = RyzenSmu.Shared;
+            if (IntelCpu.IsIntel())
+            {
+                var intel = IntelCpu.Shared;
+                sb.AppendLine("Intel processor: " + (intel.Error.Length > 0 ? intel.Error : intel.Name + ", voltage offset " + (intel.CanUndervolt ? "known" : "not offered") + (intel.Firmware.HasValue ? ", PL1 " + intel.Firmware.Value.Pl1 + " W and PL2 " + intel.Firmware.Value.Pl2 + " W at the start" : ""))
+                    + "; undervolt cores " + s.UvIntelCoreMv + " mV, cache " + s.UvIntelCacheMv + " mV, last result: " + e.Undervolt.Status);
+            }
             sb.AppendLine("AMD SMU: " + (smu.Ready ? smu.Describe() : smu.Error));
             sb.AppendLine("Curve Optimizer: " + (s.UvAck ? (s.UvPerCore ? "per core " + string.Join(" ", UndervoltService.Planned(s)) : "all cores " + s.UvOffset) + ", apply at start " + s.UvApplyOnStart : "not set up") + "; last result: " + e.Undervolt.Status);
             var gc = e.GpuCurve;

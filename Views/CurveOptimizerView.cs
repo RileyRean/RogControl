@@ -21,21 +21,24 @@ namespace RogControl
         public static int Floor = -50;
 
         // Always returns zero or a negative number in Floor..0, whatever the text contains.
-        public static int Parse(string t, int def)
+        public static int Parse(string t, int def, int? lowest = null)
         {
+            int floor = lowest ?? Floor;
             string digits = new string((t ?? "").Where(ch => ch >= '0' && ch <= '9').ToArray());
             if (digits.Length == 0) return def;
             int v;
-            if (digits.Length > 4 || !int.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) return Floor;
-            return v == 0 ? 0 : -Math.Min(-Floor, v);
+            if (digits.Length > 4 || !int.TryParse(digits, NumberStyles.Integer, CultureInfo.InvariantCulture, out v)) return floor;
+            return v == 0 ? 0 : -Math.Min(-floor, v);
         }
 
-        static int MaxDigits { get { return (-Floor).ToString(CultureInfo.InvariantCulture).Length; } }
+        static int MaxDigits(int floor) { return (-floor).ToString(CultureInfo.InvariantCulture).Length; }
 
         const int AppSettingsFloorHard = RogControl.Models.AppSettings.UvHardFloor;
 
-        public static TextBox Make(int width, Action<string> warn)
+        // lowest: a fixed lowest value instead of Floor (Intel voltage offsets in millivolts).
+        public static TextBox Make(int width, Action<string> warn, int? lowest = null)
         {
+            Func<int> floor = () => lowest ?? Floor;
             var t = new TextBox { Width = width, TextAlignment = TextAlignment.Right, Padding = new Thickness(2, 1, 4, 1), VerticalAlignment = VerticalAlignment.Center };
             t.PreviewTextInput += (s, a) =>
             {
@@ -48,9 +51,9 @@ namespace RogControl
                 string next = cur.Remove(start, len).Insert(start, a.Text);
                 string body = new string(next.Where(ch => ch >= '0' && ch <= '9').ToArray());
                 int typed;
-                if (body.Length > MaxDigits || (int.TryParse(body, out typed) && typed > -Floor))
+                if (body.Length > MaxDigits(floor()) || (int.TryParse(body, out typed) && typed > -floor()))
                 {
-                    warn("Blocked: the lowest possible value is " + Floor + (Floor > AppSettingsFloorHard ? " (tick 'Allow offsets below -50' to go lower)." : "."));
+                    warn("Blocked: the lowest possible value is " + floor() + (lowest == null && Floor > AppSettingsFloorHard ? " (tick 'Allow offsets below -50' to go lower)." : "."));
                     return;
                 }
                 string neg = body.Length == 0 ? "-" : "-" + body;
@@ -63,11 +66,11 @@ namespace RogControl
                 string txt = a.SourceDataObject.GetData(DataFormats.UnicodeText) as string;
                 string digits = new string((txt ?? "").Where(ch => ch >= '0' && ch <= '9').ToArray());
                 int pasted;
-                if (digits.Length == 0 || digits.Length > MaxDigits || !int.TryParse(digits, out pasted) || pasted > -Floor || (txt ?? "").Trim().StartsWith("+")) { warn("Blocked: only negative numbers down to " + Floor + " are allowed."); return; }
+                if (digits.Length == 0 || digits.Length > MaxDigits(floor()) || !int.TryParse(digits, out pasted) || pasted > -floor() || (txt ?? "").Trim().StartsWith("+")) { warn("Blocked: only negative numbers down to " + floor() + " are allowed."); return; }
                 t.Text = "-" + digits;
                 t.CaretIndex = t.Text.Length;
             });
-            t.LostFocus += (s, a) => { t.Text = Parse(t.Text, 0).ToString(CultureInfo.InvariantCulture); };
+            t.LostFocus += (s, a) => { t.Text = Parse(t.Text, 0, lowest).ToString(CultureInfo.InvariantCulture); };
             return t;
         }
     }

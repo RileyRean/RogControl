@@ -105,6 +105,11 @@ namespace RogControl.Models
         // false: one offset for all cores (UvOffset). true: one offset per physical core (UvCoreOffsets, core 0 first).
         public bool UvPerCore { get; set; } = false;
         public List<int> UvCoreOffsets { get { return _uvCores; } set { _uvCores = value ?? new List<int>(); for (int i = 0; i < _uvCores.Count; i++) _uvCores[i] = Math.Max(UvHardFloor, Math.Min(0, _uvCores[i])); } }
+        // Intel processors: voltage offsets in millivolts for the cores and the cache (Services/IntelCpu.cs), never above 0.
+        int _uvCoreMv, _uvCacheMv;
+        public int UvIntelCoreMv { get { return _uvCoreMv; } set { _uvCoreMv = Math.Max(UvIntelFloor, Math.Min(0, value)); } }
+        public int UvIntelCacheMv { get { return _uvCacheMv; } set { _uvCacheMv = Math.Max(UvIntelFloor, Math.Min(0, value)); } }
+        public const int UvIntelFloor = -150;
         public bool UvApplyOnStart { get; set; } = false;
         // Safety: minutes after Windows (or RogControl, whichever is later) has started before the undervolt and the power limits are applied
         // automatically. If a setting ever crashes the PC, it then crashes later than the boot, which leaves time to turn it off. 0 = at once.
@@ -245,6 +250,14 @@ namespace RogControl.Models
         public bool EcoStopNvServices { get; set; } = false;
         public bool EcoCloseGpuApps { get; set; } = false;
 
+        // Laptops of other makers (Services/MakerControl.cs). MakerControl is the owner's tick that RogControl may send anything
+        // to them at all; no model is confirmed yet. Never taken from a profile.
+        public bool MakerControl { get; set; } = false;
+        // The maker's power mode follows Silent, Balanced and Turbo.
+        public bool MakerModeFollow { get; set; } = false;
+        // Battery limit in percent, 100 = none, 0 = leave it as the laptop has it.
+        public int MakerBatteryLimit { get; set; } = 0;
+
         // Repairs values a hand-edited or old settings file (or profile) may hold: missing lists and broken fan curves.
         public void Normalize()
         {
@@ -295,6 +308,7 @@ namespace RogControl.Models
             SaverMaxCores = RogControl.Services.PlanLimitRules.Cores(SaverMaxCores);
             BalancedMaxCores = RogControl.Services.PlanLimitRules.Cores(BalancedMaxCores);
             PerformanceMaxCores = RogControl.Services.PlanLimitRules.Cores(PerformanceMaxCores);
+            if (MakerBatteryLimit != 60 && MakerBatteryLimit != 80 && MakerBatteryLimit != 100) MakerBatteryLimit = 0;
             GameCcd = Math.Max(0, Math.Min(16, GameCcd));
             FpsOverlayCorner = Math.Max(0, Math.Min(3, FpsOverlayCorner));
             OptimalBrightness = Math.Max(-1, Math.Min(2, OptimalBrightness));

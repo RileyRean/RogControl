@@ -31,7 +31,7 @@ namespace RogControl
             e.Sensors.FansLinked = () => e.Settings.FanLinkEnabled;
 
             Shell.AddPlace(w, "Home", HomeIcon, null, null, Page("", () => new HomeView(w)));
-            Shell.AddPlace(w, "Automation", AutoIcon, "Automation", "What the laptop does in each situation while the mode is Auto. The marked column is happening now.",
+            Shell.AddPlace(w, "Automation", AutoIcon, "Automation", PcInfo.Words("What the laptop does in each situation while the mode is Auto. The marked column is happening now.", "What the PC does in each situation while the mode is Auto. The marked column is happening now."),
                 Page("", () => new AutomationView(w)));
 
             // The core tests and the statistics share one view (Views/CpuTestView.cs).
@@ -41,18 +41,18 @@ namespace RogControl
             PowerLimitsView limits = null;
             Try("power limits", () => { limits = new PowerLimitsView(w); return limits; });
             Shell.AddPlace(w, "Tuning", TuneIcon, "Tuning", null,
-                Page("Fans", () => Needs(FanCard(w), c => c.Asus), () => Needs(new FanResponseCard(w), c => c.Asus), () => Without("Fan control needs an ASUS laptop: every maker steers its fans in its own way, and RogControl knows only the ASUS one.", c => c.Asus)),
-                Page("Processor", () => new SafetyLine(w, false), () => Needs(new CurveOptimizerCard(e), c => c.Undervolt), () => Without("RogControl cannot undervolt this processor. It supports AMD Ryzen processors whose SMU commands are known (Settings, App shows what was found).", c => c.Undervolt), () => limits),
-                Page("NVIDIA GPU", () => Needs(new SafetyLine(w, true), c => c.Nvidia), () => limits == null ? null : Needs(limits.GpuCard, c => c.Nvidia), () => limits == null ? null : Needs(new GpuCurveCard(w, limits), c => c.Nvidia), () => limits == null ? null : limits.MemoryCard, () => Without("This laptop has no NVIDIA GPU.", c => c.Nvidia)),
+                Page("Fans", () => Needs(FanCard(w), c => c.Asus), () => Needs(new FanResponseCard(w), c => c.Asus), () => Has(new MakerCard(w), c => c.Maker), () => Without("RogControl found no fan control it knows on this PC. It knows the ones of ASUS, Lenovo, HP, Dell, Alienware, MSI, Gigabyte and Acer laptops; not every model has one.", c => SupportRules.Any(c.Asus, c.Maker))),
+                Page("Processor", () => new SafetyLine(w, false), () => Needs(new CurveOptimizerCard(e), c => c.Undervolt), () => IntelCpu.IsIntel() ? Needs(new IntelUndervoltCard(e), c => c.VoltageOffset) : null, () => Without("RogControl cannot undervolt this processor. It supports AMD Ryzen and Intel Core processors whose commands are known (Settings, App shows what was found).", c => SupportRules.Any(c.Undervolt, c.VoltageOffset)), () => limits),
+                Page("NVIDIA GPU", () => Needs(new SafetyLine(w, true), c => c.Nvidia), () => limits == null ? null : Needs(limits.GpuCard, c => c.Nvidia), () => limits == null ? null : Needs(new GpuCurveCard(w, limits), c => c.Nvidia), () => limits == null ? null : limits.MemoryCard, () => Without(PcInfo.Words("This laptop has no NVIDIA GPU.", "This PC has no NVIDIA GPU."), c => c.Nvidia)),
                 Page("Core tests", () => cpu),
                 Page("Safety", () => new StartupSafetyCard(w)));
 
-            Shell.AddPlace(w, "Laptop", LaptopIcon, "Laptop", null,
+            Shell.AddPlace(w, "Laptop", LaptopIcon, PcInfo.Words("Laptop", "This PC"), null,
                 Pair("Screen and graphics",
                     Column("Screen", () => new VrrCard(w), () => Needs(new BacklightCard(w), c => SupportRules.Any(c.LocalDimming, c.Overdrive)), () => Needs(new FirmwareExtrasCard(w, FirmwareExtrasCard.Part.Screen), c => c.OptimalBrightness), () => new DisplayColorCard(w)),
                     Column("Graphics", () => Needs(new GpuModeCard(w), c => c.Mux), () => Needs(new FirmwareExtrasCard(w, FirmwareExtrasCard.Part.Graphics), c => c.IgpuMemory))),
-                Pair("Battery and sleep",
-                    Column("Battery", () => Needs(Take(w.cardHealth), c => c.Battery), () => Needs(Take(w.cardCharge), c => c.Asus == Support.No ? Support.No : c.Battery)),
+                Pair(PcInfo.Words("Battery and sleep", "Sleep"),
+                    Column("Battery", () => Needs(Take(w.cardHealth), c => c.Battery), () => Needs(Take(w.cardCharge), c => c.Asus == Support.No ? Support.No : c.Battery), () => Has(new MakerBatteryCard(w), c => c.MakerBattery)),
                     Column("Sleep", () => new SleepLidCard(w))),
                 Pair("Keyboard",
                     Column("Lighting", () => Needs(KeyboardCard(w), c => c.Lighting)),
@@ -95,7 +95,14 @@ namespace RogControl
             return card;
         }
 
-        // The opposite: says why a page is empty, only while the part is missing.
+        // A card only for laptops of other makers: hidden until the check has found one, so an ASUS laptop never shows it.
+        static UIElement Has(UIElement card, Func<SystemCheck, Support> part)
+        {
+            Rules.Add(() => card.Visibility = part(SystemCheck.Now) == Support.Yes ? Visibility.Visible : Visibility.Collapsed);
+            return card;
+        }
+
+        // The opposite of Needs: says why a page is empty, only while the part is missing.
         static UIElement Without(string text, Func<SystemCheck, Support> part)
         {
             var card = Ui.Card(Ui.Note(text));
@@ -157,16 +164,24 @@ namespace RogControl
             grid.Children.Add(right);
             Action<double> arrange = width =>
             {
-                bool two = width >= 840;
+                bool two = width >= 840 && left.Visibility == Visibility.Visible;
                 Grid.SetColumnSpan(left, two ? 1 : 2);
                 Grid.SetColumnSpan(right, two ? 1 : 2);
                 Grid.SetColumn(right, two ? 1 : 0);
                 Grid.SetRow(right, two ? 0 : 1);
+                right.MaxWidth = width >= 840 && !two ? width / 2 : double.PositiveInfinity;
+                right.HorizontalAlignment = double.IsInfinity(right.MaxWidth) ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
                 left.Margin = new Thickness(0, 0, two ? 7 : 0, 0);
                 right.Margin = new Thickness(two ? 7 : 0, 0, 0, 0);
             };
             arrange(900);
             grid.SizeChanged += (s, a) => { if (a.WidthChanged) arrange(a.NewSize.Width); };
+            // Nothing left in the left column (a desktop without a battery): the right one takes its place. After the groups' own rules.
+            Rules.Add(() =>
+            {
+                left.Visibility = left.Children.Cast<UIElement>().Any(c => c.Visibility == Visibility.Visible) ? Visibility.Visible : Visibility.Collapsed;
+                arrange(grid.ActualWidth > 0 ? grid.ActualWidth : 900);
+            });
             return new KeyValuePair<string, FrameworkElement>(name, grid);
         }
 

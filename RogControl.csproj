@@ -25,6 +25,9 @@
     <!-- Barlow, the window's font (OFL, Assets/Fonts/OFL.txt) -->
     <Resource Include="Assets\Fonts\*.ttf" />
     <Resource Include="Assets\Fonts\OFL.txt" />
+    <!-- PawnIO's own signed module for Intel processors (LGPL-2.1-or-later, CREDITS.md), used by Services/IntelCpu.cs -->
+    <Resource Include="Assets\PawnIO\COPYING.txt" />
+    <EmbeddedResource Include="Assets\PawnIO\IntelMSR.bin" LogicalName="RogControl.IntelMSR.bin" />
     </ItemGroup>
     <ItemGroup>
       <PackageReference Include="System.Management" Version="10.0.15" />

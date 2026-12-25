@@ -2,7 +2,9 @@
 
 <img src="Assets/logo-256.png" alt="RogControl logo" width="96">
 
-RogControl is a small Windows tray app built for the **ASUS ROG Strix G16 (G614PW)**; on other laptops it shows what their hardware supports (new, not yet tried on one). It puts power profiles, battery charging, fans, refresh rate and keyboard lighting into one dark window, and hands control back to Windows whenever you ask. It is written in C# with WPF on .NET 10.
+It looks after your PC from the tray. It notices what you're doing and gives the PC the right amount of power: quiet when you read, full power when you play. It always tells you why. You can fine-tune the hardware yourself, and it hands control back to Windows when you ask.
+
+RogControl is a small Windows tray app built for the **ASUS ROG Strix G16 (G614PW)**; on other laptops and on desktops it shows what their hardware supports, with first support for Lenovo, HP, Dell, Alienware, MSI, Gigabyte and Acer laptops and for Intel processors (new, not yet tried on one). It puts power profiles, battery charging, fans, refresh rate and keyboard lighting into one dark window, and hands control back to Windows whenever you ask. It is written in C# with WPF on .NET 10.
 
 > This is a personal project. Features that talk to firmware, the CPU's SMU, the keyboard, fans or the network are verified only on the author's laptop, and recent changes have not all been tried on a real laptop yet. **Dry run is on by default**: nothing is written until you switch it off.
 
@@ -107,13 +109,19 @@ No, **Dry run** is on. Switch it off at the bottom left of the window. Until the
 <details>
 <summary><b>Does it work on my laptop?</b></summary>
 
-It is made for the ASUS ROG Strix G16 (G614PW) with a Ryzen 9 8940HX. On other laptops it checks at every start what the hardware has and hides the rest, but nobody has tried that on a real one yet. Fans, charge limit and function keys need an ASUS laptop; undervolt and CPU power limits need an AMD Ryzen. **Settings, App, What this laptop supports** shows what was found.
+It is made for the ASUS ROG Strix G16 (G614PW) with a Ryzen 9 8940HX. On other laptops it checks at every start what the hardware has and hides the rest, but nobody has tried that on a real one yet. Fan curves and function keys need an ASUS laptop; Lenovo, HP, Dell, Alienware, MSI, Gigabyte and Acer laptops have their own, smaller set ([Other laptop brands](#other-laptop-brands-experimental)). Undervolt and CPU power limits need an AMD Ryzen or an Intel Core processor that RogControl knows. **Settings, App, What this laptop supports** shows what was found.
 </details>
 
 <details>
 <summary><b>Can I use it on an Intel processor?</b></summary>
 
-It is not supported. There is no undervolt and there are no CPU power limits for Intel.
+Yes, with a smaller set: power limits (PL1 and PL2) for Core processors from the 4th generation to Core Ultra 200, and an undervolt up to the 14th generation. Many laptops lock the undervolt in the BIOS; RogControl then says so. The core tests and chip quality need an AMD processor. Nobody has tried it on a real Intel PC yet.
+</details>
+
+<details>
+<summary><b>Does it work on a desktop?</b></summary>
+
+Yes. RogControl leaves out what a desktop does not have (battery, charger, lid, ASUS laptop keys and fans) and offers what it has: the modes, sensors, processor tuning, and the power limit and clocks of an NVIDIA card. The case and processor fans stay with the main board. Nobody has tried it on a real desktop yet.
 </details>
 
 <details>
@@ -177,10 +185,12 @@ Press **Hand control back to Windows** (Settings, Undo), then uninstall it in Wi
 </details>
 
 ## Requirements
-- An **AMD Ryzen** processor. RogControl is built for AMD only (made for the Ryzen 9 8940HX of the G614PW): the CPU section, Curve Optimizer, SMU power limits, chip quality and the y-cruncher download use AMD's SMU, CPPC registers and Zen builds. There is no Intel support.
+- An **AMD Ryzen** processor for everything (made for the Ryzen 9 8940HX of the G614PW): Curve Optimizer and its test, power limits, chip quality and the y-cruncher download. Tuning is offered for Ryzen 3000 to 9000; first and second generation Ryzen and Threadripper get none.
+- On an **Intel Core** processor: power limits (4th generation to Core Ultra 200) and an undervolt (4th to 14th generation).
+- Any other processor works too, with modes and sensors only. RogControl never sends tuning to a processor it does not know.
 - Windows 10 or 11 with **winget** (the 'App Installer' from the Microsoft Store, built into Windows 11). The app asks for administrator rights.
 - The **.NET 10 Desktop Runtime** and the **PawnIO driver** are installed for you: `RogControl.exe` is a small starter (on .NET Framework 4.8, which every Windows already has) that installs what is missing with winget before it starts the app. While RogControl runs it asks winget once a day whether there are updates; the starter installs them at the next start, so no start is held up. To install them yourself: `winget install Microsoft.DotNet.DesktopRuntime.10` and `winget install namazso.PawnIO`. Building needs the .NET 10 SDK.
-- Without **PawnIO** (https://pawnio.eu) there is no CPU temperature (so linked fans stay off), no Curve Optimizer and no SMU power limits.
+- Without **PawnIO** (https://pawnio.eu) there is no CPU temperature (so linked fans stay off), no undervolt and no processor power limits.
 - An NVIDIA driver for GPU load and temperature.
 - MyASUS / ASUS System Control Interface for charge limit and fan features. Armoury Crate can fight RogControl over power mode, fans and charge limit, so close it or turn off its charge control while you test.
 
@@ -250,6 +260,24 @@ Health, capacity and cycle count, plus a charge limit written the same way G-Hel
 ### Fans (experimental)
 CPU, GPU and optional mid fan follow max(CPU, GPU temperature) with curves you edit. Writing to firmware is off by default and gated behind a self-test. The Fan curves card has a graph of each curve: drag a point, or Tab into the graph and use the arrow keys; double-click adds a point and Delete removes one. It shows the safety temperature and the temperature the curve follows now. The text box beside it stays, because it is faster for exact values (one `temp,percent` per line), and shows the chosen fan; the graph and the text follow each other. The **Fan response** card sets how many seconds the temperature is averaged (default 6, like G-Helper), how fast fans spin up and down, and the jump when temperature rises quickly. The safety temperature always forces 100%.
 
+### Other laptop brands (experimental)
+Every maker's firmware speaks its own language. RogControl uses what open-source projects found out about it ([CREDITS](CREDITS.md)). **No model has been confirmed with RogControl yet.** Fan speeds show by themselves, because reading changes nothing. Everything else needs the tick **Let RogControl control this laptop** (Tuning, Fans) and dry run off.
+
+| Brand | Fan speeds | Power mode follows RogControl | Fans at full speed | Battery limit |
+|---|---|---|---|---|
+| Lenovo | Legion, LOQ, IdeaPad Gaming | the same models | models that report it | conservation mode, where Lenovo's energy driver is installed |
+| HP | Omen, Victus, some others | Omen and Victus boards the Linux driver lists; other HP laptops with HP's thermal profiles | older Omen and Victus boards on that list | no |
+| Dell, Alienware | G series, Alienware | when the firmware lists the modes | yes | no |
+| MSI | most gaming and creator models | 182 firmware versions listed by msi-ec | the same | the same, except three: 60, 80 or 100 % |
+| Gigabyte | Aero, Aorus | Aero 15 (P75) | no | Aero and Aorus: 60, 80 or 100 % |
+| Acer | Predator, Nitro, some Aspire | 12 Predator and Nitro models | 10 Predator and Nitro models | no |
+
+- **Power mode:** sent only when RogControl changes its mode, so the laptop's own key keeps working. On battery, Turbo uses the laptop's balanced mode. The earlier mode comes back when you switch this off or close RogControl; where the laptop does not say which mode it was in, it gets its balanced one.
+- **Fans at full speed** is a button and never comes on by itself. There are no fan curves for these brands: a wrong one could stop the fans.
+- **Battery limit** (Laptop, Battery and sleep): the laptop keeps it by itself until you choose no limit.
+- Gigabyte's functions appear only after Gigabyte's own software was installed once. Close the maker's own app, or both change the same settings.
+- Keyboard lighting of these brands is not supported yet.
+
 ### Processor
 One line at the top says whether the start delay is still running and whether the crash guard is on; **Open Safety** leads there. The Curve Optimizer and the power limits wait for **Apply** like everything else. **Send now** sends what is in use without waiting for the start delay.
 
@@ -257,12 +285,15 @@ One line at the top says whether the start delay is still running and whether th
   Apply saves the values. They go to the processor when you press **Send now**, or by themselves after the start delay and after sleep when **Apply automatically at start** is ticked.
 - **ASUS limits** (written through the ASUS ACPI interface, like G-Helper, with G-Helper's ranges): CPU sustained, slow-boost and fast-boost power (5–150 W), CPU temperature target (75–97 °C) and the CPU/GPU power sharing values. Limits must rise from sustained to slow to fast, otherwise nothing is sent.
 - **CPU SMU limits** (like Universal x86 Tuning Utility): STAPM, slow and fast power, Tctl temperature, TDC and EDC current, capped at UXTU's highest preset for Dragon Range and Fire Range (125 W sustained and slow, 145 W fast, 95 °C, 150–240 A). The card shows the limits the CPU works with right now, read from its PM table like G-Helper does. Because this laptop's firmware already controls the CPU power, the SMU limits are hidden and not sent unless you tick 'show anyway' (G-Helper also uses only one of the two).
+- **Desktop Ryzen** (3000, 5000, 7000 and 9000, experimental): one power limit (PPT), the currents TDC and EDC, and Tctl. They stop at UXTU's highest desktop preset for the model: 105 W and 142 A for models without X, 140 W and 190 A for X and X3D (X3D also at 85 °C), 170 W and 230 A for a Ryzen 9 X of the 3000 and 5000 series, 230 W and 310 A for one of the 7000 and 9000 series. The Curve Optimizer works from Ryzen 5000 on; Ryzen 3000 has none.
+- **Intel** (experimental): **PL1** (sustained) and **PL2** (boost), up to UXTU's highest preset for the kind of processor or what the maker had set, and an **undervolt** in millivolts for the cores and the cache, 0 to -150 mV. A positive value is refused at every step. Each value is read back, so a lock in the BIOS is reported. Same risk box, start delay and crash guard as on AMD. No turbo ratios, voltage curve points or temperature offset. Core Ultra processors get power limits only.
 - The limits have their own switch, are sent again every 5 minutes, wait for the start delay and stop after a suspected crash.
 
 ### NVIDIA GPU
 Only shown with an NVIDIA GPU.
 
 - **GPU power and temperature** (ASUS ACPI interface, like G-Helper): the GPU's extra TGP (the range is worked out like G-Helper: the NVIDIA maximum minus the base TGP minus 25 W), Dynamic Boost (5–25 W) and the temperature target (75–87 °C). Its switch counts for the clock settings below too.
+- **Power limit of a desktop card** (experimental, like Universal x86 Tuning Utility): inside the range the card's driver reports. Switched off, the card gets its own limit back. Not shown on laptops.
 - **GPU core clock:** one choice, because the driver can only follow one: **Stock**, **Clock offset** or **Undervolt curve**. The core clock limit works with all three.
 - **NVIDIA clocks** (as in G-Helper, through NVIDIA's driver): core clock limit (400–2995 MHz), core clock offset and memory clock offset. The upper ends depend on the GPU: +400 / +1000 MHz on an RTX 5080 or 5090, +300 / +500 on a 5070 Ti, 4080 or 4090, +250 / +500 on others; the lower ends are -250 / -500. Only clock speeds are sent, never a voltage. They are sent once, again after sleep and after Eco, and not every 5 minutes, because each write wakes a sleeping GPU. Switching one off sets it back to the default. A raised offset is only sent after you tick the box about its risk and while the crash guard is on. A graphics driver blue screen while an offset is raised counts as caused by it.
 - **Undervolt curve** (experimental, GeForce RTX, not yet run on a real laptop): a graph of voltage against clock with a text box beside it, one `mV,MHz` per line, edited like the fan curves.

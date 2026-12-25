@@ -182,7 +182,7 @@ namespace RogControl
                 _fans.Text = rpm < 0 ? "–" : NowText.Rpm(rpm);
                 _energy.IsChecked = s.UseEnergySaver;
                 _dry.IsChecked = s.DryRun;
-                _dryText.Text = Loc.T(s.DryRun ? "Nothing is written to the laptop." : "Off. Changes reach the laptop.");
+                _dryText.Text = Loc.T(NowText.DryRun(s.DryRun));
                 _dryText.Foreground = s.DryRun ? Ui.Warn : Ui.Muted;
                 string keys = FnKeyService.Normalize(s.FnKeysMode);
                 foreach (ComboBoxItem i in _keys.Items) if ((string)i.Tag == keys) i.IsSelected = true;

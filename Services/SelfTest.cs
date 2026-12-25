@@ -237,7 +237,13 @@ namespace RogControl.Services
                 return P(t);
             }));
 
-            l.Add(Check(PWR, "AMD SMU (undervolt and CPU power limits)", () =>
+            if (IntelCpu.IsIntel()) l.Add(Check(PWR, "Intel undervolt and power limits", () =>
+            {
+                var cpu = IntelCpu.Shared;
+                if (!cpu.Ready || cpu.Error.Length > 0) return (s.UvAck || s.UvApplyOnStart) ? F(cpu.Error, "Install PawnIO and run as administrator") : S(cpu.Error);
+                return P(cpu.Name + "; voltage offset " + (cpu.CanUndervolt ? "yes" : "no") + ", power limits " + (cpu.CanLimits ? "yes, up to " + cpu.Highest.Pl1 + " and " + cpu.Highest.Pl2 + " W" : "no"));
+            }));
+            else l.Add(Check(PWR, "AMD SMU (undervolt and CPU power limits)", () =>
             {
                 var smu = RyzenSmu.Shared;
                 if (!smu.Ready) return (s.UvAck || s.UvApplyOnStart) ? F(smu.Error, "Install PawnIO and run as administrator") : S(smu.Error);

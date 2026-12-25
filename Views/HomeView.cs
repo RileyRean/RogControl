@@ -27,6 +27,7 @@ namespace RogControl
         readonly TextBlock _noticeText = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap };
         readonly TempGraph _graph = new TempGraph();
         readonly TextBlock[] _value = new TextBlock[5], _one = new TextBlock[5], _two = new TextBlock[5];
+        readonly ColumnDefinition _battery = new ColumnDefinition();
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
 
         public HomeView(MainWindow w)
@@ -64,7 +65,7 @@ namespace RogControl
             string[] labels = { "CPU", "GPU", "Fans", "Battery", "Screen" };
             for (int i = 0; i < 5; i++)
             {
-                strip.ColumnDefinitions.Add(new ColumnDefinition());
+                strip.ColumnDefinitions.Add(i == 3 ? _battery : new ColumnDefinition());
                 _value[i] = new TextBlock { FontSize = 30, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 2) };
                 _one[i] = new TextBlock { Foreground = Ui.Muted, FontSize = 14, TextWrapping = TextWrapping.Wrap };
                 _two[i] = new TextBlock { Foreground = Ui.Muted, FontSize = 14, TextWrapping = TextWrapping.Wrap };
@@ -136,9 +137,11 @@ namespace RogControl
 
             bool live = s.FanLinkEnabled && s.FanWritesEnabled && !s.DryRun && SelfTestGate.FanOk();
             string fans = e.CpuFanRpm < 0 && e.GpuFanRpm < 0 ? "–" : NowText.Rpm(Math.Max(e.CpuFanRpm, e.GpuFanRpm));
-            Set(2, fans, e.CpuFanRpm < 0 && e.GpuFanRpm < 0 ? "" : Loc.F("CPU {0}, GPU {1}", NowText.Rpm(e.CpuFanRpm), NowText.Rpm(e.GpuFanRpm)), Loc.T(live ? "Your fan curves" : "Controlled by the laptop"));
+            Set(2, fans, e.CpuFanRpm < 0 && e.GpuFanRpm < 0 ? "" : Loc.F("CPU {0}, GPU {1}", NowText.Rpm(e.CpuFanRpm), NowText.Rpm(e.GpuFanRpm)), Loc.T(live ? "Your fan curves" : PcInfo.Words("Controlled by the laptop", "Controlled by the PC")));
 
             var b = e.Battery;
+            // A desktop has no such tile, unless a UPS reports itself as a battery.
+            _battery.Width = !b.Present && PcInfo.Desktop ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
             if (!b.Present) Set(3, "–", Loc.T("No battery found"), "");
             else
             {
@@ -312,7 +315,7 @@ namespace RogControl
             _name.Text = NowText.ModeName(e);
             _sub.Text = Loc.T(NowText.ByHand(e) ? "By hand" : NowText.Off(e) ? "Auto is off" : "Auto") + (double.IsNaN(e.CpuTemp) ? "" : ", CPU " + NowText.Temp(e.CpuTemp));
             _dry.IsChecked = dry;
-            _dryText.Text = Loc.T(dry ? "Nothing is written to the laptop." : "Off. Changes reach the laptop.");
+            _dryText.Text = Loc.T(NowText.DryRun(dry));
             _dryText.Foreground = dry ? Ui.Warn : Ui.Muted;
         }
     }

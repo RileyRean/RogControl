@@ -444,7 +444,7 @@ namespace RogControl
         public static bool ConfirmDryRunOff()
         {
             return MessageBox.Show(Loc.T("Turn dry run off?") + Environment.NewLine + Environment.NewLine
-                + Loc.T("RogControl will then write to the laptop: power settings, fans, charge limit, display, keyboard and the other settings you chose."),
+                + Loc.T(PcInfo.Words("RogControl will then write to the laptop: power settings, fans, charge limit, display, keyboard and the other settings you chose.", "RogControl will then write to the PC: power settings, display and the other settings you chose.")),
                 Loc.T("RogControl - dry run"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
         }
 

@@ -193,6 +193,7 @@ namespace RogControl
     // Power and temperature limits.
     // 1) ASUS firmware (ATKACPI), same endpoints and ranges as G-Helper. Only rows the firmware answers are shown.
     // 2) AMD SMU (like Universal x86 Tuning Utility / RyzenAdj): STAPM, fast and slow limit, Tctl, TDC and EDC. Only shown on supported Ryzen CPUs.
+    //    Desktop Ryzen: PPT, TDC, EDC and Tctl. Intel: PL1 and PL2.
     // Nothing is written until a row and the switch of its side are on; automatic writes follow the start delay and the crash guard.
     // The view itself is the processor's card (Tuning, Processor). The GPU's rows are in GpuCard, ClockLimit, CoreOffset and
     // MemoryCard, which Views/Places.cs and Views/GpuCurveCard.cs put on Tuning, NVIDIA GPU.
@@ -244,6 +245,33 @@ namespace RogControl
             new PlRow("SMU_Edc", SmuLimit.Edc, "Peak current (EDC)", "A", 150, 240, 240, "Short peak current limit. A low value throttles the CPU.")
         };
 
+        // Desktop processors (SocketAM4 and AM5): one power limit. The upper ends depend on the model (DesktopCeilings).
+        static readonly PlRow[] DesktopRows =
+        {
+            new PlRow("SMU_Ppt", SmuLimit.Ppt, "Processor power (PPT)", "W", DesktopCeilings.MinPptW, 230, 88, "The most power the whole processor may draw."),
+            new PlRow("SMU_Tctl", SmuLimit.Tctl, "CPU temperature limit (Tctl)", "°C", 60, 95, 95, "The CPU reduces clocks to stay below this temperature."),
+            new PlRow("SMU_Tdc", SmuLimit.Tdc, "Sustained current (TDC)", "A", DesktopCeilings.MinTdcA, 310, 125, "Long-term current limit of the CPU voltage regulator. A low value throttles the CPU."),
+            new PlRow("SMU_Edc", SmuLimit.Edc, "Peak current (EDC)", "A", DesktopCeilings.MinEdcA, 310, 125, "Short peak current limit. A low value throttles the CPU.")
+        };
+
+        // Intel processors (Services/IntelCpu.cs). The ranges depend on the model (IntelRules.Highest).
+        const string Pl1 = "INT_PL1", Pl2 = "INT_PL2";
+
+        static PlRow[] IntelRows(IntelCpu cpu)
+        {
+            var now = cpu.Firmware ?? cpu.Highest;
+            return new[]
+            {
+                new PlRow(Pl1, 0u, "Sustained power (PL1)", "W", IntelRules.MinW, cpu.Highest.Pl1, now.Pl1, "Average CPU power over a longer time. Keep it at or below the boost power."),
+                new PlRow(Pl2, 0u, "Boost power (PL2)", "W", IntelRules.MinW, cpu.Highest.Pl2, now.Pl2, "CPU power for short bursts. Keep it at or above the sustained power.")
+            };
+        }
+
+        static bool IsIntel(PlRow r) { return r.Key == Pl1 || r.Key == Pl2; }
+        // Sent to the processor itself and not to the ASUS firmware.
+        static bool Direct(PlRow r) { return r.Smu.HasValue || IsIntel(r); }
+
+        readonly bool _intel = IntelCpu.IsIntel();
         readonly MainWindow _w;
         readonly CheckBox _on = Ui.Check("Use these limits (sent after the start delay, after sleep and every 5 minutes)");
         readonly CheckBox _gpuOn = Ui.Check("Use these limits and the clock settings below (sent after the start delay and after sleep)");
@@ -313,7 +341,9 @@ namespace RogControl
                 }
                 _firmwareCpuLimits = acpi.IsSupported(0x001200A0);
             }
-            if (_acpiPanel.Children.Count == 0) _acpiPanel.Children.Add(Ui.Note("The firmware did not answer any of these controls, or the ASUS driver could not be opened."));
+            // On a PC without ASUS firmware the rows below are the only ones, so nothing is said about it.
+            bool asus = acpi.IsOpen || PcInfo.Asus != Support.No;
+            if (_acpiPanel.Children.Count == 0 && asus) _acpiPanel.Children.Add(Ui.Note("The firmware did not answer any of these controls, or the ASUS driver could not be opened."));
 
             bool nvidia = GpuAdapters.Now.Nvidia == Support.Yes;
             if (nvidia)
@@ -336,34 +366,44 @@ namespace RogControl
                 var smu = RyzenSmu.Shared;
                 if (smu.CanLimits) { var first = smu.Ceiling; }
                 var pm = smu.CanLimits ? smu.ReadPmLimits() : null;
+                // Opened here, off the UI thread.
+                if (_intel) { var open = IntelCpu.Shared; }
                 int gpuMax = GpuMaxPowerW();
+                // A desktop card has its own power limit; on a laptop the firmware rows do that.
+                var card = PcInfo.Desktop && nvidia ? NvidiaPower.Read() : null;
                 int baseW = _w.Engine.Acpi.IsOpen ? _w.Engine.Acpi.DeviceGet(GpuBase) : -1;
-                Dispatcher.BeginInvoke(new Action(() => { _pm = pm; FitGpuRow(gpuMax, baseW); BuildSmuRows(); }));
+                Dispatcher.BeginInvoke(new Action(() => { _pm = pm; FitGpuRow(gpuMax, baseW); AddCardPower(card); if (_intel) BuildIntelRows(); else BuildSmuRows(); }));
             });
 
             var read = new Button { Content = "Show what the firmware reports" };
             read.Click += (s, a) => _status.Text = Report();
+            if (!asus) read.Visibility = Visibility.Collapsed;
+            string warning = PcInfo.Words("Higher limits mean more heat, more fan noise and more power drawn from the charger; keep within what your cooling and charger can handle.",
+                "Higher limits mean more heat, more fan noise and more power drawn; keep within what your cooling, main board and power supply can handle.");
+            // Without ASUS firmware these are the only limits, so they stand open on the card.
+            var direct = Ui.Stack(
+                Ui.Note(_intel ? "Sent straight to the processor, the way Universal x86 Tuning Utility does it. The ranges stop at its highest preset for the kind of processor, or at what the maker had set. Many laptops have a second limit in their firmware; the lower one counts."
+                    : asus ? "Sent straight to the CPU's System Management Unit, below the ASUS firmware. G-Helper only uses these when the firmware has no CPU limits of its own; on this laptop the firmware limits above are the normal way, and both at once can fight each other. The ranges stop at Universal x86 Tuning Utility's highest preset for this CPU family."
+                    : "Sent straight to the CPU's System Management Unit, the way Universal x86 Tuning Utility does it. The ranges stop at its highest preset for this processor."),
+                _smuPanel);
 
             Children.Add(Ui.Card(Ui.Stack(
                 Ui.Title("Processor power limits", SendButton(false)),
                 Ui.Note("Nothing is written in dry run, or until a limit and the switch below are on."),
-                GeneralExtras.Warning("Higher limits mean more heat, more fan noise and more power drawn from the charger; keep within what your cooling and charger can handle."),
+                GeneralExtras.Warning(warning),
                 _on,
                 _acpiPanel,
-                Ui.Advanced(Ui.Stack(
-                    Ui.Note("Sent straight to the CPU's System Management Unit, below the ASUS firmware. G-Helper only uses these when the firmware has no CPU limits of its own; on this laptop the firmware limits above are the normal way, and both at once can fight each other. The ranges stop at Universal x86 Tuning Utility's highest preset for this CPU family."),
-                    _smuPanel),
-                    "AMD processor limits (SMU, like Universal x86 Tuning Utility)", SmuActive, true),
-                Ui.Advanced(Ui.Note("The limits above go to the ASUS firmware, the same way as in G-Helper. Armoury Crate or a change of firmware mode can put the values back, which is why they are re-applied every 5 minutes while the switch above is on. The live CPU and GPU power draw is on Home. 'Show what the firmware reports' lists the raw firmware values and the NVIDIA driver's power limit."),
+                asus ? Ui.Advanced(direct, _intel ? "Intel processor limits (PL1 and PL2)" : "AMD processor limits (SMU, like Universal x86 Tuning Utility)", SmuActive, true) : (UIElement)direct,
+                !asus ? new StackPanel() : (UIElement)Ui.Advanced(Ui.Note("The limits above go to the ASUS firmware, the same way as in G-Helper. Armoury Crate or a change of firmware mode can put the values back, which is why they are re-applied every 5 minutes while the switch above is on. The live CPU and GPU power draw is on Home. 'Show what the firmware reports' lists the raw firmware values and the NVIDIA driver's power limit."),
                     "About these limits"),
                 Ui.Buttons(read),
                 _status)));
 
-            if (_gpuPanel.Children.Count == 0) _gpuPanel.Children.Add(Ui.Note("The firmware offers no power or temperature limits for the GPU."));
+            if (_gpuPanel.Children.Count == 0 && !PcInfo.Desktop) _gpuPanel.Children.Add(Ui.Note("The firmware offers no power or temperature limits for the GPU."));
             GpuCard = Ui.Card(Ui.Stack(
                 Ui.Title("GPU power and temperature", SendButton(true)),
                 Ui.Note(NvidiaClocks.Name.Length > 0 ? NvidiaClocks.Name : "NVIDIA GPU"),
-                GeneralExtras.Warning("Higher limits mean more heat, more fan noise and more power drawn from the charger; keep within what your cooling and charger can handle."),
+                GeneralExtras.Warning(warning),
                 _gpuOn,
                 _gpuPanel,
                 _gpuStatus));
@@ -495,7 +535,7 @@ namespace RogControl
         {
             List<PlRow> rows;
             lock (_shown) rows = _shown.ToList();
-            if (!SmuShown) rows = rows.Where(r => !r.Smu.HasValue).ToList();
+            if (!SmuShown) rows = rows.Where(r => !Direct(r)).ToList();
             string order = CheckOrder(rows, PowerLimitStore.Draft.Entries);
             if (order != null) return Loc.T("Power limits must rise from sustained to slow to fast.");
             // Only for an offset changed now: one from a profile is held back too, but does not block other changes.
@@ -637,12 +677,13 @@ namespace RogControl
             _smuPanel.Children.Add(Ui.Note("Found: " + smu.Describe() + "."));
             _smuPanel.Children.Add(Ui.Note(_pm != null
                 ? "The CPU works with these limits now (read from its PM table, version 0x" + _pm.Version.ToString("X6") + "): STAPM " + _pm.Stapm.ToString("0") + " W, slow " + _pm.Slow.ToString("0") + " W, fast " + _pm.Fast.ToString("0") + " W, Tctl " + _pm.Tctl.ToString("0") + " \u00B0C."
+                : smu.Desktop ? "The limits the CPU works with now are not shown. A restart brings the BIOS settings back."
                 : "The CPU's current limits could not be read from its PM table."));
-            foreach (var proto in SmuRows)
+            foreach (var proto in smu.Desktop ? DesktopRows : SmuRows)
             {
                 if (!smu.Supports(proto.Smu.Value)) continue;
                 var r = Copy(proto);
-                r.Max = Math.Min(r.Max, smu.Ceiling.Of(r.Smu.Value));
+                r.Max = Math.Min(r.Max, smu.Highest(r.Smu.Value));
                 r.Def = Math.Min(r.Def, r.Max);
                 if (_pm != null && !PowerLimitStore.Data.Entries.ContainsKey(r.Key))
                 {
@@ -652,6 +693,43 @@ namespace RogControl
                 _smuRows.Children.Add(MakeRow(r));
                 lock (_shown) _shown.Add(r);
             }
+            FinishDirectRows();
+        }
+
+        void BuildIntelRows()
+        {
+            _smuPanel.Children.Clear();
+            var cpu = IntelCpu.Shared;
+            if (!cpu.CanLimits)
+            {
+                _smuPanel.Children.Add(Ui.Note("Not available: " + (cpu.Error.Length > 0 ? cpu.Error : "this processor did not tell its power limits.")));
+                return;
+            }
+            _smuPanel.Children.Add(Ui.Note("Found: " + cpu.Name + ". It had PL1 " + cpu.Firmware.Value.Pl1 + " W and PL2 " + cpu.Firmware.Value.Pl2 + " W when RogControl started."));
+            foreach (var r in IntelRows(cpu))
+            {
+                r.Def = Snap(r, r.Def);
+                _smuRows.Children.Add(MakeRow(r));
+                lock (_shown) _shown.Add(r);
+            }
+            FinishDirectRows();
+        }
+
+        // The power limit of a desktop card (Services/NvidiaPower.cs). null: the driver has none.
+        void AddCardPower(NvPowerRange? card)
+        {
+            if (card == null)
+            {
+                if (PcInfo.Desktop && _gpuPanel.Children.Count == 0) _gpuPanel.Children.Add(Ui.Note("The graphics driver offers no power limit for this card."));
+                return;
+            }
+            var r = new PlRow("NV_Power", 0u, "NVIDIA power limit", "W", card.Value.Min, card.Value.Max, card.Value.Default, "The most power the graphics card may draw. The range comes from the card.");
+            _gpuPanel.Children.Add(MakeRow(r));
+            lock (_shown) _shown.Add(r);
+        }
+
+        void FinishDirectRows()
+        {
             if (_firmwareCpuLimits)
             {
                 _smuPanel.Children.Add(Ui.Note("Hidden and not sent, because the firmware limits above already control the CPU power (G-Helper does the same)."));
@@ -787,7 +865,7 @@ namespace RogControl
             List<PlRow> rows;
             lock (_shown) rows = _shown.Where(r => PlFile.IsGpu(r.Key) ? gpu : cpu).ToList();
             // SMU limits are only sent when they are shown (no firmware CPU limits, or 'show anyway' is ticked).
-            if (!SmuActive) rows = rows.Where(r => !r.Smu.HasValue).ToList();
+            if (!SmuActive) rows = rows.Where(r => !Direct(r)).ToList();
             var entries = new Dictionary<string, PlEntry>();
             string held = "";
             foreach (var kv in PowerLimitStore.Data.Entries)
@@ -852,6 +930,20 @@ namespace RogControl
                     continue;
                 }
                 string answer;
+                if (IsIntel(r))
+                {
+                    // Both limits are in one register and go together; the first ticked row sends them.
+                    if (ticked.First(IsIntel) != r) continue;
+                    var both = ticked.Where(IsIntel).ToList();
+                    Func<string, int?> watts = k => both.Where(x => x.Key == k).Select(x => (int?)Snap(x, snap.Entries[k].Value)).FirstOrDefault();
+                    bool sent;
+                    answer = IntelCpu.Shared.SetLimits(watts(Pl1), watts(Pl2), out sent);
+                    maybeSent |= sent;
+                    string words = string.Join(", ", both.Select(x => x.Title + " " + watts(x.Key) + " W"));
+                    Log.Info(words + ": " + answer);
+                    sb.Append(words + ": " + answer + ". ");
+                    continue;
+                }
                 if (r.Smu.HasValue)
                 {
                     var res = RyzenSmu.Shared.SetLimit(r.Smu.Value, v);
@@ -884,20 +976,20 @@ namespace RogControl
 
         static string NvKey(PlSnapshot snap)
         {
-            var on = new[] { "NV_Limit", "NV_Core", "NV_Mem" }.Select(k => new { k, v = NvValue(snap, k) }).Where(x => x.v.HasValue).ToList();
+            var on = new[] { "NV_Limit", "NV_Core", "NV_Mem", "NV_Power" }.Select(k => new { k, v = NvValue(snap, k) }).Where(x => x.v.HasValue).ToList();
             return string.Join(" ", on.Select(x => x.k + "=" + x.v));
         }
 
         // Off the UI thread; only one send runs at a time (_busy). True when the driver may have taken a value.
         bool SendNv(PlSnapshot snap, StringBuilder sb)
         {
-            int? limit = NvValue(snap, "NV_Limit"), core = NvValue(snap, "NV_Core"), mem = NvValue(snap, "NV_Mem");
+            int? limit = NvValue(snap, "NV_Limit"), core = NvValue(snap, "NV_Core"), mem = NvValue(snap, "NV_Mem"), power = NvValue(snap, "NV_Power");
             if (core.HasValue && NvidiaClocks.CurveInUse)
             {
                 core = null;
                 sb.Append(ExtraRules.CoreOffsetName + ": not sent, because the GPU undervolt curve sets the core clocks. ");
             }
-            if (!limit.HasValue && !core.HasValue && !mem.HasValue) return false;
+            if (!limit.HasValue && !core.HasValue && !mem.HasValue && !power.HasValue) return false;
             if (GpuOff()) { sb.Append("NVIDIA clocks: the GPU is off (Eco), they are sent when it is on. "); return false; }
             _nvFailed = false;
             Action<string, string> say = (what, answer) => { _nvFailed |= answer != "accepted"; Log.Info(what + ": " + answer); sb.Append(what + ": " + answer + ". "); };
@@ -911,6 +1003,11 @@ namespace RogControl
             {
                 _nvActive.Add("NV_Limit");
                 say("NVIDIA core clock limit " + limit + " MHz", NvidiaClocks.SetLimit(limit));
+            }
+            if (power.HasValue)
+            {
+                _nvActive.Add("NV_Power");
+                say("NVIDIA power limit " + power + " W", NvidiaPower.SetLimit(power));
             }
             return true;
         }
@@ -927,9 +1024,9 @@ namespace RogControl
         {
             var gone = _nvActive.Where(k => !keep.Contains(k)).ToList();
             if (gone.Count == 0) return;
-            bool core = gone.Contains("NV_Core"), mem = gone.Contains("NV_Mem"), limit = gone.Contains("NV_Limit");
+            bool core = gone.Contains("NV_Core"), mem = gone.Contains("NV_Mem"), limit = gone.Contains("NV_Limit"), power = gone.Contains("NV_Power");
             // What did not go back stays on the list and is tried again.
-            bool offsetsBack = true, limitBack = true;
+            bool offsetsBack = true, limitBack = true, powerBack = true;
             // Eco has cleared them already.
             if (GpuOff()) { if (limit) NvidiaClocks.ForgetLimit(); }
             else
@@ -947,11 +1044,17 @@ namespace RogControl
                     Log.Info("NVIDIA core clock limit removed: " + answer);
                     limitBack = answer == "accepted";
                 }
+                if (power)
+                {
+                    string answer = NvidiaPower.SetLimit(null);
+                    Log.Info("NVIDIA power limit back to the card's own: " + answer);
+                    powerBack = answer == "accepted";
+                }
             }
-            foreach (var k in gone) if (k == "NV_Limit" ? limitBack : offsetsBack) _nvActive.Remove(k);
+            foreach (var k in gone) if (k == "NV_Limit" ? limitBack : k == "NV_Power" ? powerBack : offsetsBack) _nvActive.Remove(k);
             // A crash or driver restart from now on has nothing to do with them.
             if (!_nvActive.Contains("NV_Core") && !_nvActive.Contains("NV_Mem")) TuningGuard.ClocksReset();
-            _nvResetFailed = offsetsBack && limitBack ? DateTime.MinValue : DateTime.UtcNow;
+            _nvResetFailed = offsetsBack && limitBack && powerBack ? DateTime.MinValue : DateTime.UtcNow;
         }
 
         // Sustained <= slow <= fast, among the ticked limits. A fast limit below the sustained one makes the CPU's power
@@ -965,7 +1068,7 @@ namespace RogControl
                 if (r == null || !entries.TryGetValue(key, out e) || !e.Use) return null;
                 return Snap(r, e.Value);
             };
-            foreach (var chain in new[] { new[] { "A3", "A0", "C1" }, new[] { "SMU_Stapm", "SMU_Slow", "SMU_Fast" } })
+            foreach (var chain in new[] { new[] { "A3", "A0", "C1" }, new[] { "SMU_Stapm", "SMU_Slow", "SMU_Fast" }, new[] { Pl1, Pl2 } })
             {
                 var vals = chain.Select(k => new { k, v = val(k) }).Where(x => x.v.HasValue).ToList();
                 for (int i = 1; i < vals.Count; i++)
