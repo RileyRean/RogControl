@@ -49,6 +49,8 @@ namespace RogControl
                 _note);
 
             Probe();
+            // Armoury Crate or a key may have changed it since.
+            Shell.WhenShown(this, Probe);
             Task.Run(() => PanelName()).ContinueWith(t =>
             {
                 string name = t.Status == TaskStatus.RanToCompletion ? t.Result : "";
@@ -356,7 +358,7 @@ namespace RogControl
                 Save();
                 var st = _w.Engine.Settings;
                 string r = await Task.Run(() => _w.Engine.Vrr.CheckNow(st, st.DryRun));
-                _status.Text = "Windows setting now: " + r;
+                _status.Text = Loc.F("Checked at {0}.", DateTime.Now.ToString("HH:mm:ss")) + " " + r;
             };
             gfx.Click += (s, a) => Open("ms-settings:display-advancedgraphics");
             disp.Click += (s, a) => Open("ms-settings:display");
@@ -365,24 +367,17 @@ namespace RogControl
                 Ui.Note("The Windows switch lets windowed and borderless games use variable refresh. Games already running may need a restart after a change."),
                 Ui.AtOnce(),
                 _vrr,
+                Now.Line(() => _w.Engine.Vrr.Read(), v => Loc.T(v == null ? "never set in Windows" : v == true ? "on" : "off"), 5, 50),
                 Ui.Buttons(gfx, disp),
                 Ui.Advanced(Ui.Note("The driver setting itself is G-Sync in the NVIDIA Control Panel or FreeSync / Adaptive-Sync in AMD Software; RogControl cannot change those because that needs vendor interfaces that are not verified here. On the laptop screen G-Sync needs Ultimate GPU mode (Laptop, Screen and graphics)."), "About G-Sync and FreeSync"),
                 _status);
 
             _vrr.Click += (s, a) => Save();
-            // The checkbox is reloaded only at start and when settings are replaced; scrolling back only refreshes the status.
-            Shell.WhenShown(this, ShowStatus);
             SettingsEvents.Replaced += Load;
             Load();
         }
 
-        void Load()
-        {
-            _vrr.IsChecked = _w.Engine.Settings.VrrEnsure;
-            ShowStatus();
-        }
-
-        void ShowStatus() { _status.Text = "Windows setting now: " + _w.Engine.Vrr.Status; }
+        void Load() { _vrr.IsChecked = _w.Engine.Settings.VrrEnsure; }
 
         void Save()
         {

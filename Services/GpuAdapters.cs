@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace RogControl.Services
@@ -25,6 +26,44 @@ namespace RogControl.Services
             try { g.Read(); }
             catch (Exception ex) { g.Nvidia = Support.Unknown; Log.Debug("Graphics adapters: " + ex.Message); }
             return _now = g;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        struct DISPLAY_DEVICE
+        {
+            public int cb;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string DeviceName;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceString;
+            public int StateFlags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceID;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)] public string DeviceKey;
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        static extern bool EnumDisplayDevices(string device, uint index, ref DISPLAY_DEVICE dd, uint flags);
+
+        // The memory the AMD graphics have to themselves since the last start, in MB, as their driver wrote it into the registry.
+        // Null: not reported, or two AMD adapters with different sizes. Does not wake the NVIDIA GPU.
+        public static long? AmdMemoryMb()
+        {
+            const string Machine = @"\Registry\Machine\";
+            long? found = null;
+            for (uint i = 0; i < 32; i++)
+            {
+                var dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf(typeof(DISPLAY_DEVICE)) };
+                if (!EnumDisplayDevices(null, i, ref dd, 0)) break;
+                if ((dd.DeviceID ?? "").IndexOf("VEN_1002", StringComparison.OrdinalIgnoreCase) < 0 || !(dd.DeviceKey ?? "").StartsWith(Machine, StringComparison.OrdinalIgnoreCase)) continue;
+                using (var k = Registry.LocalMachine.OpenSubKey(dd.DeviceKey.Substring(Machine.Length)))
+                {
+                    object v = k == null ? null : k.GetValue("HardwareInformation.qwMemorySize");
+                    long bytes = v is long ? (long)v : v is byte[] && ((byte[])v).Length >= 8 ? BitConverter.ToInt64((byte[])v, 0) : 0;
+                    if (bytes <= 0) continue;
+                    long mb = bytes / (1024 * 1024);
+                    if (found.HasValue && found != mb) return null;
+                    found = mb;
+                }
+            }
+            return found;
         }
 
         void Read()

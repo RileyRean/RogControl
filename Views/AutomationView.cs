@@ -263,6 +263,8 @@ namespace RogControl
                 _table,
                 _hzNote,
                 _state,
+                Now.Line(() => { _e.Display.ReadModes(); return new { Hz = _e.Display.CurrentHz, Saver = PowerNative.EnergySaverOn() }; },
+                    v => Loc.F("refresh rate {0}, energy saver {1}", v.Hz > 1 ? v.Hz + " Hz" : Loc.T("not reported"), Loc.T(v.Saver == null ? "not reported" : v.Saver == true ? "on" : "off")), 3),
                 _batteryNote,
                 Ui.Advanced(Ui.Stack(
                     Ui.Row("Turn it on after a game ends (also after RogControl starts)", _tbEsDelay, Unit("min")),
@@ -270,6 +272,7 @@ namespace RogControl
                     _chkEsLoad,
                     Indent(Ui.Row("CPU", _tbEsCpu, Unit("%"), Unit("or GPU"), _tbEsGpu, Unit("%"))),
                     _chkVisual,
+                    Now.Line(VisualEffects.Read, v => Loc.F("transparency {0}, animations {1}", Loc.T(v.Transparency != 0 ? "on" : "off"), Loc.T(v.ClientAnimation && v.MinAnimate != 0 ? "on" : v.ClientAnimation || v.MinAnimate != 0 ? "partly on" : "off")), 5, 50),
                     Ui.Note("Energy saver is the Windows one. Plugged in, it needs Windows 11 24H2 or later. If you switch it by hand, RogControl leaves it until the next change. RogControl sets the power plan's energy saver threshold to 100% (always on) or 0% (off) and turns the switch in Quick Settings with it.")),
                     "Energy saver details")));
         }
@@ -408,9 +411,10 @@ namespace RogControl
         {
             var grid = _modes;
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
-            for (int i = 0; i < 3; i++) grid.ColumnDefinitions.Add(new ColumnDefinition());
+            for (int i = 0; i < 4; i++) grid.ColumnDefinitions.Add(new ColumnDefinition());
             for (int r = 0; r < 6; r++) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = r == 0 ? 0 : 52 });
-            for (int r = 1; r < 6; r++) { var line = Line(); Grid.SetColumnSpan(line, 4); Put(grid, line, r, 0); }
+            for (int r = 1; r < 6; r++) { var line = Line(); Grid.SetColumnSpan(line, 5); Put(grid, line, r, 0); }
+            NowColumn(grid, 5, new TextBlock { Text = "Now", FontWeight = FontWeights.SemiBold, FontSize = 16, Margin = new Thickness(16, 6, 8, 10) }, ModesNow);
             var states = new[] { PState.Saver, PState.Balanced, PState.Performance };
             for (int i = 0; i < 3; i++)
             {
@@ -446,11 +450,12 @@ namespace RogControl
             // Core parking, in the fold-out.
             var parking = new Grid { Margin = new Thickness(0, 6, 0, 0) };
             parking.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(230) });
-            for (int i = 0; i < 3; i++) parking.ColumnDefinitions.Add(new ColumnDefinition());
+            for (int i = 0; i < 4; i++) parking.ColumnDefinitions.Add(new ColumnDefinition());
             for (int r = 0; r < 3; r++) parking.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
             for (int i = 0; i < 3; i++) Put(parking, new TextBlock { Text = Ui.ModeName(states[i]), Foreground = Ui.Muted, Margin = new Thickness(16, 0, 8, 2) }, 0, i + 1);
             ModeRow(parking, 1, "Cores awake at least", _minCores);
             ModeRow(parking, 2, "Cores used at most", _maxCores);
+            NowColumn(parking, 2, new TextBlock { Text = "Now", Foreground = Ui.Muted, Margin = new Thickness(16, 0, 8, 2) }, () => new[] { WindowsPower.MinCores, WindowsPower.MaxCores }.Select(x => InUse(WindowsPower.Read(x[0]))).Select(v => (Func<string>)(() => v == null ? null : v + " %")).ToArray());
             _chkOverlay.Checked += (s, a) => { foreach (var o in ovs) o.IsEnabled = true; };
             _chkOverlay.Unchecked += (s, a) => { foreach (var o in ovs) o.IsEnabled = false; };
             foreach (var o in ovs) o.IsEnabled = false;
@@ -483,6 +488,8 @@ namespace RogControl
                     Ui.Row("Silent: energy preference (100 = efficiency)", _tbEppS),
                     Ui.Row("Balanced and Turbo: maximum processor state", _tbCapP, Unit("%")),
                     Ui.Row("Balanced and Turbo: energy preference (0 = performance)", _tbEppP),
+                    Now.Line(() => new { Max = InUse(PowerNative.Read("SCHEME_CURRENT", "SUB_PROCESSOR", "PROCTHROTTLEMAX")), Epp = InUse(PowerNative.Read("SCHEME_CURRENT", "SUB_PROCESSOR", "PERFEPP")) },
+                        v => v.Max == null && v.Epp == null ? null : Loc.F("maximum processor state {0}, energy preference {1}", v.Max == null ? Loc.T("not reported") : v.Max + " %", v.Epp == null ? Loc.T("not reported") : v.Epp.ToString())),
                     Ui.Section("Core parking"),
                     Ui.Note("Windows puts idle cores to sleep. Keeping more awake can help against short stutters and uses more power; using fewer saves power and makes heavy work slower."),
                     parking),
@@ -490,6 +497,44 @@ namespace RogControl
                 _ecoFold,
                 Ui.Buttons(reapply, check),
                 _check));
+        }
+
+        static string Percent(double v) { return double.IsNaN(v) ? null : v.ToString("0", CultureInfo.InvariantCulture) + " %"; }
+
+        // The value of a Windows power plan setting for the power source in use.
+        int? InUse(int[] v) { return v == null ? (int?)null : _e.Battery.Present && !_e.Battery.OnAc ? v[1] : v[0]; }
+
+        // The last column of a table: what is set now, whatever set it. read returns one text per row, made on the UI thread.
+        static void NowColumn(Grid g, int rows, TextBlock head, Func<Func<string>[]> read)
+        {
+            int col = g.ColumnDefinitions.Count - 1;
+            Put(g, head, 0, col);
+            var cells = new TextBlock[rows];
+            for (int i = 0; i < rows; i++)
+            {
+                cells[i] = CellText("Checking...");
+                cells[i].Foreground = Ui.Text;
+                Put(g, cells[i], i + 1, col);
+            }
+            Now.Watch(g, read, v => { for (int i = 0; i < rows; i++) cells[i].Text = v[i]() ?? Loc.T("not reported"); });
+        }
+
+        // The rows of the table 'What each mode does'.
+        Func<string>[] ModesNow()
+        {
+            int? boost = InUse(PowerNative.Read("SCHEME_CURRENT", "SUB_PROCESSOR", "PERFBOOSTMODE")), clock = InUse(WindowsPower.Read(WindowsPower.MaxClock[0]));
+            string mode = PowerNative.PowerModeName();
+            bool open = _e.Acpi.TryOpen();
+            string firmware = open ? NowRules.FirmwareMode(_e.Acpi.GetMode()) : null;
+            int eco = open ? _e.Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) : -1;
+            return new Func<string>[]
+            {
+                () => boost == null ? null : Loc.T(BoostModes.Name(boost.Value)),
+                () => clock == null ? null : clock == 0 ? Loc.T("No limit") : clock + " MHz",
+                () => Loc.T(mode),
+                () => Loc.T(firmware),
+                () => eco < 0 ? null : Loc.T(eco == 1 ? "Switched off (Eco)" : "On")
+            };
         }
 
         static void ModeRow(Grid g, int row, string name, ComboBox[] cells)
@@ -575,6 +620,7 @@ namespace RogControl
 
             _chargerFold = Ui.Advanced(Ui.Stack(
                 Ui.Row("A charger counts as weak below", _tbLowW, Unit("W")),
+                Now.Line(() => _e.ChargerNow, c => !c.OnAc ? Loc.T("no charger connected") : (c.Watts > 0 ? c.Watts.ToString("0", CultureInfo.InvariantCulture) + " W" : Loc.T("wattage not reported")) + ", " + Loc.T(c.IsLow ? "counts as weak" : "counts as strong"), 3),
                 _chkUsbC,
                 _chkFb,
                 _chkFbGame),
@@ -611,8 +657,10 @@ namespace RogControl
                 Ui.Advanced(Ui.Stack(
                     _chkGpu,
                     Indent(Ui.Row("GPU load threshold", _tbGpu, Unit("%"))),
+                    Now.Line(() => _e.Power.GpuAverage, Percent, 2, 50),
                     _chkCpu,
                     Indent(Ui.Row("CPU load threshold", _tbCpu, Unit("%"))),
+                    Now.Line(() => _e.Power.CpuAverage, Percent, 2, 50),
                     Ui.Row("Go to Turbo after the load starts", _tbToPerf, Unit("min")),
                     Ui.Row("Leave Turbo after the load is gone", _tbToIdle, Unit("min")),
                     _chkNoCap),

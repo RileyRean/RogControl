@@ -90,6 +90,10 @@ namespace RogControl
         readonly StackPanel _coreBox = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
         readonly StackPanel _grid = new StackPanel();
         readonly List<TextBox> _cores = new List<TextBox>();
+        // The offset the processor reports for each core, on its tile, and all of them in one line.
+        readonly List<TextBlock> _coresNow = new List<TextBlock>();
+        readonly TextBlock _allNow = new TextBlock { FontSize = 14, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+        readonly Action _readNow;
         readonly TextBlock _warn = new TextBlock { Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
         readonly CheckBox _extended = Ui.Check("Allow offsets below -50, down to -100 (beyond the usual Curve Optimizer range)");
         readonly CheckBox _start = Ui.Check("Apply automatically at start (after the start delay) and after sleep");
@@ -191,6 +195,7 @@ namespace RogControl
                 _ack,
                 modes,
                 _allRow,
+                _allNow,
                 _coreBox,
                 _start,
                 _warn,
@@ -200,6 +205,8 @@ namespace RogControl
                     "How it works"),
                 _status);
 
+            _allNow.Text = Loc.F("Now: {0}", Loc.T("Checking..."));
+            _readNow = Now.Watch(_allNow, UndervoltService.CoresNow, ShowNow, 60);
             _modeAll.Checked += (s, a) => ShowMode();
             _modeCore.Checked += (s, a) => ShowMode();
             BuildGrid(warn);
@@ -211,6 +218,19 @@ namespace RogControl
             Load();
             Task.Run(() => RyzenSmu.Shared.Describe()).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() => ShowCpu())));
         }
+
+        void ShowNow(int?[] v)
+        {
+            for (int i = 0; i < _coresNow.Count; i++) _coresNow[i].Text = v == null ? "" : Loc.F("Now: {0}", v[i].HasValue ? Text(v[i].Value) : Loc.T("not reported"));
+            var known = v == null ? new List<int>() : v.Where(x => x.HasValue).Select(x => x.Value).ToList();
+            var sent = UndervoltService.UserVector;
+            string text = CoreTuner.Active ? Loc.T("the core test sets the offsets")
+                : known.Count > 0 ? Range(known)
+                : sent != null ? Loc.F("the processor does not report it, last sent {0}", Range(sent)) : null;
+            _allNow.Text = Loc.F("Now: {0}", text ?? Loc.T("not reported"));
+        }
+
+        static string Range(List<int> v) { return v.Min() == v.Max() ? Loc.F("{0} on all cores", Text(v[0])) : Loc.F("{0} to {1}, different per core", Text(v.Min()), Text(v.Max())); }
 
         void ShowCpu()
         {
@@ -258,6 +278,9 @@ namespace RogControl
                 head.Children.Add(box);
                 var st = new StackPanel();
                 st.Children.Add(head);
+                var now = Ui.HideEmpty(new TextBlock { Foreground = Ui.Text, FontSize = 14, Margin = new Thickness(0, 4, 0, 0) });
+                _coresNow.Add(now);
+                st.Children.Add(now);
                 st.Children.Add(new TextBlock { Text = CpuTopology.ThreadsText(c), Foreground = Ui.Muted, FontSize = 14, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap });
                 tiles.Children.Add(new Border
                 {
@@ -373,6 +396,7 @@ namespace RogControl
             _status.Text = "Sending...";
             string r = await Task.Run(() => zero ? _e.Undervolt.Reset(s, s.DryRun) : _e.Undervolt.Apply(s, s.DryRun));
             _status.Text = "Last result: " + r;
+            _readNow();
         }
     }
 }

@@ -30,6 +30,7 @@
     <Compile Include="../Services/ChargeManager.cs" Link="Product/ChargeManager.cs" />
     <Compile Include="../Services/CrashRules.cs" Link="Product/CrashRules.cs" />
     <Compile Include="../Services/ExtraRules.cs" Link="Product/ExtraRules.cs" />
+    <Compile Include="../Services/NowRules.cs" Link="Product/NowRules.cs" />
     <Compile Include="../Services/FpsRules.cs" Link="Product/FpsRules.cs" />
     <Compile Include="../Services/GpuCurveRules.cs" Link="Product/GpuCurveRules.cs" />
     <Compile Include="../Services/CurveCodec.cs" Link="Product/CurveCodec.cs" />

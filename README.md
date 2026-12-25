@@ -228,6 +228,11 @@ The bottom of the menu always shows the running mode and the **Dry run** switch 
 
 Cards show the main settings first; settings most people never change are in fold-outs. Safety warnings are never folded away. Buttons that reset or delete have a red outline.
 
+### Current values
+Settings that change something outside RogControl say what is in use now, on a line that starts with **Now:** or in the **Now** column of Automation. It comes from Windows, the firmware, the processor or the graphics driver, so it also shows what Armoury Crate or another program has set. It is read only while you look at it, also in dry run, and nothing is written.
+
+Some values cannot be read. The keyboard does not report its colour, and the NVIDIA driver does not report its core clock limit; there RogControl says so and shows what it last sent. The NVIDIA clock offsets appear only while the GPU works, because asking would wake it. The Curve Optimizer offsets use a reply format that has not been verified on this laptop.
+
 ### Home
 The panel at the top has the colour of the running mode: Silent blue, Balanced green, Turbo orange. The graph shows the CPU and GPU temperature with the mode that ran as a band underneath; point at it for the values. When the PC went down with an undervolt or power limits on, a warning here leads to Tuning, Safety.
 

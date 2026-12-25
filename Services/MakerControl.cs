@@ -52,6 +52,22 @@ namespace RogControl.Services
             lock (_gate) if (Laptop != null && Laptop.HasFans) Fans = Laptop.ReadFans();
         }
 
+        // The laptop's own power mode now, null when it is none of the three or not reported. Only reads.
+        public MakerMode? ModeNow()
+        {
+            lock (_gate)
+            {
+                if (Laptop == null || !Laptop.HasModes) return null;
+                int now = Laptop.ReadMode();
+                if (now < 0) return null;
+                foreach (var m in new[] { MakerMode.Quiet, MakerMode.Balanced, MakerMode.Turbo }) if (Laptop.ModeFor(m) == now) return m;
+                return null;
+            }
+        }
+
+        // The battery limit in use in percent, 100 = none, -1 = not reported. Only reads.
+        public int BatteryLimitNow() { lock (_gate) return Laptop == null || Laptop.BatteryLimits.Length == 0 ? -1 : Laptop.ReadBatteryLimit(); }
+
         // After sleep or a changed dry run: send everything once more.
         public void Again() { lock (_gate) { _sentMode = _dryMode = _sentLimit = _dryLimit = None; _modeRetry = _limitRetry = DateTime.MinValue; _fansAgain = FullFansOn; } }
 

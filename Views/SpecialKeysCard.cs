@@ -50,6 +50,7 @@ namespace RogControl
                 Ui.AtOnce(),
                 Ui.Note("Only what this PC has is shown."),
                 Ui.Row("Win key", _win),
+                Now.Line(() => WinKeyLock.On, v => Loc.T(v ? "locked" : "works normally"), 2),
                 Ui.Note("Locked, it does nothing, also in shortcuts such as Win+D. Ctrl+Esc still opens Start."),
                 _games, _padRow, _rogRow, _status);
             SettingsEvents.Replaced += Load;

@@ -145,6 +145,9 @@ namespace RogControl.Services
             catch (Exception ex) { return "FAIL: " + ex.Message; }
         }
 
+        // What the keyboard last took from RogControl ("" = nothing yet). It cannot be asked for its colour.
+        public static volatile string LastSent = "";
+
         public string Apply(AppSettings s)
         {
             lock (SendGate) return ApplyLocked(s);
@@ -169,6 +172,7 @@ namespace RogControl.Services
                 int c = SendFeature(msg);
                 SendFeature(SetMsg);
                 SendFeature(ApplyMsg);
+                if (c > 0) LastSent = "#" + r.ToString("X2") + g.ToString("X2") + bl.ToString("X2") + ", " + DateTime.Now.ToString("HH:mm:ss");
                 string result = "Applied " + s.KeyboardLightingMode + " RGB(" + r + "," + g + "," + bl + ") (color packets: " + c + ")";
                 if (s.KeyboardSetBrightness) result += "; " + SetBrightness(s.KeyboardBrightness);
                 return result;

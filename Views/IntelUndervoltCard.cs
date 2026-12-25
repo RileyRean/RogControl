@@ -61,6 +61,7 @@ namespace RogControl
                 _ack,
                 Ui.Row("Processor cores", _core, Unit()),
                 Ui.Row("Processor cache", _cache, Unit()),
+                Now.Line(() => IntelCpu.Shared.VoltageNow(), v => v == null ? null : Loc.F("cores {0} mV, cache {1} mV", v[0], v[1]), 10),
                 Ui.Note("On most processors cores and cache share one supply, and the smaller undervolt of the two counts. Use the same value for both to begin with."),
                 _start,
                 _warn,

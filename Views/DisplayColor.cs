@@ -53,6 +53,23 @@ namespace RogControl
         [DllImport("gdi32.dll")]
         static extern bool SetDeviceGammaRamp(IntPtr hDC, ref Ramp ramp);
 
+        [DllImport("gdi32.dll")]
+        static extern bool GetDeviceGammaRamp(IntPtr hDC, ref Ramp ramp);
+
+        // Whether the main screen has its normal colours now, whoever changed them. Null: Windows does not say.
+        public static bool? Normal()
+        {
+            IntPtr dc = GetDC(IntPtr.Zero);
+            if (dc == IntPtr.Zero) return null;
+            try
+            {
+                var r = new Ramp { Red = new ushort[256], Green = new ushort[256], Blue = new ushort[256] };
+                if (!GetDeviceGammaRamp(dc, ref r)) return null;
+                return NowRules.NormalRamp(r.Red) && NowRules.NormalRamp(r.Green) && NowRules.NormalRamp(r.Blue);
+            }
+            finally { ReleaseDC(IntPtr.Zero, dc); }
+        }
+
         public static ColorValues Values = new ColorValues();
 
         static string FilePath
@@ -182,6 +199,7 @@ namespace RogControl
                 Ui.Note("Brightness, contrast and gamma of the main screen through the Windows gamma ramp (works the same on AMD and NVIDIA). Drag a slider or type a value and press Enter; nothing is applied while dry run is on."),
                 Ui.AtOnce(),
                 _on,
+                Now.Line(DisplayColorService.Normal, v => v == null ? null : Loc.T(v == true ? "normal colours on the screen" : DisplayColorService.Applied ? "changed colours on the screen, set by RogControl" : "changed colours on the screen, set by another program"), 5, 50),
                 all,
                 Ui.Advanced(Ui.Stack(
                     grid,

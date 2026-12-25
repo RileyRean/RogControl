@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -424,7 +425,7 @@ namespace RogControl
             };
             // The undervolt curve is gone from the driver, so the core offset has to be sent again.
             w.Engine.GpuCurve.Released += () => Dispatcher.BeginInvoke(new Action(() => _nvSent = ""));
-            w.Engine.Resumed += () => Dispatcher.BeginInvoke(new Action(() => { _applied = false; _nvSent = ""; }));
+            w.Engine.Resumed += () => Dispatcher.BeginInvoke(new Action(() => { _applied = false; _nvSent = ""; _sent.Clear(); ReadAgain(); }));
         }
 
         UIElement ClockRisk()
@@ -470,6 +471,7 @@ namespace RogControl
                 if (gpu) _nvSent = NvKey(snap);
                 await Task.Run(() => Send(dry, snap, gpu));
                 status.Text = gpu ? snap.GpuText : snap.CpuText;
+                ReadAgain();
             }
             finally { _busy = false; }
         }
@@ -774,6 +776,86 @@ namespace RogControl
             t.Text = text();
         }
 
+        // ---------- the value of each limit now ----------
+
+        // What the laptop last accepted from RogControl, for the limits nobody can read back. Sleep and Eco can clear them.
+        readonly ConcurrentDictionary<string, int> _sent = new ConcurrentDictionary<string, int>();
+        readonly List<Action> _readNow = new List<Action>();
+        readonly object _pmGate = new object();
+        RyzenSmu.PmLimits _pmNow;
+        DateTime _pmAt = DateTime.MinValue;
+
+        // The limits the processor works with. All rows of a page ask at about the same time, so one reading serves them.
+        RyzenSmu.PmLimits Processor()
+        {
+            lock (_pmGate)
+            {
+                if (_intel || CoreTuner.Active) return null;
+                if (DateTime.UtcNow - _pmAt < TimeSpan.FromSeconds(5)) return _pmNow;
+                _pmNow = RyzenSmu.Shared.CanLimits ? RyzenSmu.Shared.ReadPmLimits() : null;
+                _pmAt = DateTime.UtcNow;
+                return _pmNow;
+            }
+        }
+
+        // On the UI thread: every row reads its value again.
+        void ReadAgain()
+        {
+            lock (_pmGate) _pmAt = DateTime.MinValue;
+            foreach (var f in _readNow) f();
+        }
+
+        // Off the UI thread. The value in use, as text made on the UI thread; null = nobody reports it.
+        Func<string> ValueNow(PlRow r)
+        {
+            Func<double?, Func<string>> value = v => v == null || double.IsNaN(v.Value) || v <= 0 ? null : (Func<string>)(() => v.Value.ToString("0", CultureInfo.InvariantCulture) + " " + r.Unit);
+            if (IsIntel(r))
+            {
+                var l = IntelCpu.Shared.LimitsNow();
+                return value(l == null ? (double?)null : r.Key == Pl1 ? l.Value.Pl1 : l.Value.Pl2);
+            }
+            if (r.Key == "NV_Power") return value(NvidiaPower.LimitNow());
+            if (r.Key == "NV_Core" || r.Key == "NV_Mem")
+            {
+                if (GpuOff()) return () => Loc.T("the GPU is off (Eco)");
+                // Asking wakes a sleeping GPU.
+                if (!_w.Engine.GpuOk || _w.Engine.GpuUtil <= 0) return () => Loc.T("shown while the GPU works");
+                if (r.Key == "NV_Core" && NvidiaClocks.CurveInUse) return () => Loc.T("set by the undervolt curve");
+                var o = NvidiaClocks.OffsetsNow();
+                if (o == null) return null;
+                int mhz = o[r.Key == "NV_Core" ? 0 : 1];
+                return () => (mhz > 0 ? "+" : "") + mhz.ToString(CultureInfo.InvariantCulture) + " MHz";
+            }
+            if (IsNv(r)) return null;
+            // The processor's own table is what counts, whoever set it: the ASUS firmware hands its limits to the processor.
+            bool sustained = r.Key == "A3" || r.Smu == SmuLimit.Stapm, slow = r.Key == "A0" || r.Smu == SmuLimit.Slow, fast = r.Key == "C1" || r.Smu == SmuLimit.Fast, tctl = r.Key == "9E" || r.Smu == SmuLimit.Tctl;
+            if (sustained || slow || fast || tctl)
+            {
+                var pm = Processor();
+                var now = pm == null ? null : value(sustained ? pm.Stapm : slow ? pm.Slow : fast ? pm.Fast : pm.Tctl);
+                if (now != null) return now;
+            }
+            if (r.Smu.HasValue) return null;
+            var acpi = _w.Engine.Acpi;
+            int? answer = acpi.TryOpen() ? NowRules.Limit(acpi.DeviceGet(r.Id), r.Min, r.Max, r.Key == "98") : null;
+            double total = r.Key == "98" ? _w.Engine.GpuLimitW : double.NaN;
+            if (double.IsNaN(total)) return answer == null ? null : (Func<string>)(() => answer + " " + r.Unit);
+            string w = total.ToString("0", CultureInfo.InvariantCulture);
+            return () => answer == null ? Loc.F("{0} W for the whole GPU", w) : Loc.F("{0} {1}, {2} W for the whole GPU", answer, r.Unit, w);
+        }
+
+        UIElement NowLine(PlRow r)
+        {
+            var t = new TextBlock { Text = Loc.F("Now: {0}", Loc.T("Checking...")), FontSize = 14, Margin = new Thickness(50, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
+            _readNow.Add(Now.Watch(t, () => ValueNow(r), now =>
+            {
+                int sent;
+                string text = now != null ? now() : _sent.TryGetValue(r.Key, out sent) ? Loc.F("not reported, last sent {0} {1}", sent, r.Unit) : Loc.T("not reported");
+                t.Text = Loc.F("Now: {0}", text);
+            }, 15));
+            return t;
+        }
+
         StackPanel MakeRow(PlRow r)
         {
             var e = Entry(r);
@@ -842,6 +924,7 @@ namespace RogControl
             row.Children.Add(box);
             row.Children.Add(unit);
             holder.Children.Add(row);
+            holder.Children.Add(NowLine(r));
             var hintBlock = new TextBlock { Foreground = Ui.Muted, FontSize = 14, Margin = new Thickness(50, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
             _hints[r.Key] = hintBlock;
             Translated(hintBlock, () => Loc.T(r.Hint) + " " + Loc.F("Range {0} to {1} {2}.", r.Min, r.Max, r.Unit));
@@ -949,6 +1032,7 @@ namespace RogControl
                     var res = RyzenSmu.Shared.SetLimit(r.Smu.Value, v);
                     answer = RyzenSmu.Text(res);
                     maybeSent |= !RyzenSmu.LimitNotSent(r.Smu.Value, res);
+                    if (res == SmuResult.Ok) _sent[r.Key] = v;
                 }
                 else
                 {
@@ -958,6 +1042,7 @@ namespace RogControl
                         int res = acpi.DeviceSet(r.Id, v);
                         maybeSent = true;
                         answer = res == 1 ? "accepted" : "answer " + res;
+                        if (res == 1) _sent[r.Key] = v;
                     }
                 }
                 Log.Info(r.Title + " set to " + v + " " + r.Unit + ": " + answer);
@@ -1002,7 +1087,9 @@ namespace RogControl
             if (limit.HasValue)
             {
                 _nvActive.Add("NV_Limit");
-                say("NVIDIA core clock limit " + limit + " MHz", NvidiaClocks.SetLimit(limit));
+                string answer = NvidiaClocks.SetLimit(limit);
+                if (answer == "accepted") _sent["NV_Limit"] = limit.Value;
+                say("NVIDIA core clock limit " + limit + " MHz", answer);
             }
             if (power.HasValue)
             {
@@ -1028,7 +1115,7 @@ namespace RogControl
             // What did not go back stays on the list and is tried again.
             bool offsetsBack = true, limitBack = true, powerBack = true;
             // Eco has cleared them already.
-            if (GpuOff()) { if (limit) NvidiaClocks.ForgetLimit(); }
+            if (GpuOff()) { if (limit) { NvidiaClocks.ForgetLimit(); int old; _sent.TryRemove("NV_Limit", out old); } }
             else
             {
                 if (core || mem)
@@ -1043,6 +1130,8 @@ namespace RogControl
                     string answer = NvidiaClocks.SetLimit(null);
                     Log.Info("NVIDIA core clock limit removed: " + answer);
                     limitBack = answer == "accepted";
+                    int old;
+                    if (limitBack) _sent.TryRemove("NV_Limit", out old);
                 }
                 if (power)
                 {
@@ -1131,6 +1220,7 @@ namespace RogControl
                 string at = DateTime.Now.ToString("HH:mm:ss") + ". ";
                 if (cpu) _status.Text = Loc.T("Checked at") + " " + at + snap.CpuText;
                 if (gpu) _gpuStatus.Text = Loc.T("Checked at") + " " + at + snap.GpuText;
+                ReadAgain();
             }
             finally { _busy = false; }
         }

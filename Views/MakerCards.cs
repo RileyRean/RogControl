@@ -22,6 +22,7 @@ namespace RogControl
         readonly TextBlock _followNote = Ui.Note("Sent only when the mode changes, so the laptop's own key keeps working. On battery, Turbo uses the laptop's balanced mode. The laptop's earlier mode comes back when you switch this off or close RogControl.");
         readonly Button _full = new Button { Content = "Fans at full speed" };
         readonly StackPanel _fullRow;
+        readonly TextBlock _modeNow;
         readonly TextBlock _status = Ui.Status();
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         bool _busy;
@@ -34,10 +35,11 @@ namespace RogControl
             _fullRow = Ui.Stack(
                 Ui.Buttons(_full),
                 Ui.Note("Works at once and only until you press it again or close RogControl. RogControl never makes the fans slower than the laptop wants."));
+            _modeNow = Now.Line(() => _w.Engine.Maker.ModeNow(), v => v == null ? null : Loc.T(v == MakerMode.Quiet ? "Silent" : v == MakerMode.Balanced ? "Balanced" : "Turbo"), 5, 74);
             Child = Ui.Stack(
                 Ui.Title("Power mode and fans of this laptop", true),
                 Ui.Note("The commands come from open-source projects for this brand. Nobody has confirmed them with RogControl on a real laptop yet, so nothing is sent until you allow it. Close the maker's own app first, or both change the same settings."),
-                _name, _now, _allow, _follow, _followNote, _fullRow, _status);
+                _name, _now, _allow, _follow, _modeNow, _followNote, _fullRow, _status);
             _allow.Click += (s, a) => Enable();
             SettingsEvents.Collecting += s => { s.MakerControl = _allow.IsChecked == true; s.MakerModeFollow = _follow.IsChecked == true; };
             SettingsEvents.Reloading += Load;
@@ -75,7 +77,7 @@ namespace RogControl
             if (f.Mid >= 0) parts.Add(Loc.F("Mid fan {0} rpm", NowText.Rpm(f.Mid)));
             _now.Text = parts.Count > 0 ? string.Join(", ", parts) : Loc.T("This laptop does not report its fan speeds.");
             _allow.Visibility = l.HasModes || l.HasFullFans || l.BatteryLimits.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            _follow.Visibility = _followNote.Visibility = l.HasModes ? Visibility.Visible : Visibility.Collapsed;
+            _follow.Visibility = _followNote.Visibility = _modeNow.Visibility = l.HasModes ? Visibility.Visible : Visibility.Collapsed;
             _fullRow.Visibility = l.HasFullFans ? Visibility.Visible : Visibility.Collapsed;
             // The tick counts once it is applied; full speed can always be ended.
             _full.IsEnabled = !_busy && (m.FullFansOn || _w.Engine.Settings.MakerControl);
@@ -115,6 +117,7 @@ namespace RogControl
                 Ui.Title("Battery limit of this laptop", true),
                 Ui.Note("Charging less than full makes the battery last longer over the years. The laptop keeps the limit by itself, also without RogControl, until you choose no limit."),
                 Ui.Row("Charge up to", _limit),
+                Now.Line(() => _w.Engine.Maker.BatteryLimitNow(), v => v < 0 ? null : v == 100 ? Loc.T("no limit") : v + " %"),
                 _hint, _status);
             SettingsEvents.Collecting += s => { if (_limit.SelectedIndex >= 0 && _values.Length > 1) s.MakerBatteryLimit = _values[_limit.SelectedIndex]; };
             SettingsEvents.Reloading += Load;

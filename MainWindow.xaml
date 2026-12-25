@@ -84,12 +84,14 @@
                                 <Slider x:Name='slLimit' Minimum='60' Maximum='80' Width='300' TickFrequency='5' IsSnapToTickEnabled='True' TickPlacement='BottomRight' ValueChanged='SlLimit_Changed'/>
                                 <TextBlock x:Name='txLimitVal' Margin='12,0,0,0' VerticalAlignment='Center'/>
                             </StackPanel>
+                            <StackPanel x:Name='spLimitNow'/>
                             <StackPanel Orientation='Horizontal' Margin='0,10,0,0'>
                                 <TextBlock Text='Apply limit after plugged in for (minutes)' Margin='0,0,10,0' VerticalAlignment='Center'/><TextBox x:Name='tbPlug' Width='80'/>
                             </StackPanel>
                             <StackPanel Orientation='Horizontal' Margin='0,6,0,0'>
                                 <TextBlock Text='Calibration reminder every (days)' Margin='0,0,10,0' VerticalAlignment='Center'/><TextBox x:Name='tbCalDays' Width='80'/>
                             </StackPanel>
+                            <StackPanel x:Name='spCalNow'/>
                             <TextBlock Text='The limit is written the same way G-Helper does it: ASUS battery limit device 0x00120057 plus the ASUS ChargingRate registry value. Turn off Armoury Crate / MyASUS charge control so it does not overwrite it.' Foreground='#B2B9C3' Margin='0,10,0,0' TextWrapping='Wrap'/>
                             <WrapPanel Margin='0,6,0,0'>
                                 <Button Content='Apply the limit now' Click='BtnApplyLimit_Click'/>
@@ -127,6 +129,7 @@
                             <TextBox x:Name='tbMidCurve' Height='190' AcceptsReturn='True'/>
                             <TextBlock x:Name='txMidInfo' Foreground='#B2B9C3' Margin='24,4,0,0' TextWrapping='Wrap'/>
                             </StackPanel>
+                            <StackPanel x:Name='spFanNow'/>
                             <TextBlock x:Name='txFanLive' Foreground='#B2B9C3' Margin='0,12,0,0' TextWrapping='Wrap'/>
                         </StackPanel></Border>
                 <Border x:Name='cardKeyboard' Style='{StaticResource SectionCard}'><StackPanel>
@@ -138,6 +141,7 @@
                                 <TextBox x:Name='tbKbColor' Width='120' TextChanged='TbKbColor_Changed'/>
                                 <Border x:Name='bdKbSwatch' Width='36' Height='26' Margin='10,0,0,0' CornerRadius='4' BorderBrush='#434953' BorderThickness='1' Background='#FF0000' VerticalAlignment='Center'/>
                             </StackPanel>
+                            <StackPanel x:Name='spKbNow'/>
                             <!-- The colour picker (Views/KeyboardColorHelper.cs) goes here, under the hex box it writes into. -->
                             <TextBlock Text='Effect' FontWeight='SemiBold' Margin='0,16,0,4'/>
                             <WrapPanel>
@@ -160,6 +164,7 @@
                                 <Slider x:Name='slKbBright' Minimum='0' Maximum='3' Width='240' TickFrequency='1' IsSnapToTickEnabled='True' TickPlacement='BottomRight' ValueChanged='SlKbBright_Changed'/>
                                 <TextBlock x:Name='txKbBrightVal' Margin='12,0,0,0' VerticalAlignment='Center'/>
                             </StackPanel>
+                            <StackPanel x:Name='spKbLevelNow'/>
                             <TextBlock Text='If the box is off, brightness stays with the keyboard keys. The level is sent the same way G-Helper sends it.' Foreground='#B2B9C3' Margin='0,10,0,0' TextWrapping='Wrap'/>
                             <CheckBox x:Name='chkKbStart' Content='Re-apply the keyboard colour at startup and after sleep' Margin='0,14,0,0'/>
                             <TextBlock Text='Backlight off without input' FontWeight='SemiBold' Margin='0,16,0,4'/>
@@ -178,6 +183,7 @@
                 <Border x:Name='cardGeneral' Style='{StaticResource SectionCard}'><StackPanel>
                             <TextBlock Text='Start and background' Style='{StaticResource SectionCardTitle}'/>
                             <CheckBox x:Name='chkStartWin' Content='Start with Windows (scheduled task, runs elevated)'/>
+                            <StackPanel x:Name='spStartNow'/>
                             <CheckBox x:Name='chkStartMin' Content='Start hidden in tray'/>
                             <CheckBox x:Name='chkCloseTray' Content='Close (X) and minimize hide RogControl to the tray instead of exiting or using the taskbar'/>
                             <CheckBox x:Name='chkTopmost' Content='Keep the window always on top'/>

@@ -67,6 +67,13 @@ namespace RogControl.Services
             catch (Exception ex) { Log.Debug("Autostart task check failed: " + ex.Message); }
         }
 
+        // Whether Windows has the start task now.
+        public static bool Exists()
+        {
+            string o;
+            return Proc.Run("schtasks", "/Query /TN " + TaskName, out o) == 0;
+        }
+
         public static void Set(bool enable)
         {
             string o;
