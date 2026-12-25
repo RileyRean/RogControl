@@ -125,9 +125,9 @@ namespace RogControl.Services
                 p.Max = s.PerformanceMaxCpuPercent; p.Epp = s.PerformanceEpp;
                 p.Mhz = s.PerformanceMaxMhz; p.MinCores = s.PerformanceMinCores; p.MaxCores = s.PerformanceMaxCores;
             }
-            // The boost comparison measures one mode after the other (Services/BoostTest.cs).
-            int test = CoreTuner.BoostUnderTest;
-            if (test >= 0) { p.WriteBoost = true; p.Boost = test; }
+            // The boost comparison writes boost itself (Services/BoostTest.cs). A write from here that starts during it and ends
+            // after it would leave the last mode it measured in Windows.
+            if (CoreTuner.BoostUnderTest >= 0) p.WriteBoost = false;
             p.Boost = Math.Max(0, Math.Min(6, p.Boost));
             p.Max = Math.Max(5, Math.Min(100, p.Max));
             p.Epp = Math.Max(0, Math.Min(100, p.Epp));
@@ -363,7 +363,7 @@ namespace RogControl.Services
             {
                 EnergySaverStatus = "not managed by RogControl";
                 // Just unticked: put back what RogControl changed, once.
-                if (_esManaged) { _esManaged = false; RestoreEnergySaver(dry, "no longer managed by RogControl"); }
+                if (_esManaged) { _esManaged = false; RestoreEnergySaver("no longer managed by RogControl"); }
                 if (_veLast == true || (VisualEffects.ReducedByUs && !dry)) VisualStep(s, false, dry);
                 _esLast = null;
                 return;
@@ -462,10 +462,10 @@ namespace RogControl.Services
             Run("powercfg", "/setdcvalueindex " + scheme + " SUB_PROCESSOR PERFEPP " + epp);
         }
 
-        // The processor limits of the power plan, and the CPU cap when Apply wrote one in this session.
-        public void RestoreCpu(AppSettings s, bool dry)
+        // The processor limits of the power plan, and the CPU cap when Apply wrote one in this session. Only undoes RogControl's
+        // own writes, so also in dry run (AI_README rule 3): dry run may have been switched on after them.
+        public void RestoreCpu(AppSettings s)
         {
-            if (dry) return;
             WindowsPower.RestoreCpu();
             if (!_capWritten) return;
             SetCpuCap("SCHEME_CURRENT", Math.Max(5, Math.Min(100, s.PerformanceMaxCpuPercent)), Math.Max(0, Math.Min(100, s.PerformanceEpp)));
@@ -496,7 +496,7 @@ namespace RogControl.Services
                 Log.Info("[DRYRUN] Power manager off: would put back boost, CPU limits, the power mode and the NVIDIA GPU");
                 return;
             }
-            RestoreCpu(s, false);
+            RestoreCpu(s);
             RestoreGpu(false, acpi);
             string mode = "power mode unchanged";
             if (_overlayWritten != null && !string.Equals(_overlayWritten, "OVERLAY_SCHEME_NONE", StringComparison.OrdinalIgnoreCase))
@@ -549,15 +549,10 @@ namespace RogControl.Services
         }
 
         // At exit and when 'Keep Windows energy saver on' is unticked: energy saver off if RogControl turned it on, and the
-        // threshold back to Windows' defaults if RogControl wrote it.
-        public void RestoreEnergySaver(bool dry, string when)
+        // threshold back to Windows' defaults if RogControl wrote it. Both are only set by a real write, so also in dry run.
+        public void RestoreEnergySaver(string when)
         {
             if (!_esByUs && !_thByUs) return;
-            if (dry)
-            {
-                Log.Info("[DRYRUN] Would put energy saver back to Windows defaults (" + when + ")");
-                return;
-            }
             if (_esByUs && PowerNative.EnergySaverOn() == true)
             {
                 try { PowerNative.SetEnergySaver(false); Log.Info("Energy saver turned off (" + when + "; RogControl had turned it on)"); }

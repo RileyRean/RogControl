@@ -157,9 +157,10 @@ namespace RogControl.Services
             }
         }
 
-        public static void RestoreOnExit(bool dry, bool appliedAnything)
+        // Also in dry run: appliedAnything is only true when boost may really have been written in this session.
+        public static void RestoreOnExit(bool appliedAnything)
         {
-            if (dry || !appliedAnything) return;
+            if (!appliedAnything) return;
             try
             {
                 string r = RestoreCore(true);

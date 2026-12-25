@@ -73,11 +73,19 @@ namespace RogControl.Services
 
         bool Send(int mode) { return Fw.Call(Zone, "SetSmartFanMode", ("Data", mode)) != null; }
 
+        // The old interface refused full speed, so the new one was asked: only that one can end it.
+        bool _newUsed;
+
         public override bool WriteFullFans(bool on)
         {
-            int v = on ? 1 : 0;
-            if (_fullOld && Fw.Call(FanMethod, "Fan_Set_FullSpeed", ("Status", v)) != null && ReadFullOld() == v) return true;
-            return _fullNew && Fw.Call(Other, "SetFeatureValue", ("IDs", FullSpeed), ("value", v)) != null && Feature(FullSpeed) == v;
+            bool old = _fullOld && Fw.Call(FanMethod, "Fan_Set_FullSpeed", ("Status", on ? 1 : 0)) != null && ReadFullOld() == (on ? 1 : 0);
+            if (old && (on || !_newUsed)) return true;
+            if (!_fullNew) return false;
+            if (on) _newUsed = true;
+            bool ok = Fw.Call(Other, "SetFeatureValue", ("IDs", FullSpeed), ("value", on ? 1 : 0)) != null && Feature(FullSpeed) == (on ? 1 : 0);
+            if (on || !ok) return ok;
+            _newUsed = false;
+            return !_fullOld || ReadFullOld() != 1;
         }
 
         public override int ReadBatteryLimit()

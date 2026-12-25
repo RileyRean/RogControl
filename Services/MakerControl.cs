@@ -107,17 +107,19 @@ namespace RogControl.Services
             ModeStatus = !ok ? "The laptop did not accept the power mode." : "";
         }
 
-        void UndoMode()
+        // False when the laptop refused its own mode back.
+        bool UndoMode()
         {
             _sentMode = None;
             _modeRetry = DateTime.MinValue;
             ModeStatus = "";
-            if (!_modeTouched) return;
+            if (!_modeTouched) return true;
             _modeTouched = false;
             // Back to the mode found first if it is one of the three, otherwise Balanced.
             bool known = new[] { MakerMode.Quiet, MakerMode.Balanced, MakerMode.Turbo }.Any(m => Laptop.ModeFor(m) == _firstMode) && _firstMode >= 0;
             bool ok = Laptop.WriteMode(known ? _firstMode : Laptop.ModeFor(MakerMode.Balanced));
             Log.Info(Laptop.Brand + " power mode put back to " + (known ? "the one before" : "balanced") + (ok ? "" : ": not accepted by the laptop"));
+            return ok;
         }
 
         // The button 'Fans at full speed'. Not a saved setting, so it never comes on by itself.
@@ -178,9 +180,9 @@ namespace RogControl.Services
             lock (_gate)
             {
                 if (Laptop == null) return true;
-                UndoMode();
+                bool mode = UndoMode();
                 UndoFans();
-                return !FullFansOn;
+                return mode && !FullFansOn;
             }
         }
 
