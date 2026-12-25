@@ -33,6 +33,7 @@
     <Compile Include="../Services/NowRules.cs" Link="Product/NowRules.cs" />
     <Compile Include="../Services/FpsRules.cs" Link="Product/FpsRules.cs" />
     <Compile Include="../Services/GpuCurveRules.cs" Link="Product/GpuCurveRules.cs" />
+    <Compile Include="../Services/GpuTestRules.cs" Link="Product/GpuTestRules.cs" />
     <Compile Include="../Services/CurveCodec.cs" Link="Product/CurveCodec.cs" />
     <Compile Include="../Services/SmuLimitRules.cs" Link="Product/SmuLimitRules.cs" />
     <Compile Include="../Services/HardwareRules.cs" Link="Product/HardwareRules.cs" />

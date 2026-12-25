@@ -308,6 +308,11 @@ Only shown with an NVIDIA GPU.
 
   Only clock offsets are written, never a voltage. A point below the stock curve changes nothing, so no clock ever needs more voltage than from the factory, and a step more than 400 MHz above stock is refused. The curve waits for the start delay and is not sent while the crash guard is off or a processor test runs. It is sent again after sleep and Eco, and switched off with a notice when it has disappeared from the driver, because that usually means the graphics driver restarted. Do not use MSI Afterburner at the same time. NVIDIA does not document these driver calls, so a driver update can stop them from working.
 
+- **GPU test** (experimental, not yet run on a real laptop): loads the NVIDIA GPU and checks every number it calculates, because a too low voltage often gives wrong numbers before it crashes anything. It tests what is active: stock, a clock offset or the curve. The load changes between full and light, so more than one point of a curve is used.
+  - **Quick test** (3 minutes) and **Long test** (20 minutes) run on their own and also show clock, voltage, power and temperature flat out, compared with your last test at stock.
+  - **Check beside a game or benchmark** takes about 15 % of the GPU and checks while your game or a benchmark draws. The test on its own only calculates, so do this too before you trust a curve. Unigine Superposition, 3DMark (Steel Nomad) and FurMark 2 are linked there; they are not part of RogControl.
+  - After a wrong number or a stopped driver, the curve and raised clock offsets are switched off. If the PC goes down, the list shows at the next start what was active. The test stops at 92 °C and needs the charger on a laptop.
+
 ### Core tests
 The **Curve Optimizer test**, the single-core and all-core tests and chip quality.
 
@@ -521,6 +526,7 @@ From the first version with a key, every later release must be signed: unsigned 
 - Saved boost values: `boost-original.json` next to the settings
 - Crash guard: `tuning-active.txt` next to the settings while values RogControl sent are active (also after RogControl closed, until Windows shuts down normally), and `tuning-crash.txt` after a suspected crash until you confirm in Tuning, Safety. The last 20 PC crashes with active values are in `tuning-history.json`.
 - Stock clocks of the NVIDIA GPU, read under load for the undervolt curve: `gpu-stock-curve.json` next to the settings
+- Results of the GPU test: `gpu-tests.json` next to the settings
 - Profiles: `profiles\*.json` next to the settings
 - RogControl crash details: `crash-*.txt` next to the settings (the last 10)
 - Core test results and the Curve Optimizer test progress: `cpu-tests.json` next to the settings

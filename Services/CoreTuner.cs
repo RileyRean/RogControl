@@ -230,7 +230,7 @@ namespace RogControl.Services
 
         public static string StartScan(double secondsPerCore)
         {
-            if (Active) return "A test is already running.";
+            if (Active || GpuTest.Active) return "A test is already running.";
             secondsPerCore = Math.Max(10, Math.Min(300, secondsPerCore));
             Run("Single-core boost test", token =>
             {
@@ -274,7 +274,7 @@ namespace RogControl.Services
 
         public static string StartAllCore(double seconds)
         {
-            if (Active) return "A test is already running.";
+            if (Active || GpuTest.Active) return "A test is already running.";
             seconds = Math.Max(20, Math.Min(1800, seconds));
             Run("All-core test", token =>
             {
@@ -361,7 +361,7 @@ namespace RogControl.Services
 
         public static string StartTune(TuneSession setup, bool fromSettings)
         {
-            if (Active) return "A test is already running.";
+            if (Active || GpuTest.Active) return "A test is already running.";
             var s = _e.Settings;
             string why = CannotTune(s);
             if (why != null) return why;
@@ -400,7 +400,7 @@ namespace RogControl.Services
 
         public static string Continue()
         {
-            if (Active) return "A test is already running.";
+            if (Active || GpuTest.Active) return "A test is already running.";
             var t = Results.Tune;
             if (t == null || t.Finished) return "There is no unfinished Curve Optimizer test.";
             string why = CannotTune(_e.Settings, t);
@@ -720,7 +720,7 @@ namespace RogControl.Services
 
         public static string ExtendBelow(int newFloor)
         {
-            if (Active) return "A test is already running.";
+            if (Active || GpuTest.Active) return "A test is already running.";
             var t = Results.Tune;
             if (t == null) return "There is no Curve Optimizer test to go on with.";
             if (t.WaitingAfterCrash) return "The test is waiting after a crash: press Continue first.";

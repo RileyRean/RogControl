@@ -14,6 +14,8 @@ namespace RogControl
         protected override void OnStartup(StartupEventArgs e)
         {
             base.OnStartup(e);
+            // The load of the GPU test, started by GpuTest: no window, no settings, no driver writes.
+            if (e.Args.Length == 1 && e.Args[0] == GpuLoad.Argument) { GpuLoad.Run(); System.Environment.Exit(0); }
             if (!SingleInstance()) { Shutdown(); return; }
             if (!PawnIoCheck.Confirm()) { Shutdown(); return; }
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
@@ -33,6 +35,7 @@ namespace RogControl
             Updater.Start();
             PrerequisiteService.Start(_win.Engine);
             CoreTuner.Init(_win.Engine);
+            GpuTest.Init(_win.Engine);
             GpuWakeGuard.Init(_win.Engine);
             KeyboardTimeout.Start(_win.Engine);
             FpsOverlay.Init(_win.Engine);
@@ -44,8 +47,8 @@ namespace RogControl
             // an interrupted test step is set back to 0 at the next start like any other app exit.
             SessionEnding += (s, a) =>
             {
-                if (a.ReasonSessionEnding == ReasonSessionEnding.Shutdown) { TuningGuard.WindowsShutdown(); CoreTuner.SessionEnding(); }
-                else { CoreTuner.Stop(); TuningGuard.AppExit(); }
+                if (a.ReasonSessionEnding == ReasonSessionEnding.Shutdown) { TuningGuard.WindowsShutdown(); CoreTuner.SessionEnding(); GpuTest.Shutdown(); }
+                else { CoreTuner.Stop(); GpuTest.Shutdown(); TuningGuard.AppExit(); }
                 if (_win != null) _win.Exiting = true;
             };
             _tray = new TrayService(_win);
@@ -104,6 +107,7 @@ namespace RogControl
             PrerequisiteService.Stop();
             SystemCheck.Stop();
             CoreTuner.Shutdown();
+            GpuTest.Shutdown();
             Recorder.Shutdown();
             if (_tray != null) _tray.Dispose();
             if (_win != null) _win.Engine.Shutdown();

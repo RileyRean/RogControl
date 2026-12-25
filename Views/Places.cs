@@ -43,7 +43,7 @@ namespace RogControl
             Shell.AddPlace(w, "Tuning", TuneIcon, "Tuning", null,
                 Page("Fans", () => Needs(FanCard(w), c => c.Asus), () => Needs(new FanResponseCard(w), c => c.Asus), () => Has(new MakerCard(w), c => c.Maker), () => Without("RogControl found no fan control it knows on this PC. It knows the ones of ASUS, Lenovo, HP, Dell, Alienware, MSI, Gigabyte and Acer laptops; not every model has one.", c => SupportRules.Any(c.Asus, c.Maker))),
                 Page("Processor", () => new SafetyLine(w, false), () => Needs(new CurveOptimizerCard(e), c => c.Undervolt), () => IntelCpu.IsIntel() ? Needs(new IntelUndervoltCard(e), c => c.VoltageOffset) : null, () => Without("RogControl cannot undervolt this processor. It supports AMD Ryzen and Intel Core processors whose commands are known (Settings, App shows what was found).", c => SupportRules.Any(c.Undervolt, c.VoltageOffset)), () => limits),
-                Page("NVIDIA GPU", () => Needs(new SafetyLine(w, true), c => c.Nvidia), () => limits == null ? null : Needs(limits.GpuCard, c => c.Nvidia), () => limits == null ? null : Needs(new GpuCurveCard(w, limits), c => c.Nvidia), () => limits == null ? null : limits.MemoryCard),
+                Page("NVIDIA GPU", () => Needs(new SafetyLine(w, true), c => c.Nvidia), () => limits == null ? null : Needs(limits.GpuCard, c => c.Nvidia), () => limits == null ? null : Needs(new GpuCurveCard(w, limits), c => c.Nvidia), () => Needs(new GpuTestCard(w), c => c.Nvidia), () => limits == null ? null : limits.MemoryCard),
                 Page("Core tests", () => cpu),
                 Page("Safety", () => new StartupSafetyCard(w)));
 

@@ -334,6 +334,7 @@ namespace RogControl.Services
             catch (Exception ex) { StageFailed("GPU undervolt curve", ex); }
             // RogControl's own CPU tests count as heavy work: Turbo, no energy saver, no CPU cap.
             if (CoreTuner.Active && (Heavy == null || !Heavy.StartsWith("RogControl ", StringComparison.Ordinal))) Heavy = "RogControl " + CoreTuner.JobName + (Heavy != null ? ", " + Heavy : "");
+            else if (GpuTest.Active && Heavy == null) Heavy = "RogControl GPU test";
             bool gaming = Game != null;
             // Games and heavy work (benchmarks, rendering) both get the performance profile and keep energy saver off.
             bool busyApp = gaming || Heavy != null;

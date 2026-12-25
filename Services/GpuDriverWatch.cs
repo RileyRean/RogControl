@@ -12,7 +12,13 @@ namespace RogControl.Services
         static readonly object Gate = new object();
         static DateTime _next = DateTime.UtcNow.AddSeconds(30), _checkedTo = DateTime.MinValue;
         static bool _busy;
-        static volatile bool _found;
+        static volatile bool _found, _byTest;
+
+        // While Restarted runs: the GPU test found it, not the Windows log.
+        public static bool ByTest { get { return _byTest; } }
+
+        // The GPU test got a wrong result or lost the driver: the same answer as a restart, at the next tick.
+        public static void TestFailed() { _byTest = true; _found = true; }
 
         // On the UI thread: the curve and the raised offsets have to go.
         public static event Action Restarted;
@@ -46,8 +52,9 @@ namespace RogControl.Services
                 catch (Exception ex) { Log.Error("Switching the GPU tuning off failed: " + ex); }
                 // The same event does not count against the next values.
                 TuningGuard.GpuTuningAnswered();
-                _found = false;
-                TrayService.Notify(Loc.T("NVIDIA GPU tuning switched off"), Loc.T("Windows restarted the NVIDIA graphics driver while the undervolt curve or a raised clock offset was active. Lower the values a little before you switch them on again."));
+                bool test = _byTest;
+                _found = _byTest = false;
+                TrayService.Notify(Loc.T("NVIDIA GPU tuning switched off"), Loc.T(test ? "The GPU test found an error while the undervolt curve or a raised clock offset was active. Lower the values a little before you switch them on again." : "Windows restarted the NVIDIA graphics driver while the undervolt curve or a raised clock offset was active. Lower the values a little before you switch them on again."));
                 return;
             }
             if (_busy || DateTime.UtcNow < _next || !TuningGuard.GpuTuned) return;

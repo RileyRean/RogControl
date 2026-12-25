@@ -585,7 +585,7 @@ namespace RogControl
             ShowDraft();
             var h = OffsetsDropped;
             if (h != null) h();
-            _gpuStatus.Text = Loc.T("The raised NVIDIA clock offsets were switched off, because Windows restarted the graphics driver while they were active. Use lower ones.");
+            _gpuStatus.Text = Loc.T(GpuDriverWatch.ByTest ? "The raised NVIDIA clock offsets were switched off, because the GPU test found an error. Use lower ones." : "The raised NVIDIA clock offsets were switched off, because Windows restarted the graphics driver while they were active. Use lower ones.");
             var _ = Tick();
         }
 
