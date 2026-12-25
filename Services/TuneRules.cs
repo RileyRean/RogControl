@@ -29,6 +29,27 @@ namespace RogControl.Services
         public bool ReachedFloor { get; set; }
     }
 
+    // Average readings of one load run. NaN = no reading.
+    public class LoadSample
+    {
+        public double Watts { get; set; } = double.NaN;   // CPU package
+        public double Temp { get; set; } = double.NaN;    // hottest CPU sensor
+        public double Mhz { get; set; } = double.NaN;     // busy cores
+        public double Speed { get; set; } = double.NaN;   // finished work per second
+        public double Fan { get; set; } = double.NaN;     // CPU fan, rpm
+    }
+
+    // The same load at 0 and at the results (Services/TuneCompare.cs).
+    public class TuneCompare
+    {
+        public DateTime At { get; set; }
+        public int FewCores { get; set; }
+        public LoadSample AllZero { get; set; } = new LoadSample();
+        public LoadSample AllSet { get; set; } = new LoadSample();
+        public LoadSample FewZero { get; set; } = new LoadSample();
+        public LoadSample FewSet { get; set; } = new LoadSample();
+    }
+
     public class TuneSession
     {
         public string Mode { get; set; } = "tune";              // tune = search downwards, verify = test the start values once
@@ -52,6 +73,9 @@ namespace RogControl.Services
         // TuningGuard.BootUtc when the step started (null in files of older versions): another value at the next start
         // means Windows started again, so the PC went down during that step.
         public DateTime? RunningBootUtc { get; set; }
+        // The comparison with 0 is running: all results may be active together.
+        public bool Comparing { get; set; }
+        public TuneCompare Compare { get; set; }
         public bool WaitingAfterCrash { get; set; }
         public bool Finished { get; set; }
         public List<string> History { get; set; } = new List<string>();
@@ -132,6 +156,43 @@ namespace RogControl.Services
             if (double.IsNaN(gain)) return "";
             string g = Math.Abs(gain).ToString("0.0", CultureInfo.InvariantCulture) + "%";
             return ", " + g + (gain < 0 ? " slower" : " faster") + " than at 0";
+        }
+
+        static double Average(double a, double b) { return double.IsNaN(a) ? b : double.IsNaN(b) ? a : (a + b) / 2; }
+
+        public static LoadSample Middle(LoadSample a, LoadSample b)
+        {
+            return new LoadSample { Watts = Average(a.Watts, b.Watts), Temp = Average(a.Temp, b.Temp), Mhz = Average(a.Mhz, b.Mhz), Speed = Average(a.Speed, b.Speed), Fan = Average(a.Fan, b.Fan) };
+        }
+
+        // The power the undervolted processor would need for the speed it has at 0, from its power per piece of work. At a power
+        // limit the watts stay the same and the clock rises instead, so the watts alone would hide the gain.
+        public static double SameWorkWatts(LoadSample zero, LoadSample set)
+        {
+            return set.Speed > 0 ? set.Watts * zero.Speed / set.Speed : double.NaN;
+        }
+
+        static string Num(double v, string format) { return v.ToString(format, CultureInfo.InvariantCulture); }
+
+        // '-12 W (-11%)', '+0.05 GHz'. Empty without both readings.
+        public static string Change(double from, double to, string format, string unit, bool percent)
+        {
+            if (double.IsNaN(from) || double.IsNaN(to)) return "-";
+            string d = Num(Math.Abs(to - from), format);
+            string sign = d == Num(0, format) ? "" : to > from ? "+" : "-";
+            return sign + d + unit + (percent && from > 0 ? " (" + (to / from - 1).ToString("+0.0%;-0.0%;0.0%", CultureInfo.InvariantCulture).Replace(" ", "") + ")" : "");
+        }
+
+        // One sentence for the status line and the log.
+        public static string CompareText(LoadSample zero, LoadSample set)
+        {
+            double same = SameWorkWatts(zero, set);
+            var parts = new List<string>();
+            if (!double.IsNaN(same) && !double.IsNaN(zero.Watts)) parts.Add("the same work takes " + Num(same, "0") + " W instead of " + Num(zero.Watts, "0") + " W, " + Change(zero.Watts, same, "0", " W", true));
+            if (!double.IsNaN(zero.Watts) && !double.IsNaN(set.Watts)) parts.Add("measured power " + Change(zero.Watts, set.Watts, "0", " W", false));
+            if (!double.IsNaN(zero.Temp) && !double.IsNaN(set.Temp)) parts.Add("temperature " + Change(zero.Temp, set.Temp, "0", " °C", false));
+            if (!double.IsNaN(zero.Speed) && !double.IsNaN(set.Speed)) parts.Add("speed " + Num((set.Speed / zero.Speed - 1) * 100, "+0.0;-0.0;0.0") + "%");
+            return parts.Count == 0 ? "no readings." : string.Join("; ", parts) + ".";
         }
 
         // What the ranking said against what the tests found, or nothing without a ranking.

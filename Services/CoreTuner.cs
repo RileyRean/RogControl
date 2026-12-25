@@ -83,6 +83,16 @@ namespace RogControl.Services
             {
                 var t = Results.Tune;
                 if (t != null && (t.Cores == null || t.History == null)) { Log.Warn("CPU test: the saved Curve Optimizer test is incomplete and was dropped."); Results.Tune = t = null; }
+                if (t != null && t.Comparing)
+                {
+                    // The crash guard asks about a crash, as for values from the settings; here only values left on the CPU matter.
+                    if (!(t.RunningBootUtc.HasValue && TuningGuard.OtherBoot(t.RunningBootUtc.Value, t.RunningSince))) ResetAfterAbort();
+                    t.Comparing = false;
+                    LastJob = CompareJob;
+                    Status = "The comparison with 0 was interrupted. If the PC crashed, use less negative values.";
+                    Log.Warn("CPU test: " + Status);
+                    Save();
+                }
                 if (t != null && t.RunningCore.HasValue)
                 {
                     var c = t.Cores.FirstOrDefault(x => x.Core == t.RunningCore.Value);
@@ -173,7 +183,7 @@ namespace RogControl.Services
         {
             Stop();
             var t = Results.Tune;
-            if (t != null && t.RunningCore.HasValue) { t.RunningCore = null; Save(); }
+            if (t != null && (t.RunningCore.HasValue || t.Comparing)) { t.RunningCore = null; t.Comparing = false; Save(); }
         }
 
         // Called at exit: stops a running job and waits a little for it to put the values back.
@@ -435,6 +445,7 @@ namespace RogControl.Services
         static void RunTune()
         {
             var t = Results.Tune;
+            lock (Results) t.Compare = null;
             Run("Curve Optimizer test", token =>
             {
                 var cpuOf = CpuTopology.Cores.ToDictionary(c => c.Index, c => c.Threads[0]);
@@ -500,12 +511,15 @@ namespace RogControl.Services
                     if (t.FinalCheck && t.Mode != "verify") CheckResults(t, cpuOf, token);
                     t.Finished = true;
                     Say("Curve Optimizer test finished. Results: " + string.Join("  ", t.Cores.Select(c => (c.Core + 1) + ":" + (c.Final.HasValue ? c.Final.ToString() : "fail"))) + "." + TuneRules.Compare(t.Cores) + " Press 'Use these results' to put them into the Curve Optimizer settings.");
+                    Save();
+                    if (t.FinalCheck && t.Mode != "verify") CompareAfterTest(t, token);
                 }
                 finally
                 {
                     t.RunningCore = null;
                     Save();
                     RestoreUserValues();
+                    EndCompare(t);
                 }
             });
         }

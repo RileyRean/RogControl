@@ -112,6 +112,9 @@ namespace RogControl
         readonly Button _extendBtn = new Button { Content = "Test these cores further" };
         readonly TextBlock _floorCores = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) };
         readonly Button _scanBtn = new Button { Content = "Single-core boost test" }, _allBtn = new Button { Content = "All-core test" }, _stopTests = new Button { Content = "Stop" };
+        readonly Button _compareBtn = new Button { Content = "Compare power and heat with 0" };
+        readonly TextBlock _compareHead = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
+        readonly TextTable _compare = new TextTable("", "Every core: at 0", "Undervolted", "Difference", "A few cores: at 0", "Undervolted", "Difference");
         int _logCount = -1;
         string _logLast;
         // When a message from a button was shown in the Curve Optimizer status line; the timer leaves it there for a while.
@@ -178,6 +181,11 @@ namespace RogControl
                 Ui.Buttons(_start, _stop, _continue, _use, Ui.Danger(_clear)),
                 _tuneTable,
                 Ui.Row("", _floorCores, new TextBlock { Text = "down to", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _extendFloor, _extendBtn),
+                Ui.Buttons(_compareBtn),
+                _compareHead,
+                _compare,
+                Ui.Advanced(Ui.Note("Runs the same load at 0, with all results active, and at 0 again: once on a few cores, about like a game, and once on every core. It takes about 6 to 10 minutes and also runs by itself after a test with the final check. 'Power for the same work' is what the undervolted processor needs for the speed it had at 0. At a power limit the watts stay the same and the clock rises instead, so this line shows the real saving. Watts are the processor's own estimate, without the graphics card, screen and charger losses. The temperature is the average of the hottest sensor."),
+                    "How power and heat are compared"),
                 Ui.Advanced(_tuneLog, "Test log"),
                 _tuneStatus));
             Children.Add(curve);
@@ -226,6 +234,14 @@ namespace RogControl
                 UpdateTune();
             };
 
+            _compareBtn.Click += (s, a) =>
+            {
+                string why = CoreTuner.CannotCompare();
+                if (why != null) { ShowTune(why); return; }
+                if (MessageBox.Show("Compare the results with 0?" + Environment.NewLine + Environment.NewLine + "It takes about 6 to 10 minutes, with every core busy and all results active together. Save your work first and leave the PC alone meanwhile.", "Curve Optimizer test", MessageBoxButton.OKCancel, MessageBoxImage.Warning) != MessageBoxResult.OK) return;
+                ShowTune(CoreTuner.StartCompare());
+                UpdateTune();
+            };
             _start.Click += (s, a) => StartTune();
             _stop.Click += (s, a) => CoreTuner.Stop();
             _continue.Click += (s, a) => ShowTune(CoreTuner.Continue());
@@ -509,6 +525,31 @@ namespace RogControl
                 + " Clocks in GHz; readings every few seconds.";
         }
 
+        void ShowCompare(TuneSession t)
+        {
+            var c = t == null ? null : t.Compare;
+            _compareBtn.IsEnabled = !CoreTuner.Active && t != null && t.Finished && t.Cores.Any(x => x.Final < 0);
+            _compareHead.Visibility = _compare.Visibility = c == null ? Visibility.Collapsed : Visibility.Visible;
+            if (c == null) return;
+            _compareHead.Text = "What the undervolt saves (" + c.At.ToString("yyyy-MM-dd HH:mm") + "). Every core busy: " + TuneRules.CompareText(c.AllZero, c.AllSet);
+            Func<string, Func<LoadSample, double>, string, string, bool, string[]> row = (name, get, format, unit, percent) =>
+            {
+                Func<double, string> v = x => double.IsNaN(x) ? "-" : x.ToString(format, CultureInfo.InvariantCulture) + unit;
+                double az = get(c.AllZero), aset = get(c.AllSet), fz = get(c.FewZero), fset = get(c.FewSet);
+                return new[] { name, v(az), v(aset), TuneRules.Change(az, aset, format, unit, percent), v(fz), v(fset), TuneRules.Change(fz, fset, format, unit, percent) };
+            };
+            var rows = new List<string[]>
+            {
+                row("Power for the same work", s => s == c.AllSet ? TuneRules.SameWorkWatts(c.AllZero, s) : s == c.FewSet ? TuneRules.SameWorkWatts(c.FewZero, s) : s.Watts, "0.0", " W", true),
+                row("Measured power", s => s.Watts, "0.0", " W", true),
+                row("Temperature", s => s.Temp, "0.0", " °C", false),
+                row("CPU clock", s => s.Mhz / 1000, "0.00", " GHz", true),
+                row("Speed (work per second)", s => s.Speed, "0.0", "", true),
+                row("CPU fan", s => s.Fan, "0", " rpm", false)
+            };
+            _compare.SetRows(rows);
+        }
+
         static string QualityText(CoreTune c)
         {
             var q = ChipQuality.Cores.FirstOrDefault(x => x.Core == c.Core);
@@ -582,6 +623,7 @@ namespace RogControl
             }
             else if (_logCount != 0) { _logCount = 0; _logLast = null; _tuneLog.Text = ""; }
             _tuneTable.SetRows(rows);
+            ShowCompare(t);
 
             var atFloor = CoreTuner.CoresAtFloor();
             bool canExtend = !CoreTuner.Active && atFloor.Count > 0;

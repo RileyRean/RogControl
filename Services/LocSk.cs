@@ -1318,6 +1318,16 @@ namespace RogControl.Services
             ["Core quality and the final check"] = "Kvalita jadier a záverečná kontrola",
             ["Quality"] = "Kvalita",
             ["The ranking is a hint, the test decides. The best cores already run their high clocks at a low voltage, so they often take less undervolt than the others. RogControl therefore goes down in half steps on the best quarter of the cores, and every core goes as far as its own tests allow. At the end every result is tested again with short bursts from idle, where a too low value often fails, twice as long on the best cores because Windows gives them most of the light work. A core that fails there, or that is more than 2% slower than at 0, gets a value 2 points less negative and is checked again."] = "Poradie je len pomôcka, rozhoduje test. Najlepšie jadrá už dosahujú vysoké takty pri nízkom napätí, preto často znesú menší undervolt ako ostatné. RogControl preto pri najlepšej štvrtine jadier klesá polovičnými krokmi a každé jadro ide tak ďaleko, ako dovolia jeho vlastné testy. Na konci sa každý výsledok otestuje znova krátkymi dávkami z nečinnosti, kde príliš nízka hodnota často zlyhá, na najlepších jadrách dvakrát tak dlho, lebo im Windows dáva väčšinu ľahkej práce. Jadro, ktoré tam zlyhá alebo je o viac ako 2 % pomalšie ako pri 0, dostane hodnotu o 2 body menej zápornú a overí sa znova.",
+            ["Compare power and heat with 0"] = "Porovnať spotrebu a teplotu s hodnotou 0",
+            ["How power and heat are compared"] = "Ako sa porovnáva spotreba a teplota",
+            ["Every core: at 0"] = "Všetky jadrá: pri 0",
+            ["A few cores: at 0"] = "Niekoľko jadier: pri 0",
+            ["Undervolted"] = "S undervoltom",
+            ["Difference"] = "Rozdiel",
+            ["Power for the same work"] = "Príkon na rovnakú prácu",
+            ["Measured power"] = "Nameraný príkon",
+            ["Speed (work per second)"] = "Rýchlosť (práca za sekundu)",
+            ["Runs the same load at 0, with all results active, and at 0 again: once on a few cores, about like a game, and once on every core. It takes about 6 to 10 minutes and also runs by itself after a test with the final check. 'Power for the same work' is what the undervolted processor needs for the speed it had at 0. At a power limit the watts stay the same and the clock rises instead, so this line shows the real saving. Watts are the processor's own estimate, without the graphics card, screen and charger losses. The temperature is the average of the hottest sensor."] = "Spustí rovnakú záťaž pri 0, so všetkými výsledkami naraz a znova pri 0: raz na niekoľkých jadrách, približne ako hra, a raz na všetkých. Trvá to asi 6 až 10 minút a spustí sa to aj samo po teste so záverečnou kontrolou. 'Príkon na rovnakú prácu' je to, čo procesor s undervoltom potrebuje na rýchlosť, ktorú mal pri 0. Na limite výkonu watty zostanú rovnaké a stúpne takt, preto skutočnú úsporu ukazuje tento riadok. Watty sú odhad samotného procesora, bez grafickej karty, displeja a strát nabíjačky. Teplota je priemer najteplejšieho snímača.",
         };
     }
 }

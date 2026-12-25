@@ -84,6 +84,32 @@ namespace RogControl.Tests
         }
 
         [Fact]
+        public void At_a_power_limit_the_saving_shows_as_power_for_the_same_work()
+        {
+            var zero = new LoadSample { Watts = 100, Speed = 200, Temp = 90 };
+            var set = new LoadSample { Watts = 100, Speed = 220, Temp = 88 };
+            Assert.Equal(90.9, TuneRules.SameWorkWatts(zero, set), 1);
+            Assert.Equal("the same work takes 91 W instead of 100 W, -9 W (-9.1%); measured power 0 W; temperature -2 °C; speed +10.0%.", TuneRules.CompareText(zero, set));
+        }
+
+        [Fact]
+        public void Missing_readings_are_never_a_saving()
+        {
+            var none = new LoadSample();
+            Assert.True(double.IsNaN(TuneRules.SameWorkWatts(none, none)));
+            Assert.Equal("no readings.", TuneRules.CompareText(none, none));
+            Assert.Equal("-", TuneRules.Change(double.NaN, 5, "0", " W", true));
+        }
+
+        [Fact]
+        public void The_two_runs_at_0_are_averaged_and_a_missing_one_is_left_out()
+        {
+            var m = TuneRules.Middle(new LoadSample { Watts = 100, Temp = 80 }, new LoadSample { Watts = 104 });
+            Assert.Equal(102, m.Watts);
+            Assert.Equal(80, m.Temp);
+        }
+
+        [Fact]
         public void Only_a_clearly_slower_core_is_refused()
         {
             Assert.Null(TuneRules.TooSlow(double.NaN));
