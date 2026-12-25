@@ -554,7 +554,7 @@ namespace RogControl.Services
                         c.Checking = false;
                         c.Checked = true;
                         c.SpeedGain = gain;
-                        c.Last = "final check passed at " + value + TuneRules.SpeedText(gain);
+                        c.Last = "passed the final check" + TuneRules.SpeedText(gain);
                         Say("Core " + (c.Core + 1) + ": " + c.Last + ".");
                     }
                     else
