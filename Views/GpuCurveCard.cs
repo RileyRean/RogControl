@@ -12,66 +12,92 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Tuning, Undervolt: the undervolt curve of the NVIDIA GPU, as a graph and as text, kept in step like the fan curves
+    // Tuning, NVIDIA GPU: the core clock. One choice, because the three exclude each other: stock, an offset (a row of
+    // PowerLimitsView) or an undervolt curve. The curve is shown as a graph and as text, kept in step like the fan curves
     // (Views/FanCurveEditor.cs). The bar at the bottom applies it; Services/GpuCurveService.cs sends it to the driver.
     public class GpuCurveCard : Border, IPendingSource
     {
         readonly MainWindow _w;
         readonly CheckBox _ack = Ui.Check("I understand that this is experimental and that a too low voltage can crash games, the graphics driver or this PC");
-        readonly CheckBox _on = Ui.Check("Use this curve (sent after the start delay and after sleep)");
-        readonly TextBox _text = new TextBox { Height = 140, AcceptsReturn = true };
+        readonly PowerLimitsView _limits;
+        readonly RadioButton _pickStock = Pick("Stock"), _pickOffset = Pick("Clock offset"), _pickCurve = Pick("Undervolt curve");
+        readonly StackPanel _curvePanel = new StackPanel();
+        // The curve is chosen but may not be used yet.
+        readonly TextBlock _needsAck = new TextBlock { Text = "The curve is not used until you tick the box about the risk.", Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
+        readonly TextBox _text = new TextBox { Height = 190, AcceptsReturn = true };
         readonly GpuCurveGraph _graph;
         readonly TextBlock _hint = Ui.Status();
         readonly TextBlock _status = Ui.Status();
-        readonly Button _now = new Button { Content = "Send now", ToolTip = "Sends the curve in use at once, without waiting for the start delay" };
-        readonly Button _start = new Button { Content = "Start from the stock curve", ToolTip = "Fills the graph and the text with the GPU's own clocks; nothing is saved or sent" };
+        readonly Button _now = new Button { Content = "Send now", ToolTip = "Sends the curve or offset in use at once, without waiting for the start delay" };
+        readonly Button _start = new Button { Content = "Start from stock", ToolTip = "Fills the graph and the text with the GPU's own clocks; nothing is saved or sent" };
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         List<GpuCurvePoint> _curve = new List<GpuCurvePoint>();
         // Stock clocks read at rest: only drawn, never used to send anything.
         List<VfPoint> _resting;
-        bool _valid = true, _writing, _reading, _liveOn;
+        bool _valid = true, _writing, _reading, _liveOn, _loading;
 
-        public GpuCurveCard(MainWindow w)
+        static RadioButton Pick(string text) { return new RadioButton { Content = text, GroupName = "GpuCoreClock", Margin = new Thickness(0, 0, 20, 4) }; }
+
+        // The curve counts only with the box about the risk.
+        bool CurveOn { get { return _pickCurve.IsChecked == true && _w.Engine.Settings.GpuCurveAck; } }
+
+        public GpuCurveCard(MainWindow w, PowerLimitsView limits)
         {
             _w = w;
+            _limits = limits;
             GeneralExtras.Style(this);
             _graph = new GpuCurveGraph(this);
             _graph.Edited += GraphEdited;
+            // No driver yet: nothing to offset.
+            if (limits.CoreOffset.Children.Count == 0) _pickOffset.Visibility = Visibility.Collapsed;
 
-            Child = Ui.Stack(
-                Ui.Title("NVIDIA GPU undervolt curve (experimental)", _now),
+            var picks = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
+            foreach (var p in new[] { _pickStock, _pickOffset, _pickCurve })
+            {
+                picks.Children.Add(p);
+                p.Checked += (s, a) => Picked();
+            }
+
+            foreach (var part in new UIElement[]
+            {
                 Ui.Note("Lets the GPU reach its clocks at a lower voltage: less heat, and more speed from the same watts. No clock ever gets more voltage than from the factory."),
-                GeneralExtras.Warning("A too low voltage crashes games or restarts the graphics driver, and rarely freezes the PC. Raise the clocks in small steps (15 MHz) and test each one in a demanding game. Not yet verified on this laptop."),
+                GeneralExtras.Warning("A too low voltage crashes games or restarts the graphics driver, and rarely freezes the PC. Raise the clocks in small steps (15 MHz) and test each one in a demanding game."),
                 _ack,
-                _on,
-                _graph,
-                Ui.Note("Drag a point, or Tab into the graph and use the arrow keys (5 mV or 15 MHz, with Shift 25 mV or 75 MHz); Tab moves to the next point. Double-click adds a point, Delete removes the chosen one. The text below changes with the graph."),
+                _needsAck,
+                Ui.Beside(_graph, Ui.Stack(new TextBlock { Text = "mV,MHz per line", Margin = new Thickness(0, 0, 0, 4) }, _text, Ui.Buttons(_start))),
+                Ui.Note("Drag a point, or Tab into the graph and use the arrow keys (5 mV or 15 MHz, with Shift 25 mV or 75 MHz); Tab moves to the next point. Double-click adds a point, Delete removes the chosen one. The text changes with the graph."),
                 _hint,
-                new TextBlock { Text = "GPU curve - one mV,MHz per line", Margin = new Thickness(0, 10, 0, 3) },
-                _text,
-                Ui.Buttons(_start),
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("The last point is the top: the GPU runs at most that clock and never uses a higher voltage. Example: 875,2600 as the last line means 2600 MHz at 875 mV. Between the points the clock follows the line; before the first one the GPU keeps its own clocks. A point below the dotted stock curve changes nothing, because it would need more voltage than from the factory."),
                     Ui.Note("RogControl first reads the stock clocks while the GPU works hard, because at rest the driver can report them too low. It does that by itself during a game, once the box above is ticked, and again after a driver update."),
-                    Ui.Note("The curve replaces the NVIDIA core clock offset in Power limits, and the core clock limit is set to its top. Do not use MSI Afterburner or another GPU tuning program at the same time. Eco, a restart of the graphics driver and a restart of Windows clear the curve. If it disappears for no known reason, RogControl switches it off."),
+                    Ui.Note("The core clock limit is set to the top of the curve, or to your own limit below when that is lower. Do not use MSI Afterburner or another GPU tuning program at the same time. Eco, a restart of the graphics driver and a restart of Windows clear the curve. If it disappears for no known reason, RogControl switches it off."),
                     Ui.Note("NVIDIA does not document these driver functions, so a driver update can stop them from working. RogControl checks every answer and reads the curve back after sending it. GeForce RTX 20 to 50.")),
-                    "How it works"),
+                    "How it works")
+            }) _curvePanel.Children.Add(part);
+
+            Child = Ui.Stack(
+                Ui.Title("GPU core clock", true, _now),
+                picks,
+                limits.CoreOffset,
+                _curvePanel,
+                limits.ClockLimit,
                 _status);
+
 
             _ack.Click += (s, a) =>
             {
                 var st = _w.Engine.Settings;
                 st.GpuCurveAck = _ack.IsChecked == true;
                 // Without the box the curve goes off at once.
-                if (!st.GpuCurveAck) { st.GpuCurveEnabled = false; _on.IsChecked = false; }
+                if (!st.GpuCurveAck) { st.GpuCurveEnabled = false; PendingBar.Accept(nameof(AppSettings.GpuCurveEnabled)); }
                 ConfigService.Save(st);
                 Log.Info("GPU undervolt curve: risk box " + (st.GpuCurveAck ? "ticked" : "cleared, curve off"));
                 ShowState();
             };
             _text.TextChanged += (s, a) => TextEdited();
-            _on.Click += (s, a) => ShowHint();
             _now.Click += async (s, a) =>
             {
+                if (!_w.Engine.Settings.GpuCurveEnabled) { await _limits.SendNow(true); return; }
                 if (Unsaved()) { _status.Text = Loc.T("Press Apply at the bottom first; this button sends the curve in use."); return; }
                 _status.Text = Loc.T("Sending...");
                 await _w.Engine.GpuCurve.SendNow();
@@ -81,6 +107,9 @@ namespace RogControl
             SettingsEvents.Collecting += Collect;
             SettingsEvents.Reloading += Load;
             PendingBar.Register(this);
+            // After the limits have taken over the new file (they subscribed first).
+            SettingsEvents.Replaced += ShowPick;
+            _limits.OffsetsDropped += ShowPick;
             _timer.Tick += async (s, a) => { if (Shell.OnScreen(this)) await Refresh(); };
             _timer.Start();
             Load();
@@ -90,7 +119,7 @@ namespace RogControl
 
         void Collect(AppSettings s)
         {
-            s.GpuCurveEnabled = _on.IsChecked == true && s.GpuCurveAck;
+            s.GpuCurveEnabled = CurveOn;
             if (_valid) s.GpuCurve = _curve.ToList();
         }
 
@@ -99,26 +128,50 @@ namespace RogControl
             var s = _w.Engine.Settings;
             _ack.IsChecked = s.GpuCurveAck;
             _liveOn = s.GpuCurveEnabled;
-            _on.IsChecked = _liveOn;
+            ShowPick();
             _text.Text = GpuCurveRules.Text(s.GpuCurve);
             ShowState();
+        }
+
+        // The choice follows the settings: the curve wins over an offset, as in the driver.
+        void ShowPick()
+        {
+            _loading = true;
+            try { (_w.Engine.Settings.GpuCurveEnabled ? _pickCurve : _limits.CoreOffsetUsed ? _pickOffset : _pickStock).IsChecked = true; }
+            finally { _loading = false; }
+            ShowPanels();
+        }
+
+        void Picked()
+        {
+            if (_loading) return;
+            _limits.CoreOffsetUsed = _pickOffset.IsChecked == true;
+            ShowPanels();
+            ShowHint();
+        }
+
+        void ShowPanels()
+        {
+            _limits.CoreOffset.Visibility = _pickOffset.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            _curvePanel.Visibility = _pickCurve.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         }
 
         bool Unsaved()
         {
             var s = _w.Engine.Settings;
-            return !_valid || (_on.IsChecked == true) != s.GpuCurveEnabled || GpuCurveRules.Text(_curve) != GpuCurveRules.Text(s.GpuCurve);
+            return !_valid || CurveOn != s.GpuCurveEnabled || GpuCurveRules.Text(_curve) != GpuCurveRules.Text(s.GpuCurve);
         }
 
         // Its values are in AppSettings, so the bar finds the changes itself; only the check of the curve comes from here.
         public List<PendingChange> Changes() { return new List<PendingChange>(); }
         public void Apply() { }
-        public void Discard() { }
+        // The limits' own Discard has run before this one (it registered first), so the offset is back as saved.
+        public void Discard() { ShowPick(); }
 
         public string Problem()
         {
             if (!_valid) return Loc.T("The GPU curve needs lines like 850,2400: 400 to 1300 mV and 200 to 3600 MHz.");
-            if (_on.IsChecked != true) return null;
+            if (!CurveOn) return null;
             if (!GpuCurveRules.Valid(_curve)) return Loc.T("The GPU curve needs at least two points, each voltage once, and clocks that never fall as the voltage rises.");
             var stock = _w.Engine.GpuCurve.Stock;
             var most = stock == null ? null : GpuCurveRules.Highest(_curve, stock.Points);
@@ -181,9 +234,10 @@ namespace RogControl
         {
             var s = _w.Engine.Settings;
             // Switched off by RogControl itself, because the driver had lost the curve.
-            if (_liveOn && !s.GpuCurveEnabled) _on.IsChecked = false;
+            if (_liveOn && !s.GpuCurveEnabled && s.GpuCurveAck) { ShowPick(); PendingBar.Accept(nameof(AppSettings.GpuCurveEnabled)); }
             _liveOn = s.GpuCurveEnabled;
-            _on.IsEnabled = _now.IsEnabled = _start.IsEnabled = s.GpuCurveAck;
+            _start.IsEnabled = s.GpuCurveAck;
+            _needsAck.Visibility = s.GpuCurveAck ? Visibility.Collapsed : Visibility.Visible;
             _status.Text = _w.Engine.GpuCurve.Status;
             ShowHint();
             _graph.InvalidateVisual();

@@ -15,7 +15,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Tuning, Undervolt: when the undervolt and the power limits may be applied automatically (start delay and crash guard).
+    // Tuning, Safety: when the undervolt and the power limits may be applied automatically (start delay and crash guard).
     public class StartupSafetyCard : Border
     {
         readonly MainWindow _w;
@@ -53,7 +53,8 @@ namespace RogControl
             _answers.Children.Add(_changed);
 
             Child = Ui.Stack(
-                Ui.Title("Start-up safety for undervolt and power limits"),
+                Ui.Title("Start delay and crash guard"),
+                Ui.AtOnce(),
                 Ui.Note("Automatic undervolt and power-limit writes wait this long after Windows or RogControl started, so a value that crashes the PC crashes after the boot and leaves time to turn it off. The buttons that send at once are never delayed."),
                 row,
                 _guard,
@@ -63,7 +64,7 @@ namespace RogControl
                 _passOk,
                 _whea,
                 Ui.Advanced(Ui.Stack(
-                    Ui.Note("Start delay: when 'apply automatically' is ticked for the Curve Optimizer (above) or the power limits are switched on (Power limits), RogControl waits this many minutes after Windows - or RogControl, whichever started later - before it applies them. 0 applies them at once. After sleep they are applied again straight away."),
+                    Ui.Note("Start delay: when 'apply automatically' is ticked for the Curve Optimizer (Tuning, Processor), or limits or the GPU undervolt curve are switched on, RogControl waits this many minutes after Windows - or RogControl, whichever started later - before it applies them. 0 applies them at once. After sleep they are applied again straight away."),
                     Ui.Note("Crash guard: RogControl leaves a marker while values it sent are active. The CPU keeps undervolt values and power limits until Windows restarts, also after RogControl closed, so the marker stays until they are set back or the PC restarts. After a restart RogControl reads in the Windows log whether the PC had shut down normally and, if not, what Windows recorded."),
                     Ui.Note("After a graphics driver blue screen the values are applied again once, with a notice. After any other crash, a second one within 7 days, or a crash during the Curve Optimizer test they wait for your answer. A freeze or a sudden restart leaves no reason in the log, and a too low undervolt often looks like that."),
                     _history),
@@ -90,6 +91,7 @@ namespace RogControl
             };
             _timer.Tick += (s, a) => { if (Shell.OnScreen(this)) Refresh(); };
             _timer.Start();
+            Shell.WhenShown(this, Refresh);
             SettingsEvents.Replaced += Refresh;
             Refresh();
         }
@@ -130,23 +132,9 @@ namespace RogControl
             string uv = s.UvApplyOnStart && s.UvAck
                 ? (_w.Engine.UvStartStatus.Length > 0 ? _w.Engine.UvStartStatus : "Undervolt at start is on.")
                 : "Undervolt at start is off.";
-            string pl = PowerLimitStore.Data.Enabled ? " Power limits are on." : " Power limits are off.";
+            string pl = " " + Loc.T(PowerLimitStore.Data.On(false) ? "Processor limits are on." : "Processor limits are off.") + " " + Loc.T(PowerLimitStore.Data.On(true) ? "GPU limits are on." : "GPU limits are off.");
             _status.Text = "Counted from start: " + TuningGuard.MinutesSinceStart.ToString("0", CultureInfo.InvariantCulture) + " minutes. " + uv + pl;
         }
-    }
-
-    public class PlEntry
-    {
-        public bool Use { get; set; }
-        public int Value { get; set; }
-    }
-
-    public class PlFile
-    {
-        public bool Enabled { get; set; }
-        // Show (and send) the SMU limits even though the firmware has its own CPU limits (A0). Off by default, as in G-Helper.
-        public bool ShowSmu { get; set; }
-        public Dictionary<string, PlEntry> Entries { get; set; } = new Dictionary<string, PlEntry>();
     }
 
     public static class PowerLimitStore
@@ -156,23 +144,7 @@ namespace RogControl
         // What the rows show: changes wait here until Apply in the bar at the bottom copies them into Data.
         public static PlFile Draft = new PlFile();
 
-        public static void ResetDraft() { Copy(Data, Draft); }
-
-        // Copies the limits of one file into another; entries only the target has are switched off.
-        public static void Copy(PlFile from, PlFile to)
-        {
-            to.Enabled = from.Enabled;
-            to.ShowSmu = from.ShowSmu;
-            foreach (var kv in to.Entries) if (kv.Value != null && !from.Entries.ContainsKey(kv.Key)) kv.Value.Use = false;
-            foreach (var kv in from.Entries)
-            {
-                if (kv.Value == null) continue;
-                PlEntry e;
-                if (!to.Entries.TryGetValue(kv.Key, out e) || e == null) to.Entries[kv.Key] = e = new PlEntry();
-                e.Use = kv.Value.Use;
-                e.Value = kv.Value.Value;
-            }
-        }
+        public static void ResetDraft() { Data.CopyTo(Draft); }
 
         static string FilePath
         {
@@ -187,6 +159,7 @@ namespace RogControl
                 var d = JsonSerializer.Deserialize<PlFile>(File.ReadAllText(FilePath));
                 if (d == null) return;
                 if (d.Entries == null) d.Entries = new Dictionary<string, PlEntry>();
+                d.GpuEnabled = d.On(true);
                 Data = d;
             }
             catch (Exception ex) { Log.Warn("Power limit settings could not be read: " + ex.Message); }
@@ -220,7 +193,9 @@ namespace RogControl
     // Power and temperature limits.
     // 1) ASUS firmware (ATKACPI), same endpoints and ranges as G-Helper. Only rows the firmware answers are shown.
     // 2) AMD SMU (like Universal x86 Tuning Utility / RyzenAdj): STAPM, fast and slow limit, Tctl, TDC and EDC. Only shown on supported Ryzen CPUs.
-    // Nothing is written until a row and the main switch are on; automatic writes follow the start delay and the crash guard.
+    // Nothing is written until a row and the switch of its side are on; automatic writes follow the start delay and the crash guard.
+    // The view itself is the processor's card (Tuning, Processor). The GPU's rows are in GpuCard, ClockLimit, CoreOffset and
+    // MemoryCard, which Views/Places.cs and Views/GpuCurveCard.cs put on Tuning, NVIDIA GPU.
     public class PowerLimitsView : StackPanel, IPendingSource
     {
         const uint GpuBase = 0x00120099;
@@ -237,7 +212,7 @@ namespace RogControl
             new PlRow("B0", 0x001200B0, "CPU power (all-AMD models)", "W", 5, 100, 80, "Used by laptops without an NVIDIA GPU instead of the fast boost."),
             new PlRow("9E", 0x0012009E, "CPU temperature limit", "°C", 75, 97, 95, "Temperature at which the CPU starts to hold back."),
             // The real maximum is worked out at start like G-Helper does: the NVIDIA maximum power limit minus the base and minus 25 W of Dynamic Boost.
-            new PlRow("98", 0x00120098, "NVIDIA GPU extra power (TGP above the base)", "W", 0, 75, 75, "Added to the fixed base power of the GPU (see 'Show what the firmware reports')."),
+            new PlRow("98", 0x00120098, "NVIDIA GPU extra power (TGP above the base)", "W", 0, 75, 75, "Added to the fixed base power of the GPU (Tuning, Processor, 'Show what the firmware reports')."),
             new PlRow("C0", 0x001200C0, "NVIDIA GPU boost (Dynamic Boost)", "W", 5, 25, 25, "Extra power the GPU may borrow from the CPU budget."),
             new PlRow("C2", 0x001200C2, "NVIDIA GPU temperature target", "°C", 75, 87, 87, "Temperature at which the GPU starts to hold back."),
             new PlRow("9C", 0x0012009C, "GPU to CPU dynamic boost", "W", 0, 10, 10, "Power the CPU may borrow from the GPU (steps of 5 W).") { Step = 5 },
@@ -250,7 +225,7 @@ namespace RogControl
             return new[]
             {
                 new PlRow("NV_Limit", 0u, "NVIDIA core clock limit", "MHz", NvClockRules.LimitMin, NvClockRules.LimitMax, NvClockRules.LimitMax, "The GPU never clocks higher than this. Off means no limit.") { Step = 5 },
-                new PlRow("NV_Core", 0u, ExtraRules.CoreOffsetName, "MHz", NvClockRules.CoreMin, NvClockRules.CoreMax(gpu), 0, "Added to the core clock at every voltage step; the voltage itself is not changed. Not used while the GPU undervolt curve is on.") { Step = 5 },
+                new PlRow("NV_Core", 0u, ExtraRules.CoreOffsetName, "MHz", NvClockRules.CoreMin, NvClockRules.CoreMax(gpu), 0, "Added to the core clock at every voltage step; the voltage itself is not changed.") { Step = 5 },
                 new PlRow("NV_Mem", 0u, ExtraRules.MemoryOffsetName, "MHz", NvClockRules.MemoryMin, NvClockRules.MemoryMax(gpu), 0, "Added to the memory clock.") { Step = 5 }
             };
         }
@@ -271,10 +246,21 @@ namespace RogControl
 
         readonly MainWindow _w;
         readonly CheckBox _on = Ui.Check("Use these limits (sent after the start delay, after sleep and every 5 minutes)");
+        readonly CheckBox _gpuOn = Ui.Check("Use these limits and the clock settings below (sent after the start delay and after sleep)");
         readonly StackPanel _acpiPanel = new StackPanel();
         readonly StackPanel _gpuPanel = new StackPanel();
         readonly StackPanel _smuPanel = new StackPanel();
-        readonly TextBlock _status = Ui.Status();
+        readonly TextBlock _status = Ui.Status(), _gpuStatus = Ui.Status();
+        // The parts for Tuning, NVIDIA GPU. The clock rows are empty without an NVIDIA GPU.
+        // An offset was switched off without the user.
+        public event Action OffsetsDropped;
+        public Border GpuCard { get; private set; }
+        public Border MemoryCard { get; private set; }
+        public readonly StackPanel ClockLimit = new StackPanel(), CoreOffset = new StackPanel();
+        readonly StackPanel _memory = new StackPanel();
+        // Shown at the clocks while the switch on the card above is off.
+        readonly TextBlock _limitOff = SwitchedOff(), _coreOff = SwitchedOff(), _memoryOff = SwitchedOff();
+        static TextBlock SwitchedOff() { return new TextBlock { Text = "Not used yet: the switch on the card 'GPU power and temperature' is off.", Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) }; }
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         readonly List<PlRow> _shown = new List<PlRow>();
         readonly List<Action> _rowRefresh = new List<Action>();
@@ -294,7 +280,8 @@ namespace RogControl
         // Which of them are in the driver now, so switching one off can set it back.
         readonly HashSet<string> _nvActive = new HashSet<string>();
         DateTime _nvResetFailed = DateTime.MinValue;
-        readonly CheckBox _clockAck = Ui.Check("I understand that raised clock offsets can crash games, the graphics driver or this PC");
+        // One setting for both offsets, so its box is shown at each of them.
+        readonly List<CheckBox> _clockAcks = new List<CheckBox>();
 
         public PowerLimitsView(MainWindow w)
         {
@@ -302,21 +289,12 @@ namespace RogControl
             PowerLimitStore.Load();
             PowerLimitStore.ResetDraft();
 
-            _on.IsChecked = PowerLimitStore.Draft.Enabled;
-            _on.Click += (s, a) => PowerLimitStore.Draft.Enabled = _on.IsChecked == true;
+            _on.Click += (s, a) => PowerLimitStore.Draft.Switch(false, _on.IsChecked == true);
+            _gpuOn.Click += (s, a) => { PowerLimitStore.Draft.Switch(true, _gpuOn.IsChecked == true); ShowSwitches(); };
             PendingBar.Register(this);
 
             // RogControl was restarted within the same Windows start: the driver still has the clocks sent before.
             if (TuningGuard.LimitsActive) NvInUse();
-            _clockAck.IsChecked = w.Engine.Settings.GpuClockAck;
-            _clockAck.Click += (s, a) =>
-            {
-                var st = _w.Engine.Settings;
-                st.GpuClockAck = _clockAck.IsChecked == true;
-                ConfigService.Save(st);
-                Log.Info("NVIDIA clock offsets: risk box " + (st.GpuClockAck ? "ticked" : "cleared, raised offsets go back to 0"));
-                var _ = Tick();
-            };
             GpuDriverWatch.Restarted += DriverRestarted;
 
             var acpi = w.Engine.Acpi;
@@ -330,19 +308,27 @@ namespace RogControl
                     if (!acpi.IsSupported(proto.Id)) continue;
                     if (proto.Key == "B0" && hasGpuBoost) continue;
                     var r = Fit(Copy(proto), lim);
-                    (r.Title.StartsWith("NVIDIA", StringComparison.Ordinal) ? _gpuPanel : _acpiPanel).Children.Add(MakeRow(r));
+                    (PlFile.IsGpu(r.Key) ? _gpuPanel : _acpiPanel).Children.Add(MakeRow(r));
                     _shown.Add(r);
                 }
                 _firmwareCpuLimits = acpi.IsSupported(0x001200A0);
             }
             if (_acpiPanel.Children.Count == 0) _acpiPanel.Children.Add(Ui.Note("The firmware did not answer any of these controls, or the ASUS driver could not be opened."));
 
-            if (GpuAdapters.Now.Nvidia == Support.Yes)
-                foreach (var r in NvRows(NvidiaClocks.Name)) { _gpuPanel.Children.Add(MakeRow(r)); _shown.Add(r); }
-            var gpuTitle = Ui.Section(NvidiaClocks.Name.Length > 0 ? NvidiaClocks.Name : "NVIDIA GPU");
-            var gpuNote = Ui.Note("Raise the clock offsets in small steps and test each one in a game: too much crashes the graphics driver or the PC. The clocks are sent once, not every 5 minutes, and Eco or a restart clears them.");
-            gpuTitle.Visibility = gpuNote.Visibility = _gpuPanel.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-            _clockAck.Visibility = GpuAdapters.Now.Nvidia == Support.Yes ? Visibility.Visible : Visibility.Collapsed;
+            bool nvidia = GpuAdapters.Now.Nvidia == Support.Yes;
+            if (nvidia)
+            {
+                CoreOffset.Children.Add(ClockRisk());
+                _memory.Children.Add(ClockRisk());
+                foreach (var r in NvRows(NvidiaClocks.Name))
+                {
+                    (r.Key == "NV_Limit" ? ClockLimit : r.Key == "NV_Core" ? CoreOffset : _memory).Children.Add(MakeRow(r));
+                    _shown.Add(r);
+                }
+                ClockLimit.Children.Add(_limitOff);
+                CoreOffset.Children.Add(_coreOff);
+                _memory.Children.Add(_memoryOff);
+            }
 
             _smuPanel.Children.Add(Ui.Note("Checking the CPU..."));
             Task.Run(() =>
@@ -355,51 +341,37 @@ namespace RogControl
                 Dispatcher.BeginInvoke(new Action(() => { _pm = pm; FitGpuRow(gpuMax, baseW); BuildSmuRows(); }));
             });
 
-            var now = new Button { Content = "Send now", ToolTip = "Sends the limits in use at once, without waiting for the start delay" };
             var read = new Button { Content = "Show what the firmware reports" };
-            now.Click += async (s, a) =>
-            {
-                // One apply at a time: the 30 s timer may be sending right now.
-                if (_busy) { _status.Text = "Already sending, try again in a moment."; return; }
-                if (Changes().Count > 0) { _status.Text = "Press Apply at the bottom first; this button sends the limits in use."; return; }
-                _busy = true;
-                try
-                {
-                    _last = DateTime.Now;
-                    _applied = true;
-                    bool dry = _w.Engine.Settings.DryRun;
-                    var snap = Snapshot();
-                    _status.Text = "Sending...";
-                    _nvSent = NvKey(snap);
-                    _status.Text = await Task.Run(() => Send(dry, snap, true));
-                }
-                finally { _busy = false; }
-            };
             read.Click += (s, a) => _status.Text = Report();
 
             Children.Add(Ui.Card(Ui.Stack(
-                Ui.Title("Power limits", now),
-                Ui.Note("CPU and GPU power and temperature limits. Nothing is written in dry run, or until a limit and the switch below are on."),
-                new TextBlock
-                {
-                    Text = "Higher limits mean more heat, more fan noise and more power drawn from the charger; keep within what your cooling and charger can handle. Not yet verified on this laptop.",
-                    Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 4)
-                },
+                Ui.Title("Processor power limits", SendButton(false)),
+                Ui.Note("Nothing is written in dry run, or until a limit and the switch below are on."),
+                GeneralExtras.Warning("Higher limits mean more heat, more fan noise and more power drawn from the charger; keep within what your cooling and charger can handle."),
                 _on,
-                Ui.Section("ASUS firmware (same as G-Helper)"),
                 _acpiPanel,
-                gpuTitle,
-                gpuNote,
-                _clockAck,
-                _gpuPanel,
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("Sent straight to the CPU's System Management Unit, below the ASUS firmware. G-Helper only uses these when the firmware has no CPU limits of its own; on this laptop the firmware limits above are the normal way, and both at once can fight each other. The ranges stop at Universal x86 Tuning Utility's highest preset for this CPU family."),
                     _smuPanel),
-                    "AMD processor limits (SMU, like Universal x86 Tuning Utility, experimental)", SmuActive),
-                Ui.Advanced(Ui.Note("Armoury Crate or a change of firmware mode can put the values back, which is why they are re-applied every 5 minutes while the switch above is on. The live CPU and GPU power draw is on Home. 'Show what the firmware reports' lists the raw firmware values and the NVIDIA driver's power limit."),
+                    "AMD processor limits (SMU, like Universal x86 Tuning Utility)", SmuActive, true),
+                Ui.Advanced(Ui.Note("The limits above go to the ASUS firmware, the same way as in G-Helper. Armoury Crate or a change of firmware mode can put the values back, which is why they are re-applied every 5 minutes while the switch above is on. The live CPU and GPU power draw is on Home. 'Show what the firmware reports' lists the raw firmware values and the NVIDIA driver's power limit."),
                     "About these limits"),
                 Ui.Buttons(read),
                 _status)));
+
+            if (_gpuPanel.Children.Count == 0) _gpuPanel.Children.Add(Ui.Note("The firmware offers no power or temperature limits for the GPU."));
+            GpuCard = Ui.Card(Ui.Stack(
+                Ui.Title("GPU power and temperature", SendButton(true)),
+                Ui.Note(NvidiaClocks.Name.Length > 0 ? NvidiaClocks.Name : "NVIDIA GPU"),
+                GeneralExtras.Warning("Higher limits mean more heat, more fan noise and more power drawn from the charger; keep within what your cooling and charger can handle."),
+                _gpuOn,
+                _gpuPanel,
+                _gpuStatus));
+            MemoryCard = Ui.Card(Ui.Stack(
+                Ui.Title("GPU memory clock", true),
+                _memory));
+            MemoryCard.Visibility = nvidia ? Visibility.Visible : Visibility.Collapsed;
+            ShowSwitches();
 
             _timer.Tick += async (s, a) => await Tick();
             _timer.Start();
@@ -415,11 +387,82 @@ namespace RogControl
             w.Engine.Resumed += () => Dispatcher.BeginInvoke(new Action(() => { _applied = false; _nvSent = ""; }));
         }
 
+        UIElement ClockRisk()
+        {
+            var box = Ui.Check("I understand that raised clock offsets can crash games, the graphics driver or this PC");
+            box.IsChecked = _w.Engine.Settings.GpuClockAck;
+            _clockAcks.Add(box);
+            box.Click += (s, a) =>
+            {
+                var st = _w.Engine.Settings;
+                st.GpuClockAck = box.IsChecked == true;
+                foreach (var b in _clockAcks) b.IsChecked = st.GpuClockAck;
+                ConfigService.Save(st);
+                Log.Info("NVIDIA clock offsets: risk box " + (st.GpuClockAck ? "ticked" : "cleared, raised offsets go back to 0"));
+                var _ = Tick();
+            };
+            return Ui.Stack(Ui.Note("Raise the clock offsets in small steps and test each one in a game: too much crashes the graphics driver or the PC. The clocks are sent once, not every 5 minutes, and Eco or a restart clears them."), box);
+        }
+
+        // Sends the limits of one side in use.
+        Button SendButton(bool gpu)
+        {
+            var b = new Button { Content = "Send now", ToolTip = "Sends the limits in use at once, without waiting for the start delay" };
+            b.Click += async (s, a) => await SendNow(gpu);
+            return b;
+        }
+
+        public async Task SendNow(bool gpu)
+        {
+            var status = gpu ? _gpuStatus : _status;
+            // One apply at a time: the 30 s timer may be sending right now.
+            if (_busy) { status.Text = Loc.T("Already sending, try again in a moment."); return; }
+            if (Changes().Count > 0) { status.Text = Loc.T("Press Apply at the bottom first; this button sends the limits in use."); return; }
+            _busy = true;
+            try
+            {
+                // The other side still waits for its own turn at the next check.
+                if (!PowerLimitStore.Data.On(!gpu)) _applied = true;
+                if (_applied) _last = DateTime.Now;
+                bool dry = _w.Engine.Settings.DryRun;
+                var snap = Snapshot(!gpu, gpu);
+                status.Text = Loc.T("Sending...");
+                if (gpu) _nvSent = NvKey(snap);
+                await Task.Run(() => Send(dry, snap, gpu));
+                status.Text = gpu ? snap.GpuText : snap.CpuText;
+            }
+            finally { _busy = false; }
+        }
+
+        void ShowSwitches()
+        {
+            _on.IsChecked = PowerLimitStore.Draft.On(false);
+            bool gpu = PowerLimitStore.Draft.On(true);
+            _gpuOn.IsChecked = gpu;
+            Action<TextBlock, string> off = (t, key) => t.Visibility = !gpu && Used(key) ? Visibility.Visible : Visibility.Collapsed;
+            off(_limitOff, "NV_Limit"); off(_coreOff, "NV_Core"); off(_memoryOff, "NV_Mem");
+        }
+
+        static bool Used(string key) { PlEntry e; return PowerLimitStore.Draft.Entries.TryGetValue(key, out e) && e != null && e.Use; }
+
+        // The choice of Views/GpuCurveCard.cs: whether the core clock offset is used.
+        public bool CoreOffsetUsed
+        {
+            get { return Used("NV_Core"); }
+            set
+            {
+                PlEntry e;
+                if (!PowerLimitStore.Draft.Entries.TryGetValue("NV_Core", out e) || e == null) return;
+                e.Use = value;
+                ShowDraft();
+            }
+        }
+
         // ---------- the bar at the bottom ----------
 
         void ShowDraft()
         {
-            _on.IsChecked = PowerLimitStore.Draft.Enabled;
+            ShowSwitches();
             _showSmu.IsChecked = PowerLimitStore.Draft.ShowSmu;
             _smuRows.Visibility = SmuShown ? Visibility.Visible : Visibility.Collapsed;
             foreach (var f in _rowRefresh) f();
@@ -429,7 +472,8 @@ namespace RogControl
         {
             var list = new List<PendingChange>();
             PlFile d = PowerLimitStore.Draft, u = PowerLimitStore.Data;
-            if (d.Enabled != u.Enabled) list.Add(new PendingChange { Name = "Power limits", Old = u.Enabled ? "On" : "Off", New = d.Enabled ? "On" : "Off" });
+            foreach (bool gpu in new[] { false, true })
+                if (d.On(gpu) != u.On(gpu)) list.Add(new PendingChange { Name = gpu ? "GPU limits and clocks" : "Processor power limits", Old = u.On(gpu) ? "On" : "Off", New = d.On(gpu) ? "On" : "Off" });
             if (d.ShowSmu != u.ShowSmu) list.Add(new PendingChange { Name = "SMU limits", Old = u.ShowSmu ? "On" : "Off", New = d.ShowSmu ? "On" : "Off" });
             List<PlRow> rows;
             lock (_shown) rows = _shown.ToList();
@@ -475,15 +519,15 @@ namespace RogControl
         {
             get
             {
-                return Loc.T(_w.Engine.Settings.GpuClockAck ? "Raised NVIDIA clock offsets need the crash guard: turn it on in Tuning, Undervolt, Start-up safety."
-                    : "Raised NVIDIA clock offsets need the box about the risk: tick it in Tuning, Power limits.");
+                return Loc.T(_w.Engine.Settings.GpuClockAck ? "Raised NVIDIA clock offsets need the crash guard: turn it on in Tuning, Safety."
+                    : "Raised NVIDIA clock offsets need the box about the risk: tick it in Tuning, NVIDIA GPU.");
             }
         }
 
         // The ticked clocks are in the driver, or may be.
         void NvInUse()
         {
-            if (!PowerLimitStore.Data.Enabled) return;
+            if (!PowerLimitStore.Data.On(true)) return;
             foreach (var x in PowerLimitStore.Data.Entries.Where(x => x.Value != null && x.Value.Use && x.Key.StartsWith("NV_", StringComparison.Ordinal))) _nvActive.Add(x.Key);
         }
 
@@ -497,7 +541,9 @@ namespace RogControl
             if (!any) return;
             PowerLimitStore.Save();
             ShowDraft();
-            _status.Text = Loc.T("The raised NVIDIA clock offsets were switched off, because Windows restarted the graphics driver while they were active. Use lower ones.");
+            var h = OffsetsDropped;
+            if (h != null) h();
+            _gpuStatus.Text = Loc.T("The raised NVIDIA clock offsets were switched off, because Windows restarted the graphics driver while they were active. Use lower ones.");
             var _ = Tick();
         }
 
@@ -506,12 +552,13 @@ namespace RogControl
         {
             // Clocks an earlier run of RogControl may have sent: switched off now, they are set back too.
             if (!_busy && !_w.Engine.Settings.DryRun) NvInUse();
-            PowerLimitStore.Copy(PowerLimitStore.Draft, PowerLimitStore.Data);
+            PowerLimitStore.Draft.CopyTo(PowerLimitStore.Data);
             PowerLimitStore.Save();
             _applied = false;
-            _status.Text = !PowerLimitStore.Data.Enabled ? "Limits are off. Values already sent stay until a restart or a mode change."
-                : _w.Engine.Settings.DryRun ? "Saved. Dry run is on, so nothing was sent."
-                : "Saved. The limits are sent as soon as the start delay and the crash guard allow it.";
+            foreach (bool gpu in new[] { false, true })
+                (gpu ? _gpuStatus : _status).Text = Loc.T(!PowerLimitStore.Data.On(gpu) ? "Limits are off. Values already sent stay until a restart or a mode change."
+                    : _w.Engine.Settings.DryRun ? "Saved. Dry run is on, so nothing was sent."
+                    : "Saved. The limits are sent as soon as the start delay and the crash guard allow it.");
             var _ = Tick();
         }
 
@@ -567,7 +614,7 @@ namespace RogControl
             if (_sliders.TryGetValue("98", out sl)) sl.Maximum = Math.Max(sl.Minimum, max);
             TextBlock hint;
             if (_hints.TryGetValue("98", out hint))
-                hint.Text = "Added to the fixed base power of " + baseW + " W. The NVIDIA driver allows at most " + gpuMax + " W, of which " + _gpuBoostMax + " W are Dynamic Boost, so 0 to " + max + " W here.";
+                Translated(hint, () => Loc.F("Added to the fixed base power of {0} W. The NVIDIA driver allows at most {1} W, of which {2} W are Dynamic Boost, so 0 to {3} W here.", baseW, gpuMax, _gpuBoostMax, max));
             PlEntry e;
             if (PowerLimitStore.Draft.Entries.TryGetValue("98", out e) && e.Value > max) e.Value = max;
             if (PowerLimitStore.Data.Entries.TryGetValue("98", out e) && e.Value > max) { e.Value = max; PowerLimitStore.Save(); }
@@ -640,6 +687,15 @@ namespace RogControl
             return Math.Max(r.Min, Math.Min(r.Max, v));
         }
 
+        // A sentence with values in it, written again when the language changes (Loc only knows whole texts).
+        readonly Dictionary<TextBlock, Func<string>> _translated = new Dictionary<TextBlock, Func<string>>();
+        void Translated(TextBlock t, Func<string> text)
+        {
+            if (_translated.Count == 0) Loc.Changed += () => { foreach (var x in _translated) x.Key.Text = x.Value(); };
+            _translated[t] = text;
+            t.Text = text();
+        }
+
         StackPanel MakeRow(PlRow r)
         {
             var e = Entry(r);
@@ -651,6 +707,8 @@ namespace RogControl
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
 
             var use = new CheckBox { Content = r.Title, IsChecked = e.Use, VerticalAlignment = VerticalAlignment.Center };
+            // The core offset is switched by the choice above it (Views/GpuCurveCard.cs).
+            FrameworkElement head = r.Key == "NV_Core" ? new TextBlock { Text = r.Title, VerticalAlignment = VerticalAlignment.Center } : (FrameworkElement)use;
             var slider = new Slider { Minimum = r.Min, Maximum = r.Max, Value = e.Value, VerticalAlignment = VerticalAlignment.Center, TickFrequency = r.Step, IsSnapToTickEnabled = r.Step > 1 };
             _sliders[r.Key] = slider;
             var box = Ui.Number();
@@ -666,7 +724,7 @@ namespace RogControl
                 e.Value = v;
                 box.Text = v.ToString(CultureInfo.InvariantCulture);
             };
-            use.Click += (s, a) => e.Use = use.IsChecked == true;
+            use.Click += (s, a) => { e.Use = use.IsChecked == true; ShowSwitches(); };
             slider.ValueChanged += (s, a) =>
             {
                 if (loading) return;
@@ -701,13 +759,14 @@ namespace RogControl
             Grid.SetColumn(slider, 1);
             Grid.SetColumn(box, 2);
             Grid.SetColumn(unit, 3);
-            row.Children.Add(use);
+            row.Children.Add(head);
             row.Children.Add(slider);
             row.Children.Add(box);
             row.Children.Add(unit);
             holder.Children.Add(row);
-            var hintBlock = new TextBlock { Text = r.Hint + " Range " + r.Min + " to " + r.Max + " " + r.Unit + ".", Foreground = Ui.Muted, FontSize = 14, Margin = new Thickness(50, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
+            var hintBlock = new TextBlock { Foreground = Ui.Muted, FontSize = 14, Margin = new Thickness(50, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
             _hints[r.Key] = hintBlock;
+            Translated(hintBlock, () => Loc.T(r.Hint) + " " + Loc.F("Range {0} to {1} {2}.", r.Min, r.Max, r.Unit));
             holder.Children.Add(hintBlock);
             return holder;
         }
@@ -719,12 +778,14 @@ namespace RogControl
             public List<PlRow> Rows;
             public Dictionary<string, PlEntry> Entries;
             public string Held = "";    // why a raised clock offset is left out
+            public bool Cpu, Gpu;       // which sides are sent
+            public string CpuText = "", GpuText = "";   // the answers, written by Send
         }
 
-        PlSnapshot Snapshot()
+        PlSnapshot Snapshot(bool cpu, bool gpu)
         {
             List<PlRow> rows;
-            lock (_shown) rows = _shown.ToList();
+            lock (_shown) rows = _shown.Where(r => PlFile.IsGpu(r.Key) ? gpu : cpu).ToList();
             // SMU limits are only sent when they are shown (no firmware CPU limits, or 'show anyway' is ticked).
             if (!SmuActive) rows = rows.Where(r => !r.Smu.HasValue).ToList();
             var entries = new Dictionary<string, PlEntry>();
@@ -732,42 +793,56 @@ namespace RogControl
             foreach (var kv in PowerLimitStore.Data.Entries)
             {
                 if (kv.Value == null) continue;
+                if (!(PlFile.IsGpu(kv.Key) ? gpu : cpu)) continue;
                 bool hold = Held(kv.Key, kv.Value);
                 if (hold) held = HeldText + " ";
                 entries[kv.Key] = new PlEntry { Use = kv.Value.Use && !hold, Value = kv.Value.Value };
             }
-            return new PlSnapshot { Rows = rows, Entries = entries, Held = held };
+            return new PlSnapshot { Rows = rows, Entries = entries, Held = held, Cpu = cpu, Gpu = gpu };
         }
 
         // Runs off the UI thread. Reads only the snapshot taken on the UI thread.
-        // withNv: send the NVIDIA clocks too.
-        string Send(bool dry, PlSnapshot snap, bool withNv)
+        // withNv: send the NVIDIA clocks too. The answers are in the snapshot's texts.
+        void Send(bool dry, PlSnapshot snap, bool withNv)
         {
             var rows = snap.Rows;
+            var cpuText = new StringBuilder();
+            var gpuText = new StringBuilder(snap.Held);
             string order = CheckOrder(rows, snap.Entries);
             if (order != null)
             {
-                Log.Warn("Power limits not sent: " + order);
-                return "Nothing was sent: " + order;
+                Log.Warn("Processor power limits not sent: " + order);
+                cpuText.Append("Nothing was sent: " + order);
+                // The GPU's limits have nothing to do with it.
+                rows = rows.Where(r => PlFile.IsGpu(r.Key)).ToList();
+                snap.Cpu = false;
             }
+            SendRows(dry, snap, rows, withNv, cpuText, gpuText);
+            snap.CpuText = cpuText.Length > 0 ? cpuText.ToString() : Loc.T("Nothing is ticked.");
+            snap.GpuText = gpuText.Length > 0 ? gpuText.ToString() : Loc.T("Nothing is ticked.");
+        }
+
+        void SendRows(bool dry, PlSnapshot snap, List<PlRow> rows, bool withNv, StringBuilder cpuText, StringBuilder gpuText)
+        {
             var acpi = _w.Engine.Acpi;
-            var sb = new StringBuilder(snap.Held);
             var ticked = rows.Where(r => { PlEntry x; return snap.Entries.TryGetValue(r.Key, out x) && x.Use; }).ToList();
-            if (ticked.Count == 0) return snap.Held.Length > 0 ? snap.Held : "Nothing is ticked.";
+            if (ticked.Count == 0) return;
             // Asked before the new values are noted. The watch switches the raised offsets off at the next tick.
             if (withNv && !dry && GpuDriverWatch.Found())
             {
                 _applied = false;
                 _nvSent = "";
-                return "Nothing was sent: Windows has just restarted the graphics driver.";
+                foreach (var t in new[] { cpuText, gpuText }) t.Append("Nothing was sent: Windows has just restarted the graphics driver.");
+                return;
             }
             // Armed before the first write: a crash during or right after it must be put down to these limits.
             bool before = TuningGuard.LimitsActive, maybeSent = false;
-            if (!dry) TuningGuard.LimitsSending(string.Join(", ", ticked.Select(r => r.Title + " " + Snap(r, snap.Entries[r.Key].Value) + " " + r.Unit)));
-            if (withNv && !dry) maybeSent |= SendNv(snap, sb);
+            if (!dry) TuningGuard.LimitsSending(PlFile.Merge(TuningGuard.LimitsText, string.Join(", ", ticked.Select(r => r.Title + " " + Snap(r, snap.Entries[r.Key].Value) + " " + r.Unit)), snap.Cpu, snap.Gpu));
+            if (withNv && !dry) maybeSent |= SendNv(snap, gpuText);
             foreach (var r in ticked)
             {
                 if (IsNv(r) && !dry) continue;
+                var sb = PlFile.IsGpu(r.Key) ? gpuText : cpuText;
                 var e = snap.Entries[r.Key];
                 int v = Snap(r, e.Value);
                 if (dry)
@@ -798,7 +873,6 @@ namespace RogControl
             }
             // Every limit was refused: a crash from now on has nothing to do with them.
             if (!dry && !before && !maybeSent) TuningGuard.LimitsNotSent();
-            return sb.ToString();
         }
 
         static int? NvValue(PlSnapshot snap, string key)
@@ -922,10 +996,10 @@ namespace RogControl
         {
             var s = _w.Engine.Settings;
             if (_busy) return;
-            bool on = PowerLimitStore.Data.Enabled;
+            bool cpu = PowerLimitStore.Data.On(false), gpu = PowerLimitStore.Data.On(true);
             if (_nvActive.Count > 0)
             {
-                var keep = new HashSet<string>(PowerLimitStore.Data.Entries.Where(x => on && x.Value != null && x.Value.Use && !Held(x.Key, x.Value)).Select(x => x.Key));
+                var keep = new HashSet<string>(PowerLimitStore.Data.Entries.Where(x => gpu && x.Value != null && x.Value.Use && !Held(x.Key, x.Value)).Select(x => x.Key));
                 if (_nvActive.Any(k => !keep.Contains(k)) && DateTime.UtcNow - _nvResetFailed >= TimeSpan.FromMinutes(5))
                 {
                     _busy = true;
@@ -933,10 +1007,10 @@ namespace RogControl
                     finally { _busy = false; }
                 }
             }
-            if (!on) _nvSent = "";
-            if (!on || s.DryRun) return;
+            if (!gpu) _nvSent = "";
+            if ((!cpu && !gpu) || s.DryRun) return;
             if (!TuningGuard.LimitsAllowed(s.UvCrashGuard, s.UvStartDelayMinutes)) return;
-            var snap = Snapshot();
+            var snap = Snapshot(cpu, gpu);
             string nv = NvKey(snap);
             bool withNv = false;
             if (nv.Length == 0 || GpuOff()) _nvSent = "";
@@ -950,8 +1024,10 @@ namespace RogControl
                 _applied = true;
                 _last = DateTime.Now;
                 if (withNv) _nvSent = nv;
-                string r = await Task.Run(() => Send(false, snap, withNv));
-                _status.Text = (r.StartsWith("Nothing", StringComparison.Ordinal) ? "Checked at " : "Applied at ") + DateTime.Now.ToString("HH:mm:ss") + ". " + r;
+                await Task.Run(() => Send(false, snap, withNv));
+                string at = DateTime.Now.ToString("HH:mm:ss") + ". ";
+                if (cpu) _status.Text = Loc.T("Checked at") + " " + at + snap.CpuText;
+                if (gpu) _gpuStatus.Text = Loc.T("Checked at") + " " + at + snap.GpuText;
             }
             finally { _busy = false; }
         }

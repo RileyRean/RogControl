@@ -572,7 +572,7 @@ namespace RogControl.Services
             return true;
         }
 
-        // Last guard before the hardware, whatever the Power limits tab or a power-limits file asks for: power 1..145 W,
+        // Last guard before the hardware, whatever the window or a power-limits file asks for: power 1..145 W,
         // Tctl 60..95 C, currents 1..240 A (the tab's own ranges, UXTU's Dragon/Fire Range 'Extreme' preset).
         public const int MaxPowerW = SmuLimitRules.MaxPowerW, MinTctlC = SmuLimitRules.MinTctlC, MaxTctlC = SmuLimitRules.MaxTctlC, MaxCurrentA = SmuLimitRules.MaxCurrentA;
 

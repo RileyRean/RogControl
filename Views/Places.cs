@@ -10,8 +10,8 @@ namespace RogControl
     // Builds the window's places and says which card is where:
     //   Home
     //   Automation
-    //   Tuning:   Fans, Power limits, Undervolt
-    //   Laptop:   screen, battery and system, graphics and keyboard
+    //   Tuning:   Fans, Processor, NVIDIA GPU, Core tests, Safety (by part of the laptop, not by kind of setting)
+    //   Laptop:   Screen and graphics, Battery and sleep, Keyboard, System
     //   History:  Graphs, CPU cores
     //   Settings: App, Profiles, Updates, When something is wrong, Undo
     // Texts in other files name these places, so a renamed place or tab needs those texts and Services/LocSk.cs changed too.
@@ -34,27 +34,40 @@ namespace RogControl
             Shell.AddPlace(w, "Automation", AutoIcon, "Automation", "What the laptop does in each situation while the mode is Auto. The marked column is happening now.",
                 Page("", () => new AutomationView(w)));
 
-            // The undervolt page and the statistics share one view (Views/CpuTestView.cs).
+            // The core tests and the statistics share one view (Views/CpuTestView.cs).
             CpuTestView cpu = null;
             Try("CPU tests", () => { cpu = new CpuTestView(w); return cpu; });
+            // One view for the limits of both sides: its cards are on two tabs.
+            PowerLimitsView limits = null;
+            Try("power limits", () => { limits = new PowerLimitsView(w); return limits; });
             Shell.AddPlace(w, "Tuning", TuneIcon, "Tuning", null,
                 Page("Fans", () => Needs(FanCard(w), c => c.Asus), () => Needs(new FanResponseCard(w), c => c.Asus), () => Without("Fan control needs an ASUS laptop: every maker steers its fans in its own way, and RogControl knows only the ASUS one.", c => c.Asus)),
-                Page("Power limits", () => new PowerLimitsView(w)),
-                Page("Undervolt", () => Needs(new CurveOptimizerCard(e), c => c.Undervolt), () => Without("RogControl cannot undervolt this processor. It supports AMD Ryzen processors whose SMU commands are known (Settings, App shows what was found).", c => c.Undervolt), () => Needs(new GpuCurveCard(w), c => c.Nvidia), () => new StartupSafetyCard(w), () => cpu));
+                Page("Processor", () => new SafetyLine(w, false), () => Needs(new CurveOptimizerCard(e), c => c.Undervolt), () => Without("RogControl cannot undervolt this processor. It supports AMD Ryzen processors whose SMU commands are known (Settings, App shows what was found).", c => c.Undervolt), () => limits),
+                Page("NVIDIA GPU", () => Needs(new SafetyLine(w, true), c => c.Nvidia), () => limits == null ? null : Needs(limits.GpuCard, c => c.Nvidia), () => limits == null ? null : Needs(new GpuCurveCard(w, limits), c => c.Nvidia), () => limits == null ? null : limits.MemoryCard, () => Without("This laptop has no NVIDIA GPU.", c => c.Nvidia)),
+                Page("Core tests", () => cpu),
+                Page("Safety", () => new StartupSafetyCard(w)));
 
-            Shell.AddPlace(w, "Laptop", LaptopIcon, "Laptop", null, Pair("",
-                Column("Screen", () => new VrrCard(w), () => Needs(new BacklightCard(w), c => SupportRules.Any(c.LocalDimming, c.Overdrive)), () => new DisplayColorCard(w)),
-                Column("Graphics", () => Needs(new GpuModeCard(w), c => c.Mux), () => Needs(new EcoCard(w), c => c.Nvidia == Support.No ? Support.No : c.Eco), () => new GpuSensorCard(w)),
-                Column("Battery", () => Needs(Take(w.cardHealth), c => c.Battery), () => Needs(Take(w.cardCharge), c => c.Asus == Support.No ? Support.No : c.Battery)),
-                Column("Keyboard", () => Needs(new FnKeysCard(w), c => c.Asus), () => new SpecialKeysCard(w), () => Needs(KeyboardCard(w), c => c.Lighting)),
-                Column("System", () => Needs(new FirmwareExtrasCard(w), c => SupportRules.Any(c.IgpuMemory, c.OptimalBrightness, c.StatusLed, c.BootSound)), () => new SleepLidCard(w), () => Needs(new AsusServicesCard(w), c => c.Asus))));
+            Shell.AddPlace(w, "Laptop", LaptopIcon, "Laptop", null,
+                Pair("Screen and graphics",
+                    Column("Screen", () => new VrrCard(w), () => Needs(new BacklightCard(w), c => SupportRules.Any(c.LocalDimming, c.Overdrive)), () => Needs(new FirmwareExtrasCard(w, FirmwareExtrasCard.Part.Screen), c => c.OptimalBrightness), () => new DisplayColorCard(w)),
+                    Column("Graphics", () => Needs(new GpuModeCard(w), c => c.Mux), () => Needs(new FirmwareExtrasCard(w, FirmwareExtrasCard.Part.Graphics), c => c.IgpuMemory))),
+                Pair("Battery and sleep",
+                    Column("Battery", () => Needs(Take(w.cardHealth), c => c.Battery), () => Needs(Take(w.cardCharge), c => c.Asus == Support.No ? Support.No : c.Battery)),
+                    Column("Sleep", () => new SleepLidCard(w))),
+                Pair("Keyboard",
+                    Column("Lighting", () => Needs(KeyboardCard(w), c => c.Lighting)),
+                    Column("Keys", () => Needs(new FnKeysCard(w), c => c.Asus), () => new SpecialKeysCard(w))),
+                Pair("System",
+                    Column("Lights and sound", () => Needs(new FirmwareExtrasCard(w, FirmwareExtrasCard.Part.LightsAndSound), c => SupportRules.Any(c.StatusLed, c.BootSound))),
+                    Column("Services", () => Needs(new AsusServicesCard(w), c => c.Asus)),
+                    Column("", () => Without("These settings need an ASUS laptop.", c => c.Asus))));
 
             Shell.AddPlace(w, "History", HistoryIcon, "History", null,
                 Page("Graphs", () => new StatsView(w)),
                 Page("CPU cores", () => new CoresView(e), () => cpu == null ? null : cpu.CoreStatsCard));
 
             Shell.AddPlace(w, "Settings", SettingsIcon, "Settings", null,
-                Page("App", () => new LanguageCard(w), () => Take(w.cardGeneral), () => new SupportCard()),
+                Page("App", () => new LanguageCard(w), () => Take(w.cardGeneral), () => new GpuSensorCard(w), () => new SupportCard()),
                 Page("Profiles", () => new ProfileCard(w)),
                 Page("Updates", () => new UpdateCard(w), () => new PrerequisitesCard(w)),
                 Page("When something is wrong", () => Ui.Card(new SelfTestView()), () => new DiagnosticsView(e), () => new LoggingCard(w, w.tbLog)),
@@ -122,7 +135,7 @@ namespace RogControl
         static StackPanel Column(string name, params Func<UIElement>[] cards)
         {
             var p = new StackPanel();
-            p.Children.Add(new TextBlock { Text = name, FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 10) });
+            p.Children.Add(new TextBlock { Text = name, Visibility = name.Length > 0 ? Visibility.Visible : Visibility.Collapsed, FontSize = 20, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 6, 0, 10) });
             Fill(p, name, cards);
             // A group without a card left loses its heading too.
             Rules.Add(() => p.Visibility = p.Children.Cast<UIElement>().Skip(1).Any(c => c.Visibility == Visibility.Visible) ? Visibility.Visible : Visibility.Collapsed);
@@ -165,10 +178,12 @@ namespace RogControl
             return card;
         }
 
-        // Fan curves: the graph goes under the safety temperature, above the text boxes it edits.
+        // Fan curves: the graph and the text boxes it edits go under the safety temperature.
         static UIElement FanCard(MainWindow w)
         {
             var safetyRow = (FrameworkElement)w.tbSafety.Parent;
+            w.chkFanWrite.Content = Ui.Marked(new TextBlock { Text = "Allow writing fan curves to firmware", TextWrapping = TextWrapping.Wrap });
+            System.Windows.Automation.AutomationProperties.SetName(w.chkFanWrite, "Allow writing fan curves to firmware");
             var graph = new FanCurveEditor(w);
             w.spFanCard.Children.Insert(w.spFanCard.Children.IndexOf(safetyRow) + 1, graph);
             Rules.Add(() =>

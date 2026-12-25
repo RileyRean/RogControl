@@ -33,7 +33,8 @@ namespace RogControl
             };
             Child = Ui.Stack(
                 Ui.Title("Function keys (F1-F12)"),
-                Ui.Note("Choose what the top row does without Fn. A choice is used at once. RogControl sets it again at start, after sleep and after a profile is loaded, because Fn+Esc can switch it. If the firmware has no Fn lock, RogControl remaps F1-F11 itself for the laptop functions (not in dry run); the status line says which way is used."),
+                Ui.AtOnce(),
+                Ui.Note("Choose what the top row does without Fn. RogControl sets it again at start, after sleep and after a profile is loaded, because Fn+Esc can switch it. If the firmware has no Fn lock, RogControl remaps F1-F11 itself for the laptop functions (not in dry run); the status line says which way is used."),
                 _keep, _plain, _system,
                 _status);
             SettingsEvents.Replaced += Reload;

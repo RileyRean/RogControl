@@ -134,20 +134,8 @@ namespace RogControl
 
             if (d.PowerLimits != null)
             {
-                // Updated in place: the Power limits tab holds on to these entries.
-                var cur = PowerLimitStore.Data;
-                cur.Enabled = d.PowerLimits.Enabled;
-                cur.ShowSmu = d.PowerLimits.ShowSmu;
-                var src = d.PowerLimits.Entries ?? new Dictionary<string, PlEntry>();
-                foreach (var kv in cur.Entries)
-                    if (!src.ContainsKey(kv.Key)) kv.Value.Use = false;
-                foreach (var kv in src)
-                {
-                    if (kv.Value == null) continue;
-                    PlEntry pe;
-                    if (cur.Entries.TryGetValue(kv.Key, out pe)) { pe.Use = kv.Value.Use; pe.Value = kv.Value.Value; }
-                    else cur.Entries[kv.Key] = new PlEntry { Use = kv.Value.Use, Value = kv.Value.Value };
-                }
+                // Updated in place: the rows in Tuning hold on to these entries.
+                d.PowerLimits.CopyTo(PowerLimitStore.Data);
                 PowerLimitStore.Save();
             }
             if (d.DisplayColor != null)
@@ -169,7 +157,7 @@ namespace RogControl
             w.ReloadAllSettings("after loading a profile");
             Log.Info("Profile '" + name + "' loaded");
             RaiseChanged();
-            string note = s.UvApplyOnStart && !s.UvAck ? " Its undervolt is not applied until you tick the risk box in Tuning, Undervolt." : "";
+            string note = s.UvApplyOnStart && !s.UvAck ? " Its undervolt is not applied until you tick the risk box in Tuning, Processor." : "";
             return "Profile '" + name + "' loaded " + DateTime.Now.ToString("HH:mm:ss") + "." + (s.DryRun ? " Dry run is on, so nothing is written to the laptop." : "") + note;
         }
 
@@ -192,7 +180,7 @@ namespace RogControl
         }
 
         // ---------- changed since saved ----------
-        // Not compared: the values a profile never sets, plus the Undervolt page's test choices and view options, which change
+        // Not compared: the values a profile never sets, plus the core tests' choices and view options, which change
         // while you use the app and would mark every profile as changed.
         static bool NotCompared(string n)
         {
@@ -270,7 +258,7 @@ namespace RogControl
         static bool SameLimits(PlFile cur, PlFile saved)
         {
             if (cur == null) return true;
-            if (cur.Enabled != saved.Enabled || cur.ShowSmu != saved.ShowSmu) return false;
+            if (cur.On(false) != saved.On(false) || cur.On(true) != saved.On(true) || cur.ShowSmu != saved.ShowSmu) return false;
             var src = saved.Entries ?? new Dictionary<string, PlEntry>();
             foreach (var kv in cur.Entries)
             {
