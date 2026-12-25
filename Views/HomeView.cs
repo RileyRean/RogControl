@@ -28,6 +28,7 @@ namespace RogControl
         readonly TempGraph _graph = new TempGraph();
         readonly TextBlock[] _value = new TextBlock[5], _one = new TextBlock[5], _two = new TextBlock[5];
         readonly ColumnDefinition _battery = new ColumnDefinition();
+        readonly Border[] _cell = new Border[5];
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
 
         public HomeView(MainWindow w)
@@ -69,7 +70,7 @@ namespace RogControl
                 _value[i] = new TextBlock { FontSize = 30, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 2) };
                 _one[i] = new TextBlock { Foreground = Ui.Muted, FontSize = 14, TextWrapping = TextWrapping.Wrap };
                 _two[i] = new TextBlock { Foreground = Ui.Muted, FontSize = 14, TextWrapping = TextWrapping.Wrap };
-                var cell = new Border
+                var cell = _cell[i] = new Border
                 {
                     BorderBrush = UiExtras.Br("#434953"), BorderThickness = new Thickness(i == 0 ? 0 : 1, 0, 0, 0), Padding = new Thickness(i == 0 ? 0 : 18, 0, 8, 0),
                     Child = Ui.Stack(new TextBlock { Text = labels[i], FontWeight = FontWeights.SemiBold }, _value[i], _one[i], _two[i])
@@ -141,7 +142,10 @@ namespace RogControl
 
             var b = e.Battery;
             // A desktop has no such tile, unless a UPS reports itself as a battery.
-            _battery.Width = !b.Present && PcInfo.Desktop ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+            bool tile = b.Present || !PcInfo.Desktop;
+            _battery.Width = tile ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            // In a column without width its texts would still wrap, letter by letter, and make the card tall.
+            _cell[3].Visibility = tile ? Visibility.Visible : Visibility.Collapsed;
             if (!b.Present) Set(3, "–", Loc.T("No battery found"), "");
             else
             {
