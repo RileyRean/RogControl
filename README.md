@@ -209,7 +209,7 @@ If you use a token, it is stored as plain text in `settings.json`, so use one th
 
 ## What it does
 
-RogControl has its own logo, used for the program files, the window, the taskbar, the tray icon and the starter.
+The logo is a dial in the colours of the three modes: Silent blue, Balanced green, Turbo orange. It is used for the program files, the setup, the window, the taskbar, the tray icon and the starter.
 
 The menu on the left has six places. Each setting is in one place only.
 
