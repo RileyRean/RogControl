@@ -250,6 +250,16 @@ namespace RogControl.Models
         public bool EcoStopNvServices { get; set; } = false;
         public bool EcoCloseGpuApps { get; set; } = false;
 
+        // Cleaning standby memory by itself (Services/StandbyRules.cs): after a game, when the PC is not in use, and during a
+        // game (low-priority part only). All off by default; the last two also need little free memory.
+        public bool StandbyAfterGame { get; set; } = false;
+        public int StandbyAfterGameMinutes { get; set; } = 2;
+        public bool StandbyIdle { get; set; } = false;
+        public int StandbyIdleMinutes { get; set; } = 10;
+        public bool StandbyInGame { get; set; } = false;
+        public int StandbyLeastMb { get; set; } = 1024;
+        public int StandbyFreeBelowMb { get; set; } = 1024;
+
         // Laptops of other makers (Services/MakerControl.cs). MakerControl is the owner's tick that RogControl may send anything
         // to them at all; no model is confirmed yet. Never taken from a profile.
         public bool MakerControl { get; set; } = false;
@@ -310,6 +320,10 @@ namespace RogControl.Models
             PerformanceMaxCores = RogControl.Services.PlanLimitRules.Cores(PerformanceMaxCores);
             if (MakerBatteryLimit != 60 && MakerBatteryLimit != 80 && MakerBatteryLimit != 100) MakerBatteryLimit = 0;
             GameCcd = Math.Max(0, Math.Min(16, GameCcd));
+            StandbyAfterGameMinutes = Math.Max(1, Math.Min(60, StandbyAfterGameMinutes));
+            StandbyIdleMinutes = Math.Max(1, Math.Min(240, StandbyIdleMinutes));
+            StandbyLeastMb = Math.Max(256, Math.Min(1048576, StandbyLeastMb));
+            StandbyFreeBelowMb = Math.Max(128, Math.Min(1048576, StandbyFreeBelowMb));
             FpsOverlayCorner = Math.Max(0, Math.Min(3, FpsOverlayCorner));
             OptimalBrightness = Math.Max(-1, Math.Min(2, OptimalBrightness));
             ChargeLimitPercent = Math.Max(60, Math.Min(80, ChargeLimitPercent));

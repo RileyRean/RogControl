@@ -385,6 +385,9 @@ namespace RogControl.Services
             }
             catch (Exception ex) { StageFailed("optimal brightness and lid", ex); }
 
+            try { await Task.Run(() => StandbyMemory.Tick(this, dry)); }
+            catch (Exception ex) { StageFailed("standby memory", ex); }
+
             try { ChargeStatus = SystemCheck.Now.Asus == Support.No ? "The charge limit needs an ASUS laptop" : Charge.Tick(Battery, s, Acpi, dry); }
             catch (Exception ex) { StageFailed("charge limit", ex); }
 

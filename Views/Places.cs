@@ -11,7 +11,7 @@ namespace RogControl
     //   Home
     //   Automation
     //   Tuning:   Fans, Processor, NVIDIA GPU, Core tests, Safety (by part of the laptop, not by kind of setting)
-    //   Laptop:   Screen and graphics, Battery and sleep, Keyboard, System
+    //   Laptop:   Screen and graphics, Battery and sleep, Keyboard, Memory, System
     //   History:  Graphs, CPU cores
     //   Settings: App, Profiles, Updates, When something is wrong, Undo
     // Texts in other files name these places, so a renamed place or tab needs those texts and Services/LocSk.cs changed too.
@@ -57,6 +57,7 @@ namespace RogControl
                 Pair("Keyboard",
                     Column("Lighting", () => Needs(KeyboardCard(w), c => c.Lighting)),
                     Column("Keys", () => Needs(new FnKeysCard(w), c => c.Asus), () => new SpecialKeysCard(w))),
+                Page("Memory", () => new StandbyCard(w), () => new MemoryMapCard(w)),
                 Pair("System",
                     Column("Lights and sound", () => Needs(new FirmwareExtrasCard(w, FirmwareExtrasCard.Part.LightsAndSound), c => SupportRules.Any(c.StatusLed, c.BootSound))),
                     Column("Services", () => Needs(new AsusServicesCard(w), c => c.Asus))));

@@ -48,6 +48,8 @@
     <Compile Include="../Services/ProcessPattern.cs" Link="Product/ProcessPattern.cs" />
     <Compile Include="../Services/PlFile.cs" Link="Product/PlFile.cs" />
     <Compile Include="../Services/PendingChanges.cs" Link="Product/PendingChanges.cs" />
+    <Compile Include="../Services/StandbyRules.cs" Link="Product/StandbyRules.cs" />
+    <Compile Include="../Services/MemoryMapRules.cs" Link="Product/MemoryMapRules.cs" />
     <Compile Include="../Services/SupportRules.cs" Link="Product/SupportRules.cs" />
     <Compile Include="../Services/TempFilter.cs" Link="Product/TempFilter.cs" />
   </ItemGroup>
