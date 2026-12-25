@@ -99,5 +99,25 @@ namespace RogControl.Services
         public const string CoreOffsetName = "NVIDIA core clock offset", MemoryOffsetName = "NVIDIA memory clock offset";
         static readonly Regex Raised = new Regex("(" + CoreOffsetName + "|" + MemoryOffsetName + ") [1-9]");
         public static bool GpuClockRaised(string values) { return Raised.IsMatch(values ?? ""); }
+
+        // The same for the undervolt curve, which GpuCurveService names like this.
+        public const string GpuCurveName = "NVIDIA GPU curve";
+        public static bool HasGpuCurve(string values) { return (values ?? "").Contains(GpuCurveName); }
+
+        // Only the raised offsets of the values in words, "" when there are none.
+        static readonly Regex Offset = new Regex("(" + CoreOffsetName + "|" + MemoryOffsetName + ") -?[0-9]+ MHz");
+        public static string RaisedClocks(string values) { return string.Join(", ", Offset.Matches(values ?? "").Cast<Match>().Select(m => m.Value).Where(GpuClockRaised)); }
+        // The values in words after the offsets went back to 0.
+        public static string WithoutClocks(string values) { return string.Join(", ", (values ?? "").Split(new[] { ", " }, StringSplitOptions.RemoveEmptyEntries).Where(v => !Offset.IsMatch(v))); }
+
+        // A raised offset runs the GPU faster than the factory tested at every voltage, so it needs the box about the risk and the
+        // crash guard. A lowered one is always allowed.
+        public static bool ClockHeld(string key, int mhz, bool ack, bool crashGuard) { return (key == "NV_Core" || key == "NV_Mem") && mhz > 0 && !(ack && crashGuard); }
+
+        // Whether a power plan was deleted. list: the answer of 'powercfg /list', which holds every plan's number.
+        public static bool PlanGone(string list, string plan)
+        {
+            return Regex.IsMatch(list ?? "", "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-") && list.IndexOf(plan, StringComparison.OrdinalIgnoreCase) < 0;
+        }
     }
 }

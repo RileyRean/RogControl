@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 namespace RogControl.Services
 {
     // Decisions that depend on which PC RogControl runs on, without Windows or hardware calls, so the tests can run them for
-    // hardware nobody here owns. The values for the ASUS ROG G614PW (Ryzen 9 9955HX) are fixed by Tests/HardwareRulesTests.cs.
+    // hardware nobody here owns. The values for the ASUS ROG G614PW (Ryzen 9 8940HX) are fixed by Tests/HardwareRulesTests.cs.
 
     // What kind of core a physical core is. Standard: every core of the processor is the same kind (or it is not known).
     public enum CoreKind { Standard, Performance, Efficient, LowPower }
@@ -58,6 +58,24 @@ namespace RogControl.Services
         }
     }
 
+    // The CPPC performance value that stands for a core's maximum boost clock (clock = nominal clock x this / nominal value).
+    // Where the cores report different 'highest' values, those rank the cores and are no clock. As Linux does it
+    // (arch/x86/kernel/acpi/cppc.c, amd_get_effective_highest_perf).
+    public static class BoostPerf
+    {
+        const int Ranked = 166, Performance = 196;
+
+        // family, model: from CPUID, with the extended parts. allHighest: the values of every core that answered.
+        public static int Of(int family, int model, CoreKind kind, int highest, IEnumerable<int> allHighest)
+        {
+            if (allHighest.Distinct().Count() < 2) return highest;
+            if (family == 0x19 && model >= 0x70 && model <= 0x7F) return Performance; // Phoenix, Hawk Point
+            if (kind == CoreKind.Standard) return Ranked;
+            bool zen5 = family == 0x1A && (model < 0x30 || (model >= 0x40 && model < 0x50) || (model >= 0x60 && model < 0x80));
+            return zen5 && kind == CoreKind.Performance ? Performance : highest;
+        }
+    }
+
     // The highest CPU power limits (watts) RogControl offers and sends: Universal x86 Tuning Utility's highest preset
     // ('Extreme', Scripts/PremadePresets.cs) for the kind of processor.
     public struct SmuCeiling
@@ -70,7 +88,7 @@ namespace RogControl.Services
 
     public static class SmuCeilings
     {
-        // Dragon Range and Fire Range (the G614PW), and what RogControl offered on every processor before.
+        // Dragon Range (the G614PW) and Fire Range, and what RogControl offered on every processor before.
         public static readonly SmuCeiling Hx = new SmuCeiling(125, 125, 145);
 
         // codeName: the PawnIO RyzenSMU module's number (RyzenSmu.CodeNameText). A name that is not recognised gets the lowest

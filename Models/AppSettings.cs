@@ -9,6 +9,13 @@ namespace RogControl.Models
         public int Percent { get; set; }
     }
 
+    // One point of the GPU undervolt curve: at Mv the GPU may run Mhz.
+    public class GpuCurvePoint
+    {
+        public int Mv { get; set; }
+        public int Mhz { get; set; }
+    }
+
     public class AppSettings
     {
         public int SettingsVersion { get; set; } = 0;
@@ -72,7 +79,7 @@ namespace RogControl.Models
 
         // Curve Optimizer undervolt through the AMD SMU (built in, see Services/RyzenSmu.cs).
         // Only zero or negative offsets are ever stored or sent; the upper limit is fixed at 0. The lowest is -50 (the usual Curve
-        // Optimizer range on Ryzen 9000, where UXTU stops), or -100 when the user opts in with UvExtendedRange.
+        // Optimizer range on Ryzen 7000, 8000HX and 9000, where UXTU stops), or -100 when the user opts in with UvExtendedRange.
         public const int UvHardFloor = -100;
         public int UvFloor { get { return UvExtendedRange ? UvHardFloor : -50; } }
         // Allows offsets below -50. A safety switch like UvAck: never taken from a profile.
@@ -92,6 +99,14 @@ namespace RogControl.Models
         public int UvStartDelayMinutes { get; set; } = 5;
         // Safety: after the PC went down while undervolt or limits were active, apply nothing automatically until the user confirms.
         public bool UvCrashGuard { get; set; } = true;
+
+        // Undervolt curve of the NVIDIA GPU (Services/GpuCurveService.cs). GpuCurveAck is the risk box, never taken from a profile.
+        public bool GpuCurveAck { get; set; } = false;
+        public bool GpuCurveEnabled { get; set; } = false;
+        public List<GpuCurvePoint> GpuCurve { get; set; } = new List<GpuCurvePoint>();
+
+        // The risk box for raised NVIDIA clock offsets (Tuning, Power limits). Never taken from a profile.
+        public bool GpuClockAck { get; set; } = false;
 
         // Updates from GitHub Releases. UpdateMode is "off" or "timer"; UpdateUnit is hours, days, weeks or months.
         public string UpdateMode { get; set; } = "off";
@@ -218,6 +233,8 @@ namespace RogControl.Models
             if (HeavyProcesses == null) HeavyProcesses = new List<string>();
             if (InstallProcesses == null) InstallProcesses = new List<string>();
             if (SavedColors == null) SavedColors = new List<string>();
+            // A damaged GPU curve is not repaired: guessed points could be too fast.
+            if (GpuCurve == null || GpuCurve.Contains(null)) GpuCurve = new List<GpuCurvePoint>();
             if (CpuFanCurve == null || CpuFanCurve.Count < 2) CpuFanCurve = DefaultCurve();
             if (GpuFanCurve == null || GpuFanCurve.Count < 2) GpuFanCurve = DefaultCurve();
             if (MidFanCurve == null || MidFanCurve.Count < 2) MidFanCurve = DefaultCurve();

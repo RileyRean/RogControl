@@ -35,6 +35,20 @@ namespace RogControl.Tests
             Assert.Equal(cause, Judge(Boot(Start), Dirty(Start.AddSeconds(4), code)).Cause);
         }
 
+        // The shape of 'wevtutil qe /f:xml'; the data of these events as people quote them, not read from a real log yet.
+        [Theory]
+        [InlineData("Display", 4101, "<Data>nvlddmkm</Data><Data></Data>", true)]
+        [InlineData("Display", 4101, "<Data>amdkmdag</Data>", false)]
+        [InlineData("nvlddmkm", 153, "<Data>\\Device\\Video3</Data><Data>Resetting TDR occurred on GPUID:100</Data>", true)]
+        [InlineData("nvlddmkm", 153, "<Data>\\Device\\Video3</Data><Data>Error occurred on GPUID: 100</Data>", false)]
+        [InlineData("nvlddmkm", 14, "<Data>TDR</Data>", false)]
+        public void NvidiaRestart_IsRecognised(string provider, int id, string data, bool restart)
+        {
+            string xml = "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='" + provider + "'/><EventID Qualifiers='0'>" + id
+                + "</EventID><TimeCreated SystemTime='2026-12-20T18:00:00.0000000Z'/></System><EventData>" + data + "</EventData></Event>";
+            Assert.Equal(restart, CrashRules.IsNvidiaRestart(Assert.Single(CrashRules.Parse(xml))));
+        }
+
         [Fact]
         public void ProcessorError_OutweighsAGraphicsBlueScreen()
         {

@@ -144,7 +144,7 @@ namespace RogControl
             _limits = Ui.Advanced(Ui.Stack(
                 Ui.Row("Lowest allowed offset (every value is clamped to it; default -30)", _min),
                 _extended,
-                Ui.Note("Never below -50 unless the box above is ticked. -50 is the usual lowest Curve Optimizer value on Ryzen 9000 and where Universal x86 Tuning Utility stops (G-Helper stops at -40 by default). Lower values are sent as typed; the CPU may limit them itself, so use 'Read from CPU' to see what it took. Each step this low is a real crash risk: test with the crash guard on and without 'Apply automatically at start'.")),
+                Ui.Note("Never below -50 unless the box above is ticked. -50 is the usual lowest Curve Optimizer value on Ryzen 7000, 8000HX and 9000, and where Universal x86 Tuning Utility stops (G-Helper stops at -40 by default). Lower values are sent as typed; the CPU may limit them itself, so use 'Read from CPU' to see what it took. Each step this low is a real crash risk: test with the crash guard on and without 'Apply automatically at start'.")),
                 "Lowest offset and extended range");
             _extended.Click += (s, a) =>
             {

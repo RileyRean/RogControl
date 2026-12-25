@@ -79,6 +79,12 @@ namespace RogControl.Services
                 // Reset reports refusals and SMU errors as text: the crash guard's record of active values tells whether 0 arrived.
                 if (TuningGuard.CurveActive) allOk = false;
             }
+            if (TuningGuard.GpuCurveActive)
+            {
+                bool gpu = e.GpuCurve.TakeBackNow();
+                lines.Add("NVIDIA GPU undervolt curve back to stock: " + Mark(gpu));
+                allOk &= gpu;
+            }
             // The crash-guard marker goes only when every step above worked and nothing RogControl sent is still active
             // (power limits stay until the next restart, so after limits were sent it stays until then).
             if (allOk && TuningGuard.DisarmIfIdle()) lines.Add("Crash guard marker: removed (nothing RogControl sent is active any more).");

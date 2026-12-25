@@ -101,6 +101,8 @@ namespace RogControl.Services
             I("Mid fan", s => OnOff(s.MidFanEnabled), "MidFanEnabled"),
             I("Mid fan follows", s => s.MidFanSource == "gpu" ? "GPU" : s.MidFanSource == "max" ? "Higher of CPU and GPU" : "CPU", "MidFanSource"),
             I("Mid fan curve", s => Curve(s.MidFanCurve), "MidFanCurve"),
+            I("GPU undervolt curve", s => OnOff(s.GpuCurveEnabled), "GpuCurveEnabled"),
+            I("Points of the GPU undervolt curve", s => Curve(s.GpuCurve), "GpuCurve"),
             I("Keyboard lighting", s => OnOff(s.KeyboardLightingEnabled), "KeyboardLightingEnabled"),
             I("Keyboard colour", s => "#" + s.KeyboardR.ToString("X2") + s.KeyboardG.ToString("X2") + s.KeyboardB.ToString("X2"), "KeyboardR", "KeyboardG", "KeyboardB"),
             I("Keyboard effect", s => Cap(s.KeyboardLightingMode), "KeyboardLightingMode"),
@@ -182,6 +184,8 @@ namespace RogControl.Services
             if (a == null || b == null) return false;
             var fa = a as FanPoint; var fb = b as FanPoint;
             if (fa != null && fb != null) return fa.Temp == fb.Temp && fa.Percent == fb.Percent;
+            var ga = a as GpuCurvePoint; var gb = b as GpuCurvePoint;
+            if (ga != null && gb != null) return ga.Mv == gb.Mv && ga.Mhz == gb.Mhz;
             if (a is string || !(a is IList) || !(b is IList)) return a.Equals(b);
             var la = (IList)a; var lb = (IList)b;
             if (la.Count != lb.Count) return false;
@@ -199,6 +203,12 @@ namespace RogControl.Services
         {
             if (c == null || c.Count == 0) return "";
             return c.Count + " points, " + c[0].Percent + " to " + c[c.Count - 1].Percent + " %";
+        }
+
+        static string Curve(List<GpuCurvePoint> c)
+        {
+            if (c == null || c.Count == 0) return "None";
+            return c.Count + " points, up to " + c[c.Count - 1].Mhz + " MHz at " + c[c.Count - 1].Mv + " mV";
         }
 
         static readonly string[] BoostNames = { "Disabled", "Enabled", "Aggressive", "Efficient enabled", "Efficient aggressive" };

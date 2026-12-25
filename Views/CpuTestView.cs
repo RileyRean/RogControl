@@ -103,7 +103,7 @@ namespace RogControl
         readonly TextTable _tuneTable = new TextTable("Core", "CCD", "Last passed", "Testing now", "Tests", "Result", "Notes");
         readonly TextBox _tuneLog = new TextBox { Height = 160, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, FontFamily = Ui.Mono, Margin = new Thickness(0, 6, 0, 0) };
         readonly Button _start = new Button { Content = "Start" }, _stop = new Button { Content = "Stop" }, _continue = new Button { Content = "Continue" }, _use = new Button { Content = "Use these results" }, _clear = new Button { Content = "Clear" };
-        readonly TextTable _quality = new TextTable("Core", "CCD", "CPPC highest", "Chip rank", "Max clock (fused)", "Windows preferred", "1-core test max", "Curve Optimizer result", "");
+        readonly TextTable _quality = new TextTable("Core", "CCD", "CPPC highest", "Chip rank", "Max clock (estimated)", "Windows preferred", "1-core test max", "Curve Optimizer result", "");
         readonly TextBlock _qualityNote = Ui.Status();
         readonly Button _qualityBtn = new Button { Content = "Read from the CPU again" };
         readonly TextBox _extendFloor = Ui.Number();
@@ -197,7 +197,7 @@ namespace RogControl
                 Ui.Title("Chip quality", _qualityBtn),
                 Ui.Note("Every core's factory-fused 'highest performance' value, read straight from the processor: a higher value means a better core that boosts higher."),
                 _quality,
-                Ui.Advanced(Ui.Note("The value comes from the CPPC capabilities (MSR 0xC00102B0), the same value AMD's preferred-core order and Linux's amd-pstate driver use; nominal clock x highest / nominal gives the core's maximum boost clock. Next to it: Windows' preferred-core order, the clock each core held in the single-core boost test, and how far each core went in the Curve Optimizer test. Good cores often take less undervolt, not more - the Curve Optimizer test is what really tells."),
+                Ui.Advanced(Ui.Note("The value comes from the CPPC capabilities (MSR 0xC00102B0), the same value AMD's preferred-core order and Linux's amd-pstate driver use; where it only ranks the cores, the estimated maximum clock is the same for all of them. Next to it: Windows' preferred-core order, the clock each core held in the single-core boost test, and how far each core went in the Curve Optimizer test. Good cores often take less undervolt, not more - the Curve Optimizer test is what really tells."),
                     "How to read this table"),
                 _qualityNote)));
             _qualityBtn.Click += (s, a) => ReadQuality();
