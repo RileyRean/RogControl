@@ -191,6 +191,87 @@ namespace RogControl.Services
             catch (Exception ex) { return "CPU boost: failed (" + ex.Message + ")"; }
         }
 
+        // ---------- the boost comparison (Services/BoostTest.cs) ----------
+        // The values from right before it, in their own file until they are back: a crash or a killed process during the
+        // comparison must not leave boost switched off, and must not end up in the snapshot above.
+
+        static string TestPath { get { return System.IO.Path.Combine(Log.Dir, "boost-test.json"); } }
+
+        // False when Windows gives no values: then nothing may be changed.
+        public static bool BeginTest()
+        {
+            lock (Gate)
+            {
+                var v = new Dictionary<string, int[]>();
+                // Writing the same value back shows which schemes take one (OVERLAY_SCHEME_NONE may not).
+                foreach (var sch in Schemes) { var x = Read(sch); if (x != null && Write(sch, x[0], x[1])) v[sch] = x; }
+                if (!v.ContainsKey("SCHEME_CURRENT")) return false;
+                Directory.CreateDirectory(Log.Dir);
+                ConfigService.WriteAtomic(TestPath, JsonSerializer.Serialize(v));
+                return true;
+            }
+        }
+
+        // Writes only where BeginTest could read and write a value, so that everything can be put back.
+        public static bool SetTest(int mode)
+        {
+            lock (Gate)
+            {
+                var v = LoadTest();
+                if (v == null) return false;
+                foreach (var sch in v.Keys) Write(sch, mode, mode);
+                string o;
+                Proc.Run("powercfg", "/setactive SCHEME_CURRENT", out o);
+            }
+            return TestHolds(mode);
+        }
+
+        public static bool TestHolds(int mode)
+        {
+            lock (Gate)
+            {
+                var v = LoadTest();
+                if (v == null) return false;
+                foreach (var sch in v.Keys) { var x = Read(sch); if (x == null || x[0] != mode || x[1] != mode) return false; }
+                return true;
+            }
+        }
+
+        static Dictionary<string, int[]> LoadTest()
+        {
+            return File.Exists(TestPath) ? JsonSerializer.Deserialize<Dictionary<string, int[]>>(File.ReadAllText(TestPath)) : null;
+        }
+
+        // Puts the values back; does nothing when that is done already. Also in dry run: it only undoes RogControl's own change
+        // (AI_README rule 3). The file stays when a write fails, for another try at the next start.
+        public static void EndTest()
+        {
+            lock (Gate)
+            {
+                try
+                {
+                    var v = LoadTest();
+                    if (v == null) return;
+                    int fail = 0;
+                    foreach (var kv in v) if (kv.Value == null || kv.Value.Length < 2 || !Write(kv.Key, kv.Value[0], kv.Value[1])) fail++;
+                    string o;
+                    Proc.Run("powercfg", "/setactive SCHEME_CURRENT", out o);
+                    if (fail == 0) File.Delete(TestPath);
+                    if (fail == 0) Log.Info("CPU boost comparison: the boost values from before are back");
+                    else Log.Warn("CPU boost comparison: " + fail + " boost value(s) could not be put back. The tray item 'Reset CPU boost to Enabled' sets them to Enabled.");
+                }
+                catch (Exception ex) { Log.Warn("CPU boost comparison: the boost values could not be put back: " + ex.Message); }
+            }
+        }
+
+        // At start, before SnapshotIfNeeded: the last session ended during a comparison.
+        public static void RecoverTest()
+        {
+            if (!File.Exists(TestPath)) return;
+            Log.Info("RogControl ended during a CPU boost comparison; putting the boost values from before back");
+            EndTest();
+        }
+
         // Sets boost to Enabled (1) in the active plan and in every power mode. Used by the tray item.
         public static string ResetToEnabled(bool dry)
         {

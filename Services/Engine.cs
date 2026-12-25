@@ -96,6 +96,7 @@ namespace RogControl.Services
             }
             Acpi.TryOpen();
             FnKeyService.ApplyLater(Settings, Acpi, "at start");
+            BoostGuard.RecoverTest();
             BoostGuard.SnapshotIfNeeded();
             // Stopped for Eco by a session that did not end normally, and the GPU is on.
             if (Acpi.IsOpen && Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) != 1) NvidiaServices.StartAgainSoon();

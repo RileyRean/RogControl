@@ -112,6 +112,9 @@ namespace RogControl.Services
         volatile bool _stop;
         volatile string _error;
         long _beat;
+        long _rounds;
+        // Finished pieces of work since Start; with lightOnly every piece is the same size.
+        public long Rounds { get { return Interlocked.Read(ref _rounds); } }
 
         // force: work the references out again (the Curve Optimizer tester does it right after setting every core to 0).
         public static void Prepare(bool force = false)
@@ -136,17 +139,23 @@ namespace RogControl.Services
         }
 
         // False when Windows refused the mask (then the thread would run on any core and test the wrong one).
-        static bool Pin(int cpu)
+        internal static bool Pin(int cpu)
         {
             Thread.BeginThreadAffinity();
             return Native.SetThreadAffinityMask(Native.GetCurrentThread(), new UIntPtr(1UL << cpu)) != UIntPtr.Zero;
         }
 
         // Integer: multiply, rotate and xor in registers; about 100 ms on a fast core.
-        static ulong IntChunk(ulong seed)
+        static ulong IntChunk(ulong seed) { return IntWork(seed, 40_000_000); }
+
+        // A few milliseconds of the same integer work, for timing how fast a core gets going (CoreTuner.ShortTasks).
+        static ulong _sink;
+        internal static void SmallTask() { _sink = IntWork(7, 4_000_000); }
+
+        static ulong IntWork(ulong seed, int rounds)
         {
             ulong h = seed * 0x9E3779B97F4A7C15UL, k = 0xC2B2AE3D27D4EB4FUL;
-            for (int i = 0; i < 40_000_000; i++)
+            for (int i = 0; i < rounds; i++)
             {
                 h ^= k; h *= 0xFF51AFD7ED558CCDUL; h = (h << 31) | (h >> 33); k += h ^ (ulong)i;
             }
@@ -243,6 +252,7 @@ namespace RogControl.Services
                         phase.Restart();
                     }
                     Interlocked.Exchange(ref _beat, Stopwatch.GetTimestamp());
+                    Interlocked.Increment(ref _rounds);
                     step++;
                 }
             }

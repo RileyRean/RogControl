@@ -125,6 +125,9 @@ namespace RogControl.Services
                 p.Max = s.PerformanceMaxCpuPercent; p.Epp = s.PerformanceEpp;
                 p.Mhz = s.PerformanceMaxMhz; p.MinCores = s.PerformanceMinCores; p.MaxCores = s.PerformanceMaxCores;
             }
+            // The boost comparison measures one mode after the other (Services/BoostTest.cs).
+            int test = CoreTuner.BoostUnderTest;
+            if (test >= 0) { p.WriteBoost = true; p.Boost = test; }
             p.Boost = Math.Max(0, Math.Min(6, p.Boost));
             p.Max = Math.Max(5, Math.Min(100, p.Max));
             p.Epp = Math.Max(0, Math.Min(100, p.Epp));
