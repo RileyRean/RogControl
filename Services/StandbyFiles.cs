@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace RogControl.Services
 {
-    // Which cached files may be dropped while a game runs: big ones that belong to something else. What the game could want
+    // Which cached files are a closed game's, and which may be dropped while a game runs: big ones that belong to something else. What the game could want
     // stays: its own folder, Windows, drivers, the data and settings of programs (games keep saves, shaders and mods there) and
     // Steam's workshop and shader folders. A wrong guess costs one more read from the drive, nothing else. Pure, so Tests/StandbyFilesTests.cs can run it.
     public static class StandbyFiles
@@ -49,6 +49,18 @@ namespace RogControl.Services
             return files.Where(f => f.Bytes >= LeastBytes && MayGo(f.Path, roots, folders)).OrderByDescending(f => f.Bytes).Take(Most).ToList();
         }
 
+        // A game that was closed: every file below its folder, down to 1 MB. roots come from Root.
+        public const long LeastClosedBytes = 1024 * 1024;
+        public static List<MapFile> OfGames(IEnumerable<MapFile> files, ICollection<string> roots)
+        {
+            // A program of Windows that the user listed as a game does not take Windows along.
+            var own = roots.Where(r => !Is(NameOf(r), "Windows")).ToList();
+            return files.Where(f => f.Bytes >= LeastClosedBytes && own.Any(r => f.Path.StartsWith(r, StringComparison.OrdinalIgnoreCase))).OrderByDescending(f => f.Bytes).Take(Most).ToList();
+        }
+
+        // "ELDEN RING" for D:\SteamLibrary\steamapps\common\ELDEN RING\
+        public static string NameOf(string root) { string r = root.TrimEnd('\\'); return r.Substring(r.LastIndexOf('\\') + 1); }
+
         public static bool MayGo(string path, ICollection<string> roots, IEnumerable<string> gameFolders)
         {
             if (!Full(path) || roots.Any(r => path.StartsWith(r, StringComparison.OrdinalIgnoreCase))) return false;
@@ -56,7 +68,7 @@ namespace RogControl.Services
             // A file in the top folder of a drive: the page file, for one.
             if (p.Length < 3 || p[1].StartsWith("$", StringComparison.Ordinal)) return false;
             // The same game can have a folder in a second library.
-            var names = roots.Select(r => r.TrimEnd('\\')).Select(r => r.Substring(r.LastIndexOf('\\') + 1)).ToList();
+            var names = roots.Select(NameOf).ToList();
             if (p.Skip(1).Take(p.Length - 2).Any(x => Any(names, x) || Any(Personal, x))) return false;
             // Program code in use is not dropped this way, and code of closed programs is small.
             if (Any(Code, Path.GetExtension(p[p.Length - 1]))) return false;

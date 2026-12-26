@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Win32.SafeHandles;
+using RogControl.Models;
 
 namespace RogControl.Services
 {
@@ -100,7 +101,16 @@ namespace RogControl.Services
             StandbyClean what;
             string why;
             lock (Gate) { what = Rules.Decide(s, now); why = Rules.Why; }
+            Remember(e, s);
             if (what == StandbyClean.None || !m.Ok) return;
+            if (what == StandbyClean.ClosedGame)
+            {
+                var games = Played.ToList();
+                Played.Clear();
+                bool busy = now.Busy;
+                Task.Run(() => CleanClosedGame(e, games, busy, why, dry));
+                return;
+            }
             if (what == StandbyClean.All) { CleanAll(why, dry); return; }
             // The search takes seconds: the engine does not wait for it.
             Task.Run(() =>
@@ -108,6 +118,16 @@ namespace RogControl.Services
                 long freed = CleanNotTheGame(e, why, dry);
                 lock (Gate) Rules.InGameFreed(freed);
             });
+        }
+
+        // The folders of the games seen since the last clean-up after a game. Only Tick touches it.
+        static readonly HashSet<string> Played = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        static void Remember(Engine e, AppSettings s)
+        {
+            if (!s.StandbyClosedGame) Played.Clear();
+            else if (e.Game != null)
+                foreach (var p in e.Games.GamePaths) { string root = StandbyFiles.Root(p, s.ExtraGameFolders); if (root != null) Played.Add(root); }
         }
 
         // 'Clean now': everything, or while a game runs only what is not the game's. Takes a moment, so not the UI thread.
@@ -144,7 +164,7 @@ namespace RogControl.Services
             Say("Last cleaned at {0}: {1} freed.", time, MemoryMapRules.Size(freed << 20));
         }
 
-        // ---------- during a game: only files of other programs ----------
+        // ---------- single files: of a closed game, or during a game those of other programs ----------
 
         const uint ReadData = 0x1, Synchronize = 0x100000, ShareAll = 7, OpenExisting = 3, NoBuffering = 0x20000000, NoRecall = 0x00100000;
 
@@ -163,33 +183,81 @@ namespace RogControl.Services
                 var folders = e.Settings.ExtraGameFolders.ToList();
                 string time = DateTime.Now.ToString("HH:mm");
                 if (!GameKnown(e)) { Unknown(time, why); return 0; }
-                var map = MemoryMap.Scan(folders, true).GetAwaiter().GetResult();
-                if (map.Error != null || map.NoNames)
-                {
-                    Log.Warn("Standby memory (" + why + "): the cached files could not be listed, nothing cleaned");
-                    Say("{0}: Windows did not say which files are in memory, so nothing was cleaned.", time);
-                    return 0;
-                }
+                var cached = Cached(folders, why, time);
+                if (cached == null) return 0;
                 // Asked again, because another game may have started during the search.
                 if (!GameKnown(e)) { Unknown(time, why); return 0; }
-                var files = StandbyFiles.Pick(map.Files, e.Games.GamePaths, folders);
-                string list = files.Count + " files, " + (files.Sum(f => f.Bytes) >> 20) + " MB" + (files.Count == 0 ? "" : ", the biggest: " + string.Join(" | ", files.Take(5).Select(f => f.Path)));
-                if (dry)
-                {
-                    Log.Info("[DRYRUN] Would drop files of other programs from standby memory (" + why + "): " + list);
-                    Say("{0}: dry run is on, so nothing was cleaned.", time);
-                    return 0;
-                }
-                var before = Read();
-                int refused = files.Count(f => !Drop(f.Path));
-                var after = Read();
-                long freed = files.Count == 0 ? 0 : Math.Max(0, before.StandbyMb - after.StandbyMb);
-                Log.Info("Standby memory cleaned (" + why + "): " + freed + " MB; " + list + "; " + refused + " could not be opened; standby " + before.StandbyMb + " -> " + after.StandbyMb + " MB, free " + before.FreeMb + " -> " + after.FreeMb + " MB");
-                Say("Last cleaned at {0}: {1} freed, the game's files kept.", time, MemoryMapRules.Size(freed << 20));
+                var files = StandbyFiles.Pick(cached, e.Games.GamePaths, folders);
+                long freed = DropAll(files, why, time, dry);
+                if (!dry) Say("Last cleaned at {0}: {1} freed, the game's files kept.", time, MemoryMapRules.Size(freed << 20));
                 return freed;
             }
             catch (Exception ex) { Log.Warn("Cleaning standby memory during a game: " + ex); return 0; }
             finally { Interlocked.Exchange(ref _busy, 0); }
+        }
+
+        // Below this a closed game left nothing worth a word, and a poor result proves nothing.
+        const long WorthMb = 256;
+
+        // Drops the files of the game that was closed. When its folder or the list of cached files is not known, or Windows kept
+        // most of the files, the whole list goes instead, unless something else is working.
+        static void CleanClosedGame(Engine e, List<string> roots, bool busy, string why, bool dry)
+        {
+            if (Interlocked.Exchange(ref _busy, 1) == 1) return;
+            try
+            {
+                string time = DateTime.Now.ToString("HH:mm");
+                bool all = !busy && !dry;
+                var cached = roots.Count == 0 ? null : Cached(e.Settings.ExtraGameFolders.ToList(), why, time);
+                if (cached == null)
+                {
+                    if (roots.Count == 0) Log.Info("Standby memory (" + why + "): the folder of the closed game is not known");
+                    if (all && e.Game == null) CleanAll(why + ", everything", dry);
+                    return;
+                }
+                string name = string.Join(", ", roots.Select(StandbyFiles.NameOf));
+                var files = StandbyFiles.OfGames(cached, roots);
+                long held = files.Sum(f => f.Bytes) >> 20, freed = DropAll(files, why + ", " + name, time, dry);
+                if (dry) return;
+                if (held >= WorthMb && freed < held / 2 && all && e.Game == null)
+                {
+                    Log.Info("Standby memory (" + why + "): Windows kept most of the files, so everything is cleaned");
+                    CleanAll(why + ", everything", dry);
+                    return;
+                }
+                if (files.Count == 0) Say("{0}: {1} was closed and had left nothing in memory.", time, name);
+                else Say("Last cleaned at {0}: {1} freed after {2} was closed.", time, MemoryMapRules.Size(freed << 20), name);
+            }
+            catch (Exception ex) { Log.Warn("Cleaning standby memory after a game: " + ex); }
+            finally { Interlocked.Exchange(ref _busy, 0); }
+        }
+
+        // The cached files, or null when Windows does not list them.
+        static List<MapFile> Cached(List<string> folders, string why, string time)
+        {
+            var map = MemoryMap.Scan(folders, true).GetAwaiter().GetResult();
+            if (map.Error == null && !map.NoNames) return map.Files;
+            Log.Warn("Standby memory (" + why + "): the cached files could not be listed");
+            Say("{0}: Windows did not say which files are in memory, so nothing was cleaned.", time);
+            return null;
+        }
+
+        // Drops the files one by one and returns the MB freed. In dry run it only logs.
+        static long DropAll(List<MapFile> files, string why, string time, bool dry)
+        {
+            string list = files.Count + " files, " + (files.Sum(f => f.Bytes) >> 20) + " MB" + (files.Count == 0 ? "" : ", the biggest: " + string.Join(" | ", files.Take(5).Select(f => f.Path)));
+            if (dry)
+            {
+                Log.Info("[DRYRUN] Would drop files from standby memory (" + why + "): " + list);
+                Say("{0}: dry run is on, so nothing was cleaned.", time);
+                return 0;
+            }
+            var before = Read();
+            int refused = files.Count(f => !Drop(f.Path));
+            var after = Read();
+            long freed = files.Count == 0 ? 0 : Math.Max(0, before.StandbyMb - after.StandbyMb);
+            Log.Info("Standby memory cleaned (" + why + "): " + freed + " MB; " + list + "; " + refused + " could not be opened; standby " + before.StandbyMb + " -> " + after.StandbyMb + " MB, free " + before.FreeMb + " -> " + after.FreeMb + " MB");
+            return freed;
         }
 
         static bool GameKnown(Engine e) { return e.Games.GamePaths.Count > 0 && !e.Games.GamePathMissing; }

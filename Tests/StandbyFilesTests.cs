@@ -101,6 +101,21 @@ namespace RogControl.Tests
         }
 
         [Fact]
+        public void AfterAGame_OnlyThatGamesFilesGo()
+        {
+            var roots = new[] { StandbyFiles.Root(TarkovSteam, Folders), StandbyFiles.Root(@"C:\Windows\System32\game.exe", Folders) };
+            var files = new[]
+            {
+                new MapFile { Path = @"D:\SteamLibrary\steamapps\common\Escape from Tarkov\small.bundle", Bytes = 1 << 20 }, new MapFile { Path = @"d:\steamlibrary\steamapps\common\escape from tarkov\a.bundle", Bytes = 1 << 30 },
+                new MapFile { Path = @"D:\SteamLibrary\steamapps\common\Escape from Tarkov\tiny.txt", Bytes = 1000 }, new MapFile { Path = @"D:\SteamLibrary\steamapps\common\ELDEN RING\a.bdt", Bytes = 1 << 30 },
+                new MapFile { Path = @"C:\Windows\a.bin", Bytes = 1 << 30 }
+            };
+            Assert.Equal(new long[] { 1 << 30, 1 << 20 }, StandbyFiles.OfGames(files, roots).Select(f => f.Bytes));
+            Assert.Equal("Escape from Tarkov", StandbyFiles.NameOf(roots[0]));
+            Assert.Empty(StandbyFiles.OfGames(files, new string[0]));
+        }
+
+        [Fact]
         public void Files_WithSeveralKeysAreAddedUp()
         {
             var c = new MapCount();

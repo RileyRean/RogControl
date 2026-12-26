@@ -254,8 +254,9 @@ namespace RogControl.Models
         public bool EcoCloseGpuApps { get; set; } = false;
 
         // Cleaning standby memory by itself (Services/StandbyRules.cs): after a game, when the PC is not in use, and during a
-        // game (only files of other programs, Services/StandbyFiles.cs). All off by default; the last two also need little free memory.
-        public bool StandbyAfterGame { get; set; } = false;
+        // game (only files of other programs, Services/StandbyFiles.cs). The last two are off by default and need little free memory.
+        // On by default, as the owner asked: it only drops cached copies of the game that was closed.
+        public bool StandbyClosedGame { get; set; } = true;
         public int StandbyAfterGameMinutes { get; set; } = 2;
         public bool StandbyIdle { get; set; } = false;
         public int StandbyIdleMinutes { get; set; } = 10;
