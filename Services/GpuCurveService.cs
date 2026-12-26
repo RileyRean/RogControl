@@ -274,7 +274,14 @@ namespace RogControl.Services
             TuningGuard.GpuCurve(words);
             // The steps drift apart a little with the temperature; without the limit the GPU would use the highest voltage for the
             // few MHz more there (GpuCurveLab).
-            string limit = NvClockRules.LimitAllowed(top) ? NvidiaClocks.SetCurveLimit(top) : "clocks above " + NvClockRules.LimitMax + " MHz cannot be limited";
+            string limit;
+            if (NvClockRules.LimitAllowed(top)) limit = NvidiaClocks.SetCurveLimit(top);
+            else
+            {
+                // The limit of the curve before this one must not stay.
+                limit = NvidiaClocks.SetCurveLimit(null);
+                if (limit == "accepted") limit = "clocks above " + NvClockRules.LimitMax + " MHz cannot be limited";
+            }
             // Before the write, so a clock change on another thread leaves the core offset out and reports that it cleared the curve.
             _cleared = false;
             NvidiaClocks.CurveInUse = true;
