@@ -13,12 +13,15 @@ namespace RogControl.Tests
             return new StandbyNow { At = TimeSpan.FromMinutes(minutes), Game = game, Busy = busy, IdleSeconds = idle * 60, StandbyMb = standby, FreeMb = free };
         }
 
-        static AppSettings All() { return new AppSettings { StandbyAfterGame = true, StandbyIdle = true, StandbyInGame = true }; }
+        static AppSettings All() { return new AppSettings { StandbyClosedGame = true, StandbyIdle = true, StandbyInGame = true }; }
 
         [Fact]
-        public void EverythingIsOffByDefault()
+        public void OnlyTheClosedGameIsOnByDefault()
         {
             var s = new AppSettings();
+            Assert.True(s.StandbyClosedGame);
+            Assert.False(s.StandbyIdle || s.StandbyInGame);
+            s.StandbyClosedGame = false;
             Assert.False(StandbyRules.AnyOn(s));
             var r = new StandbyRules();
             Assert.Equal(StandbyClean.None, r.Decide(s, At(0, game: true)));
@@ -29,43 +32,38 @@ namespace RogControl.Tests
         [Fact]
         public void AfterAGame_CleansOnceAfterTheWait()
         {
-            var s = new AppSettings { StandbyAfterGame = true };
+            var s = new AppSettings { StandbyClosedGame = true };
             var r = new StandbyRules();
             r.Decide(s, At(0, game: true));
             Assert.Equal(StandbyClean.None, r.Decide(s, At(10)));
             Assert.Equal(StandbyClean.None, r.Decide(s, At(11.9)));
-            // Free memory does not matter here.
-            Assert.Equal(StandbyClean.All, r.Decide(s, At(12, free: 20000)));
+            // How much memory is free or can be cleaned does not matter here.
+            Assert.Equal(StandbyClean.ClosedGame, r.Decide(s, At(12, standby: 100, free: 20000)));
             Assert.Equal(StandbyClean.None, r.Decide(s, At(13)));
         }
 
         [Fact]
         public void AfterAGame_AnotherGameStartsTheWaitAgain()
         {
-            var s = new AppSettings { StandbyAfterGame = true };
+            var s = new AppSettings { StandbyClosedGame = true };
             var r = new StandbyRules();
             r.Decide(s, At(0, game: true));
             r.Decide(s, At(1));
             Assert.Equal(StandbyClean.None, r.Decide(s, At(2, game: true)));
             Assert.Equal(StandbyClean.None, r.Decide(s, At(30, game: true)));
             Assert.Equal(StandbyClean.None, r.Decide(s, At(31)));
-            Assert.Equal(StandbyClean.All, r.Decide(s, At(33)));
+            Assert.Equal(StandbyClean.ClosedGame, r.Decide(s, At(33)));
         }
 
         [Fact]
-        public void AfterAGame_WaitsForOtherWork_ButNotForever()
+        public void AfterAGame_DoesNotWaitForOtherWork_AndLeavesTheRestAlone()
         {
-            var s = new AppSettings { StandbyAfterGame = true };
+            var s = new AppSettings { StandbyClosedGame = true, StandbyIdle = true };
             var r = new StandbyRules();
             r.Decide(s, At(0, game: true));
             r.Decide(s, At(1));
-            Assert.Equal(StandbyClean.None, r.Decide(s, At(20, busy: true)));
-            Assert.Equal(StandbyClean.All, r.Decide(s, At(21)));
-
-            r.Decide(s, At(30, game: true));
-            r.Decide(s, At(31));
-            Assert.Equal(StandbyClean.None, r.Decide(s, At(95, busy: true)));
-            Assert.Equal(StandbyClean.None, r.Decide(s, At(96)));
+            Assert.Equal(StandbyClean.ClosedGame, r.Decide(s, At(3, busy: true)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(4, busy: true, idle: 30)));
         }
 
         [Fact]
@@ -91,13 +89,13 @@ namespace RogControl.Tests
             var r = new StandbyRules();
             Assert.Equal(StandbyClean.None, r.Decide(All(), At(0, game: true, free: 4000)));
             Assert.Equal(StandbyClean.None, r.Decide(All(), At(0, game: true, standby: 500)));
-            Assert.Equal(StandbyClean.None, r.Decide(new AppSettings { StandbyAfterGame = true, StandbyIdle = true }, At(0, game: true)));
+            Assert.Equal(StandbyClean.None, r.Decide(new AppSettings { StandbyClosedGame = true, StandbyIdle = true }, At(0, game: true)));
         }
 
         [Fact]
         public void Idle_CleansOncePerBreak()
         {
-            var s = new AppSettings { StandbyIdle = true };
+            var s = new AppSettings { StandbyClosedGame = false, StandbyIdle = true };
             var r = new StandbyRules();
             Assert.Equal(StandbyClean.None, r.Decide(s, At(0, idle: 9)));
             Assert.Equal(StandbyClean.None, r.Decide(s, At(1, idle: 10, busy: true)));
