@@ -126,14 +126,24 @@ namespace RogControl.Tests
         }
 
         [Fact]
-        public void FromStock_RaisesNothing()
+        public void FromStock_HasEveryStepAndRaisesNothing()
         {
             var c = GpuCurveRules.FromStock(Stock());
             Assert.True(GpuCurveRules.Valid(c));
-            Assert.InRange(c.Count, 2, 8);
-            var most = GpuCurveRules.Highest(c, Stock());
-            // Rounding between the points only.
-            Assert.True(most == null || most.OffsetMhz <= 15);
+            Assert.Equal(Stock().Select(p => p.Mv + "," + p.StockMhz), c.Select(p => p.Mv + "," + p.Mhz));
+            Assert.Null(GpuCurveRules.Highest(c, Stock()));
+        }
+
+        [Fact]
+        public void Flatten_CapsTheVoltage()
+        {
+            var c = GpuCurveRules.Suggest(Real(955), GpuCurveRules.Medium);
+            int at = c.FindIndex(p => p.Mv == 860), mhz = c[at].Mhz;
+            GpuCurveRules.Flatten(c, at);
+            Assert.True(GpuCurveRules.Valid(c));
+            Assert.Equal(mhz, GpuCurveRules.Top(c));
+            Assert.Equal(860, GpuCurveRules.Reaches(c, mhz));
+            Assert.True(GpuCurveRules.Allowed(GpuCurveRules.Offsets(c, Real(955).Points), Real(955).Points, mhz));
         }
 
         // ---------- the driver's tables ----------
@@ -174,28 +184,31 @@ namespace RogControl.Tests
         }
 
         [Fact]
-        public void Suggest_KeepsTheSpeedAtALowerVoltage()
+        public void Suggest_CoversTheWholeCurve()
         {
-            foreach (int load in Enumerable.Range(0, 51).Select(i => 850 + i * 5))
+            foreach (int load in Enumerable.Range(0, 71).Select(i => 850 + i * 5))
             {
                 var stock = Real(load);
-                int before = 0, voltage = load;
+                int voltage = load;
                 foreach (int raise in new[] { GpuCurveRules.Careful, GpuCurveRules.Medium, GpuCurveRules.Strong })
                 {
+                    string at = load + " mV, +" + raise;
                     var c = GpuCurveRules.Suggest(stock, raise);
-                    Assert.True(GpuCurveRules.Valid(c), load + " mV, +" + raise);
-                    // The speed of the GPU under load, less the rounding to 5 MHz.
-                    Assert.InRange(stock.Points.Last(p => p.Mv <= load).StockMhz - GpuCurveRules.Top(c), 0, 4);
-                    int most = GpuCurveRules.Highest(c, stock.Points).OffsetMhz;
-                    Assert.InRange(most, before + 1, raise);
-                    before = most;
-                    // Each size needs less voltage than the one before.
-                    Assert.True(c.Last().Mv < voltage, load + " mV, +" + raise);
-                    voltage = c.Last().Mv;
-                    // Below what the scans covered the GPU keeps its own clocks.
+                    Assert.True(GpuCurveRules.Valid(c), at);
+                    // Every step, and the GPU's own highest clock at the end.
+                    Assert.Equal(stock.Points.Select(p => p.Mv), c.Select(p => p.Mv));
+                    Assert.Equal(stock.Points.Last().StockMhz, GpuCurveRules.Top(c));
                     var offsets = GpuCurveRules.Offsets(c, stock.Points);
-                    Assert.All(stock.Points.Where(p => p.Mv < load - 150), p => Assert.True(offsets[p.Slot] <= 0));
-                    Assert.True(GpuCurveRules.Allowed(offsets, stock.Points, GpuCurveRules.Top(c)));
+                    Assert.True(GpuCurveRules.Allowed(offsets, stock.Points, GpuCurveRules.Top(c)), at);
+                    Assert.All(offsets.Values, o => Assert.InRange(o, 0, raise));
+                    // Full where the GPU works, nothing at the ends.
+                    Assert.All(stock.Points.Where(p => p.Mv >= Math.Max(760, load - 150) && p.Mv <= load), p => Assert.InRange(offsets[p.Slot], Math.Min(raise - 4, GpuCurveRules.Top(c) - p.StockMhz), raise));
+                    Assert.Equal(0, offsets[stock.Points[0].Slot]);
+                    Assert.Equal(0, offsets[stock.Points.Last().Slot]);
+                    // The clock under load comes at a lower voltage with each size.
+                    int now = GpuCurveRules.Reaches(c, GpuCurveRules.LoadMhz(stock));
+                    Assert.True(now < voltage, at);
+                    voltage = now;
                 }
             }
         }
@@ -203,10 +216,9 @@ namespace RogControl.Tests
         [Fact]
         public void Suggest_StaysUnderWhatTheScannedCardHeld()
         {
-            var stock = Real(955);
-            var c = GpuCurveRules.Suggest(stock, GpuCurveRules.Strong);
-            var held = new Dictionary<int, int> { { 810, 2505 }, { 835, 2655 }, { 860, 2655 }, { 885, 2730 }, { 910, 2790 }, { 935, 2790 }, { 960, 2790 } };
-            foreach (var h in held) Assert.True(GpuCurveRules.Target(c, h.Key, stock.Points.First(p => p.Mv == h.Key).StockMhz) < h.Value, h.Key + " mV");
+            var c = GpuCurveRules.Suggest(Real(955), GpuCurveRules.Strong);
+            foreach (var h in new Dictionary<int, int> { { 810, 2505 }, { 835, 2655 }, { 860, 2655 }, { 885, 2730 }, { 910, 2790 } })
+                Assert.True(c.First(p => p.Mv == h.Key).Mhz < h.Value, h.Key + " mV");
         }
 
         [Fact]

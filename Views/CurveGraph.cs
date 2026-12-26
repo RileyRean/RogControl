@@ -19,7 +19,13 @@ namespace RogControl
         protected const double Right = 12, Top = 10, Bottom = 22;
         protected readonly double Left;
         const double HitRadius = 10;
-        const int MaxPoints = 16;
+        // Up to this many points they are moved one by one in both directions. A curve with more has one for each step of the
+        // hardware: its points only move up and down and take their neighbours along.
+        const int FewPoints = 16;
+        protected int MaxPoints = FewPoints;
+        bool Dense { get { return Count > FewPoints; } }
+        // The curve when the drag began, so that neighbours go back when the point does.
+        List<Pt> _before;
 
         int _sel = -1, _hover = -1;
         bool _drag;
@@ -72,6 +78,9 @@ namespace RogControl
             Cursor = Cursors.Cross;
             AutomationProperties.SetHelpText(this, help);
         }
+
+        // The chosen point, -1 = none.
+        internal int Selected { get { return _sel < Count ? _sel : -1; } }
 
         protected static Pen Freeze(Pen p) { p.Freeze(); return p; }
 
@@ -142,12 +151,13 @@ namespace RogControl
             Over(dc);
 
             // Points; the chosen one larger with a ring, its value next to it.
-            for (int i = 0; i < cur.Count; i++)
+            foreach (int i in Enumerable.Range(0, cur.Count).OrderBy(i => i == _hover ? 2 : i == _sel ? 1 : 0))
             {
                 var c = new Point(X(cur[i].X), Y(cur[i].Y));
                 bool sel = i == _sel && (IsKeyboardFocused || _drag);
                 bool hov = i == _hover || (i == _sel && _drag);
-                dc.DrawEllipse(color, new Pen(sel || hov ? Ui.Text : UiExtras.Br("#2D3137"), sel ? 2 : 1.5), c, sel || hov ? 6.5 : 5, sel || hov ? 6.5 : 5);
+                double size = sel || hov ? 6.5 : Dense ? 2.5 : 5;
+                dc.DrawEllipse(color, sel || hov || !Dense ? new Pen(sel || hov ? Ui.Text : UiExtras.Br("#2D3137"), sel ? 2 : 1.5) : null, c, size, size);
                 if (sel || hov)
                 {
                     var t = Text(XText(cur[i].X) + ", " + YText(cur[i].Y), Ui.Text);
@@ -194,12 +204,28 @@ namespace RogControl
         bool MoveTo(int i, Pt to)
         {
             if (i < 0 || i >= Count) return false;
+            if (Dense) return MoveUpDown(i, to.Y);
             bool first = i == 0, last = i == Count - 1;
             to = new Pt(Clamp(to.X, first ? XMin : this[i - 1].X + Gap, last ? XMax : this[i + 1].X - Gap),
                 Clamp(to.Y, first || !Rising ? YMin : this[i - 1].Y, last || !Rising ? YMax : this[i + 1].Y));
             if (this[i].X == to.X && this[i].Y == to.Y) return false;
             this[i] = to;
             return true;
+        }
+
+        bool MoveUpDown(int i, int y)
+        {
+            y = Clamp(y, YMin, YMax);
+            bool changed = false;
+            for (int k = 0; k < Count; k++)
+            {
+                var p = _drag && _before != null && _before.Count == Count ? _before[k] : this[k];
+                int to = k == i ? y : !Rising ? p.Y : k < i ? Math.Min(p.Y, y) : Math.Max(p.Y, y);
+                if (this[k].Y == to) continue;
+                this[k] = new Pt(this[k].X, to);
+                changed = true;
+            }
+            return changed;
         }
 
         static int Clamp(int v, int min, int max) { return Math.Max(min, Math.Min(max, v)); }
@@ -240,6 +266,7 @@ namespace RogControl
             if (hit >= 0)
             {
                 _sel = hit;
+                _before = Enumerable.Range(0, Count).Select(i => this[i]).ToList();
                 _drag = CaptureMouse();
                 InvalidateVisual();
             }
@@ -314,12 +341,16 @@ namespace RogControl
             switch (e.Key)
             {
                 case Key.Tab:
-                    // Tab walks through the points; past the last (or before the first) it leaves the graph as usual.
+                    // Tab walks through the points; past the last (or before the first) it leaves the graph as usual. With a point
+                    // for every step it leaves at once, and the arrow keys walk.
+                    if (Dense) return;
                     if (!shift && _sel < Count - 1) { _sel++; Name0(); InvalidateVisual(); e.Handled = true; }
                     else if (shift && _sel > 0) { _sel--; Name0(); InvalidateVisual(); e.Handled = true; }
                     return;
-                case Key.Left: if (MoveTo(_sel, new Pt(p.X - dx, p.Y))) Changed(); break;
-                case Key.Right: if (MoveTo(_sel, new Pt(p.X + dx, p.Y))) Changed(); break;
+                case Key.Left: case Key.Right:
+                    if (Dense) { _sel = Clamp(_sel + (e.Key == Key.Left ? -1 : 1) * (shift ? 5 : 1), 0, Count - 1); Name0(); InvalidateVisual(); }
+                    else if (MoveTo(_sel, new Pt(p.X + (e.Key == Key.Left ? -dx : dx), p.Y))) Changed();
+                    break;
                 case Key.Up: if (MoveTo(_sel, new Pt(p.X, p.Y + dy))) Changed(); break;
                 case Key.Down: if (MoveTo(_sel, new Pt(p.X, p.Y - dy))) Changed(); break;
                 case Key.Home: _sel = 0; Name0(); InvalidateVisual(); break;
