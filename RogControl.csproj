@@ -30,8 +30,8 @@
     <EmbeddedResource Include="Assets\PawnIO\IntelMSR.bin" LogicalName="RogControl.IntelMSR.bin" />
     </ItemGroup>
     <ItemGroup>
-    <!-- The standby memory cleaner, shared with its standalone app (External/StandbyMemory/README.md) -->
-    <Compile Include="External\StandbyMemory\Core\*.cs" />
+    <!-- The standby memory cleaner, shared with its standalone app Memzerro (a git submodule) -->
+    <Compile Include="External\Memzerro\Core\*.cs" />
     </ItemGroup>
     <ItemGroup>
       <PackageReference Include="System.Management" Version="10.0.15" />
@@ -41,4 +41,7 @@
          and the updater refuse a program folder with folders they do not know. -->
     <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="3.2.3" ExcludeAssets="build;buildTransitive" />
     </ItemGroup>
+  <Target Name="CheckMemzerro" BeforeTargets="CoreCompile" Condition="!Exists('External\Memzerro\Core\StandbyMemory.cs')">
+    <Error Text="External\Memzerro is empty. Run: git submodule update --init" />
+  </Target>
 </Project>

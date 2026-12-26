@@ -53,7 +53,7 @@
     <Compile Include="../Services/SupportRules.cs" Link="Product/SupportRules.cs" />
     <Compile Include="../Services/TuneRules.cs" Link="Product/TuneRules.cs" />
     <Compile Include="../Services/TempFilter.cs" Link="Product/TempFilter.cs" />
-    <Compile Include="../External/StandbyMemory/Core/*.cs" LinkBase="Product/StandbyMemory" />
-    <Compile Include="../External/StandbyMemory/Tests/*.cs" LinkBase="StandbyMemory" />
+    <Compile Include="../External/Memzerro/Core/*.cs" LinkBase="Product/StandbyMemory" />
+    <Compile Include="../External/Memzerro/Tests/*.cs" LinkBase="StandbyMemory" />
   </ItemGroup>
 </Project>

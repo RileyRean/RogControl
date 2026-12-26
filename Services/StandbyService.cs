@@ -3,7 +3,7 @@ using StandbyCore;
 
 namespace RogControl.Services
 {
-    // Connects the shared standby memory cleaner (External/StandbyMemory) to the Engine: its settings, games, load and log.
+    // Connects the shared standby memory cleaner (External/Memzerro) to the Engine: its settings, games, load and log.
     public static class StandbyService
     {
         // Before the first use of the cleaner, or its log lines are lost.

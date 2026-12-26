@@ -503,6 +503,7 @@ Install the .NET 10 SDK. Open `RogControl.csproj` (the app) in Visual Studio 202
 
 ## Development
 - Tests: `dotnet test Tests/RogControl.Tests.csproj`. They cover the Curve Optimizer encoding and refusals, settings clean-up, SMU limit ranges, process name patterns and the temperature filter, and check that the safety checks in the CPU code still run in order. They run on any OS (plain .NET 10, no WPF).
+- The standby memory cleaner is shared with [Memzerro](https://github.com/RileyRean/Memzerro), a git submodule in `External/Memzerro`. Clone with `git clone --recurse-submodules`, or run `git submodule update --init` in an existing copy; without it the build stops with a message.
 - The app also compiles on Linux (it does not run there): `dotnet build RogControl.csproj -p:EnableWindowsTargeting=true`.
 - `RogControl.Autostart.exe` (`Autostart/autostart.c`) is built by the release workflow with the Visual C++ compiler; a local build works without it.
 

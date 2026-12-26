@@ -1,0 +1,4 @@
+[submodule "External/Memzerro"]
+	path = External/Memzerro
+	url = https://github.com/RileyRean/Memzerro
+	branch = main

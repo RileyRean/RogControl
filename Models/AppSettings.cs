@@ -253,7 +253,7 @@ namespace RogControl.Models
         public bool EcoStopNvServices { get; set; } = false;
         public bool EcoCloseGpuApps { get; set; } = false;
 
-        // Cleaning standby memory by itself (External/StandbyMemory/Core/StandbyRules.cs): after a game, when the PC is not in use, and during a
+        // Cleaning standby memory by itself (External/Memzerro/Core/StandbyRules.cs): after a game, when the PC is not in use, and during a
         // game (only files of other programs, StandbyFiles.cs there). All off by default; the last two also need little free memory.
         public bool StandbyAfterGame { get; set; } = false;
         public int StandbyAfterGameMinutes { get; set; } = 2;
