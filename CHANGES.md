@@ -6,6 +6,7 @@ What changed in each version, newest first. The text of a version can be copied 
 
 The first step towards other laptops: features follow the hardware. The ranges, commands and fan rules of the ASUS ROG G614PW are unchanged, and tests now keep them that way. Not yet run on a real laptop, neither the G614PW nor another one.
 
+- **The memory cleaner has its own folder in the source** (`StandbyCore`), so the separate app Memzerro can use the same code. Nothing changes in RogControl.
 - **The Memory tab is easier to read** (Laptop, Memory). It says in plain words what the memory is used for, what Windows keeps and can be cleaned, and whether cleaning makes sense now. Each switch has its explanation under it; the limits moved to a fold-out.
 - **Cleaning memory leaves anti-cheat programs alone**, while you play and after a game: files of BattlEye, Easy Anti-Cheat, EA AntiCheat, Riot Vanguard, FACEIT and others are never opened for it, wherever they are.
 - **RogControl removes a game's files from memory 2 minutes after you close it.** Only that game's files; what other programs left stays. This is on by default and replaces the old switch, which removed everything and was off. You can choose 1 to 60 minutes or switch it off in Laptop, Memory. Not yet tried on real Windows.

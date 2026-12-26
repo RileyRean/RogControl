@@ -1372,7 +1372,7 @@ namespace RogControl.Services
             ["{0}: Windows did not say which files are in memory, so nothing was cleaned."] = "{0}: Windows nepovedal, ktoré súbory sú v pamäti, takže sa nič nevyčistilo.",
             ["Looking..."] = "Zisťuje sa...",
             ["Already looking."] = "Už sa zisťuje.",
-            ["Windows did not let RogControl read this. The log has the reason."] = "Windows nedovolil RogControlu toto prečítať. Dôvod je v zázname.",
+            ["Windows did not allow this to be read. The log has the reason."] = "Windows nedovolil toto prečítať. Dôvod je v zázname.",
             ["Windows did not give the names of the files, so they are one line."] = "Windows nedal názvy súborov, preto sú v jednom riadku.",
             ["{0} smaller ones"] = "Menšie položky: {0}",
             ["{0} (the program's own data)"] = "{0} (vlastné dáta programu)",

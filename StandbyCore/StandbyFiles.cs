@@ -3,11 +3,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
-namespace RogControl.Services
+namespace StandbyCore
 {
     // Which cached files are a closed game's, and which may be dropped while a game runs: big ones that belong to something else. What the game could want
     // stays: its own folder, Windows, drivers, the data and settings of programs (games keep saves, shaders and mods there) and
-    // Steam's workshop and shader folders. A wrong guess costs one more read from the drive, nothing else. Pure, so Tests/StandbyFilesTests.cs can run it.
+    // Steam's workshop and shader folders. A wrong guess costs one more read from the drive, nothing else. Pure, so StandbyCore/Tests/StandbyFilesTests.cs can run it.
     public static class StandbyFiles
     {
         // Smaller files are not worth opening one by one.

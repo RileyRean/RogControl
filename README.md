@@ -407,6 +407,8 @@ After you close a game or program, Windows keeps its files in memory, so it open
 - There are no messages; each clean-up is a line on the card and in the log. In dry run nothing is cleaned.
 - **What does Windows keep in memory?** (experimental) lists the games, programs and folders, with their biggest files. It reads the same Windows data as Sysinternals RAMMap, which Microsoft does not document, so a Windows update can break it; the card then says so.
 
+If you only want this cleaner, there is a small separate app: [Memzerro](https://github.com/RileyRean/Memzerro). Both are meant to use the same code, the folder `StandbyCore`.
+
 ### System
 G-Helper's extras, in Laptop. They act at once, change nothing until you use them, and only log in dry run. Each sits with the part of the laptop it belongs to.
 

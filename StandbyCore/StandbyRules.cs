@@ -1,7 +1,6 @@
 using System;
-using RogControl.Models;
 
-namespace RogControl.Services
+namespace StandbyCore
 {
     public enum StandbyClean { None, All, NotTheGame, ClosedGame }
 
@@ -16,8 +15,8 @@ namespace RogControl.Services
         public long StandbyMb, FreeMb;
     }
 
-    // Decides when standby memory is cleaned (Services/StandbyMemory.cs does it). While a game runs only files
-    // of other programs go (Services/StandbyFiles.cs), never the whole list; after a game only that game's files. Pure, so Tests/StandbyRulesTests.cs can run it.
+    // Decides when standby memory is cleaned (StandbyCore/StandbyMemory.cs does it). While a game runs only files
+    // of other programs go (StandbyCore/StandbyFiles.cs), never the whole list; after a game only that game's files. Pure, so StandbyCore/Tests/StandbyRulesTests.cs can run it.
     public class StandbyRules
     {
         public static readonly TimeSpan InGameEvery = TimeSpan.FromMinutes(15);
@@ -35,14 +34,14 @@ namespace RogControl.Services
         // Which rule gave the last answer, for the log.
         public string Why = "";
 
-        public static bool AnyOn(AppSettings s) { return s.StandbyClosedGame || s.StandbyIdle || s.StandbyInGame; }
+        public static bool AnyOn(IStandbySettings s) { return s.StandbyClosedGame || s.StandbyIdle || s.StandbyInGame; }
 
         // What the last clean-up during a game freed.
         public void InGameFreed(long mb) { _inGameWait = mb < InGameLeastMb ? InGameAfterLittle : InGameEvery; }
 
-        public StandbyClean Decide(AppSettings s, StandbyNow n)
+        public StandbyClean Decide(IStandbySettings s, StandbyNow n)
         {
-            // Without game detection RogControl cannot tell that a game ended, or that one runs.
+            // Without game detection the app cannot tell that a game ended, or that one runs.
             bool detect = s.GameDetectionEnabled;
             if (!detect || !s.StandbyClosedGame) _ended = null;
             if (!detect) _hadGame = false;
