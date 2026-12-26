@@ -330,6 +330,7 @@ namespace RogControl
             t.KeyboardSpeed = Math.Max(0, _w.cbKbSpeed.SelectedIndex);
             t.KeyboardSetBrightness = _w.chkKbBright.IsChecked == true;
             t.KeyboardBrightness = (int)_w.slKbBright.Value;
+            t.KbLevelAuto = _w.Engine.Settings.KbLevelAuto;
             return t;
         }
 

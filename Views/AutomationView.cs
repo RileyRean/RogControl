@@ -13,7 +13,7 @@ using RogControl.Services;
 
 namespace RogControl
 {
-    // Automation: one table that says what the laptop does in each situation (power mode, refresh rate, energy saver), what each
+    // Automation: one table that says what the laptop does in each situation (power mode, refresh rate, energy saver, keyboard light), what each
     // power mode sets, and how RogControl recognises a situation. Everything typed or picked here waits for the bar at the
     // bottom (SettingsEvents.Collecting); the column of the situation the laptop is in now is marked.
     public class AutomationView : StackPanel
@@ -31,7 +31,9 @@ namespace RogControl
         readonly Grid _table = new Grid();
         readonly Border _mark = new Border { Background = UiExtras.Br("#3A4049"), CornerRadius = new CornerRadius(8), Margin = new Thickness(2, 0, 2, 0) };
         readonly TextBlock[] _sub = new TextBlock[5];
-        readonly CheckBox _swMode = Ui.Check("Power mode"), _swHz = Ui.Check("Refresh rate"), _swSaver = Ui.Check("Energy saver");
+        readonly CheckBox _swMode = Ui.Check("Power mode"), _swHz = Ui.Check("Refresh rate"), _swSaver = Ui.Check("Energy saver"), _swKb = Ui.Check("Keyboard light");
+        readonly ComboBox[] _kb = { Cell(KeyboardLevels.Names), Cell(KeyboardLevels.Names), Cell(KeyboardLevels.Names), Cell(KeyboardLevels.Names), Cell(KeyboardLevels.Names) };
+        readonly TextBlock _kbNote = Ui.Note("Keyboard light: a level you set with the keyboard's own keys stays until the situation changes. A game on battery keeps the light of the battery column.");
         readonly ComboBox _mBatt = Cell("Silent", "Same as plugged in"), _mLow = Cell("Silent", "Same as a strong charger"), _mIdle = Cell("Silent", "Balanced"),
             _mGame = Cell("Turbo", "Not detected"), _mHeavy = Cell("Turbo", "Not detected");
         readonly ComboBox[] _hz = { Cell(), Cell(), Cell(), Cell() };
@@ -219,11 +221,11 @@ namespace RogControl
         {
             _table.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(164) });
             for (int i = 0; i < 5; i++) _table.ColumnDefinitions.Add(new ColumnDefinition());
-            for (int i = 0; i < 4; i++) _table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = i == 0 ? 0 : 52 });
-            Grid.SetRowSpan(_mark, 4);
+            for (int i = 0; i < 5; i++) _table.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto, MinHeight = i == 0 ? 0 : 52 });
+            Grid.SetRowSpan(_mark, 5);
             Grid.SetColumn(_mark, 3);
             _table.Children.Add(_mark);
-            for (int r = 1; r < 4; r++) { var line = Line(); Grid.SetColumnSpan(line, 6); Put(_table, line, r, 0); }
+            for (int r = 1; r < 5; r++) { var line = Line(); Grid.SetColumnSpan(line, 6); Put(_table, line, r, 0); }
 
             for (int i = 0; i < 5; i++)
             {
@@ -233,7 +235,7 @@ namespace RogControl
                 Put(_table, head, 0, i + 1);
             }
             int row = 1;
-            foreach (var sw in new[] { _swMode, _swHz, _swSaver })
+            foreach (var sw in new[] { _swMode, _swHz, _swSaver, _swKb })
             {
                 sw.VerticalAlignment = VerticalAlignment.Center;
                 sw.Click += (s, a) => UpdateLive();
@@ -244,6 +246,7 @@ namespace RogControl
             for (int i = 0; i < 4; i++) { Label(_hz[i], "Refresh rate", Heads[i]); Put(_table, _hz[i], 2, i + 1); }
             Put(_table, _hzHeavy, 2, 5);
             for (int i = 0; i < 5; i++) Put(_table, _es[i], 3, i + 1);
+            for (int i = 0; i < 5; i++) { _kb[i].VerticalAlignment = VerticalAlignment.Center; Label(_kb[i], "Keyboard light", Heads[i]); Put(_table, _kb[i], 4, i + 1); }
             foreach (var c in new[] { _mBatt, _mLow, _mIdle, _mGame, _mHeavy }) { c.VerticalAlignment = VerticalAlignment.Center; c.SelectionChanged += (s, a) => ShowCells(); }
             for (int i = 0; i < 4; i++)
             {
@@ -263,9 +266,11 @@ namespace RogControl
                 _table,
                 _hzNote,
                 _state,
-                Now.Line(() => { _e.Display.ReadModes(); return new { Hz = _e.Display.CurrentHz, Saver = PowerNative.EnergySaverOn() }; },
-                    v => Loc.F("refresh rate {0}, energy saver {1}", v.Hz > 1 ? v.Hz + " Hz" : Loc.T("not reported"), Loc.T(v.Saver == null ? "not reported" : v.Saver == true ? "on" : "off")), 3),
+                Now.Line(() => { _e.Display.ReadModes(); return new { Hz = _e.Display.CurrentHz, Saver = PowerNative.EnergySaverOn(), Light = SystemCheck.Now.KeyboardLevel == Support.No ? -2 : FnKeyHook.BacklightLevel }; },
+                    v => Loc.F("refresh rate {0}, energy saver {1}", v.Hz > 1 ? v.Hz + " Hz" : Loc.T("not reported"), Loc.T(v.Saver == null ? "not reported" : v.Saver == true ? "on" : "off"))
+                        + (v.Light == -2 ? "" : ", " + (v.Light < 0 ? Loc.T("keyboard light not reported") : Loc.F("keyboard light {0} (last set)", Loc.T(KeyboardLevels.Name(v.Light))))), 3),
                 _batteryNote,
+                _kbNote,
                 Ui.Advanced(Ui.Stack(
                     Ui.Row("Turn it on after a game ends (also after RogControl starts)", _tbEsDelay, Unit("min")),
                     _chkEsSilent,
@@ -336,6 +341,8 @@ namespace RogControl
         {
             var c = SystemCheck.Now;
             RowShown(_table, 2, c.RateSwitching);
+            RowShown(_table, 4, c.KeyboardLevel);
+            Shown(_kbNote, c.KeyboardLevel);
             RowShown(_modes, 4, c.FirmwareMode);
             RowShown(_modes, 5, c.Eco);
             Shown(_fwNote, c.FirmwareMode);
@@ -351,7 +358,7 @@ namespace RogControl
             {
                 _table.ColumnDefinitions[col].Width = c.Battery == Support.No ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
                 foreach (UIElement el in _table.Children)
-                    if (el != _mark && Grid.GetColumn(el) == col) Shown(el, c.Battery == Support.No || (Grid.GetRow(el) == 2 && c.RateSwitching == Support.No) ? Support.No : Support.Yes);
+                    if (el != _mark && Grid.GetColumn(el) == col) Shown(el, c.Battery == Support.No || (Grid.GetRow(el) == 2 && c.RateSwitching == Support.No) || (Grid.GetRow(el) == 4 && c.KeyboardLevel == Support.No) ? Support.No : Support.Yes);
             }
         }
 
@@ -372,6 +379,7 @@ namespace RogControl
             // Without the weak charger rule its refresh rate is not used either.
             _hz[1].IsEnabled = hz && _mLow.SelectedIndex == 0;
             _hzHeavy.Opacity = hz ? 1 : 0.45;
+            foreach (var c in _kb) c.IsEnabled = _swKb.IsChecked == true;
             bool silentOnly = _chkEsSilent.IsChecked == true;
             Func<ComboBox, bool> saves = c => !silentOnly || c.SelectedIndex == 0 || (c != _mIdle && _mIdle.SelectedIndex == 0);
             string[] t = { saves(_mBatt) ? "On" : "Off", saves(_mLow) ? "On" : "Off", saves(_mIdle) ? "On" : "Off", "Off", "Off" };
@@ -727,7 +735,9 @@ namespace RogControl
         {
             var s = _e.Settings;
             var ci = CultureInfo.InvariantCulture;
-            _swMode.IsChecked = s.PowerManagerEnabled; _swHz.IsChecked = s.DisplayEnabled; _swSaver.IsChecked = s.UseEnergySaver;
+            _swMode.IsChecked = s.PowerManagerEnabled; _swHz.IsChecked = s.DisplayEnabled; _swSaver.IsChecked = s.UseEnergySaver; _swKb.IsChecked = s.KbLevelAuto;
+            var light = KeyboardLevels.Of(s);
+            for (int i = 0; i < 5; i++) _kb[i].SelectedIndex = KeyboardLevels.Fit(light[i]) + 1;
             _mBatt.SelectedIndex = s.SaverOnBattery ? 0 : 1; _mLow.SelectedIndex = s.SaverOnLowCharger ? 0 : 1;
             _mIdle.SelectedIndex = string.Equals(s.AutoIdleProfile, "balanced", StringComparison.OrdinalIgnoreCase) ? 1 : 0;
             _mGame.SelectedIndex = s.GameDetectionEnabled ? 0 : 1; _mHeavy.SelectedIndex = s.HeavyAppDetection ? 0 : 1;
@@ -787,6 +797,9 @@ namespace RogControl
             s.AutoIdleProfile = _mIdle.SelectedIndex == 1 ? "balanced" : "silent";
             s.GameDetectionEnabled = _mGame.SelectedIndex == 0; s.HeavyAppDetection = _mHeavy.SelectedIndex == 0;
             s.HzOnBattery = _hzWant[0]; s.HzLowCharger = _hzWant[1]; s.HzNormal = _hzWant[2]; s.HzGaming = _hzWant[3];
+            s.KbLevelAuto = _swKb.IsChecked == true;
+            s.KbLevelBattery = _kb[0].SelectedIndex - 1; s.KbLevelWeakCharger = _kb[1].SelectedIndex - 1; s.KbLevelEveryday = _kb[2].SelectedIndex - 1;
+            s.KbLevelGaming = _kb[3].SelectedIndex - 1; s.KbLevelHeavy = _kb[4].SelectedIndex - 1;
 
             s.SaverBoostWrite = _bSaver.SelectedIndex > 0; if (_bSaver.SelectedIndex > 0) s.SaverBoostMode = _bSaver.SelectedIndex - 1;
             s.BalancedBoostWrite = _bBal.SelectedIndex > 0; if (_bBal.SelectedIndex > 0) s.BalancedBoostMode = _bBal.SelectedIndex - 1;

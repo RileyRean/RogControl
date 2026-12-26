@@ -87,6 +87,14 @@ namespace RogControl.Models
         public int HzGaming { get; set; } = 0;
         public int HzOnBattery { get; set; } = 60;
         public int HzLowCharger { get; set; } = 60;
+        // Keyboard light per situation (Services/RogExtras.cs, KeyboardAuto): -1 = don't change, 0 = off .. 3 = full. The names
+        // do not start with Keyboard, because a change of those sends the colour (MainWindow.ApplySettings).
+        public bool KbLevelAuto { get; set; } = false;
+        public int KbLevelBattery { get; set; } = 1;
+        public int KbLevelWeakCharger { get; set; } = 1;
+        public int KbLevelEveryday { get; set; } = 2;
+        public int KbLevelGaming { get; set; } = 3;
+        public int KbLevelHeavy { get; set; } = 2;
         public bool VrrEnsure { get; set; } = false;
 
         // Curve Optimizer undervolt through the AMD SMU (built in, see Services/RyzenSmu.cs).
@@ -310,6 +318,11 @@ namespace RogControl.Models
             UvStartDelayMinutes = Math.Max(0, Math.Min(240, UvStartDelayMinutes));
             BacklightOffPluggedSeconds = Math.Max(0, Math.Min(3600, BacklightOffPluggedSeconds));
             BacklightOffBatterySeconds = Math.Max(0, Math.Min(3600, BacklightOffBatterySeconds));
+            KbLevelBattery = RogControl.Services.KeyboardLevels.Fit(KbLevelBattery);
+            KbLevelWeakCharger = RogControl.Services.KeyboardLevels.Fit(KbLevelWeakCharger);
+            KbLevelEveryday = RogControl.Services.KeyboardLevels.Fit(KbLevelEveryday);
+            KbLevelGaming = RogControl.Services.KeyboardLevels.Fit(KbLevelGaming);
+            KbLevelHeavy = RogControl.Services.KeyboardLevels.Fit(KbLevelHeavy);
             WinKeyLock = Math.Max(0, Math.Min(2, WinKeyLock));
             RogKeyAction = RogKeyAction ?? "";
             SaverMaxMhz = RogControl.Services.PlanLimitRules.Mhz(SaverMaxMhz);

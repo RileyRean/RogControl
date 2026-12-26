@@ -83,7 +83,7 @@ flowchart LR
     look --> decide["<b>Decide</b><br/>your table in Automation,<br/>or the mode you picked"]
     decide --> dry{"Dry run?"}
     dry -- "on" --> log["Only write it<br/>in the log"]
-    dry -- "off" --> apply["<b>Apply</b><br/>power mode, energy saver,<br/>refresh rate, fans, charge limit"]
+    dry -- "off" --> apply["<b>Apply</b><br/>power mode, energy saver,<br/>refresh rate, keyboard light, fans, charge limit"]
     log --> show["<b>Show</b> the reason<br/>and what comes next"]
     apply --> show
     show --> read
@@ -245,7 +245,9 @@ Save all settings (power, fans, battery, display, keyboard, undervolt, power lim
 ### Automation
 **Hardware check:** at every start RogControl reads what the laptop and the main screen can do and hides settings for parts that are not there (all ASUS parts on a PC of another maker, undervolt on an unsupported processor, third fan, local dimming, overdrive, GPU mode switch, Eco, NVIDIA, firmware mode, keyboard lighting and more). A part that cannot be checked stays visible, saved values are never changed, and nothing is written. The result is in Settings, App, under **What this laptop supports** (with the processor, its P-cores and E-cores, and the graphics), with a **Check again** button. The screen is checked again when you connect or change one.
 
-**Auto, Silent, Balanced, Turbo:** the buttons on Home and in the tray panel. Silent, Balanced and Turbo picked by hand always apply. Auto follows the table in Automation, which has one column per situation (on battery, weak charger, everyday, gaming, heavy work) and one row each for the power mode, the refresh rate and energy saver. The switch in front of a row turns that part on or off. Switching the power mode row off returns to Auto and puts back the Windows values (boost, CPU limits, Balanced power mode, NVIDIA GPU) once.
+**Auto, Silent, Balanced, Turbo:** the buttons on Home and in the tray panel. Silent, Balanced and Turbo picked by hand always apply. Auto follows the table in Automation, which has one column per situation (on battery, weak charger, everyday, gaming, heavy work) and one row each for the power mode, the refresh rate, energy saver and the keyboard light. The switch in front of a row turns that part on or off. Switching the power mode row off returns to Auto and puts back the Windows values (boost, CPU limits, Balanced power mode, NVIDIA GPU) once.
+
+**Keyboard light** (off by default, only with an ASUS keyboard): a level for each situation, Off, Low, Medium, Full or Don't change. RogControl sends it once when the situation changes, so a level you set with the keyboard's own keys stays until then. A game on battery keeps the light of the battery column. While the row is on, the level in Laptop, Keyboard is not used. If Automation switched the light off, it comes on again when you switch the row off or close RogControl.
 
 **What each mode does:** CPU boost, the Windows power mode, optionally the ASUS firmware mode (experimental, off by default) and Eco (NVIDIA GPU off in Silent). In the fold-out: Windows CPU limits (optional, off by default), which cap the maximum processor state and set the energy preference; they do not touch the CPU power limits in Tuning.
 

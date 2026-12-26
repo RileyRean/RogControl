@@ -165,6 +165,7 @@
                                 <TextBlock x:Name='txKbBrightVal' Margin='12,0,0,0' VerticalAlignment='Center'/>
                             </StackPanel>
                             <StackPanel x:Name='spKbLevelNow'/>
+                            <TextBlock x:Name='txKbAuto' Text='Automation sets the level now: see the row Keyboard light there. Switch that row off to set one level here.' Margin='0,8,0,0' TextWrapping='Wrap' Visibility='Collapsed'/>
                             <TextBlock Text='If the box is off, brightness stays with the keyboard keys. The level is sent the same way G-Helper sends it.' Foreground='#B2B9C3' Margin='0,10,0,0' TextWrapping='Wrap'/>
                             <CheckBox x:Name='chkKbStart' Content='Re-apply the keyboard colour at startup and after sleep' Margin='0,14,0,0'/>
                             <TextBlock Text='Backlight off without input' FontWeight='SemiBold' Margin='0,16,0,4'/>
@@ -173,7 +174,7 @@
                                 <TextBlock Text='On battery' Margin='20,0,10,0' VerticalAlignment='Center'/><TextBox x:Name='tbKbOffBat' Width='70'/>
                                 <TextBlock Text='seconds (0 = never)' Foreground='#B2B9C3' Margin='10,0,0,0' VerticalAlignment='Center'/>
                             </WrapPanel>
-                            <TextBlock Text='The next key press or mouse movement switches it on again, at the level of the slider above. Works without the lighting controls.' Foreground='#B2B9C3' Margin='0,6,0,0' TextWrapping='Wrap'/>
+                            <TextBlock Text='The next key press or mouse movement switches it on again, at the level set last. Works without the lighting controls.' Foreground='#B2B9C3' Margin='0,6,0,0' TextWrapping='Wrap'/>
                             <WrapPanel Margin='0,12,0,0'>
                                 <Button Content='Send the saved colour again' Click='BtnKbApply_Click'/>
                                 <Button Content='Test the keyboard' ToolTip='Looks for the keyboard; changes nothing' Click='BtnKbTest_Click'/>

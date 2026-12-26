@@ -23,7 +23,7 @@ namespace RogControl.Services
             public string Detail = "";
         }
 
-        public Support Asus, Nvidia, Undervolt, VoltageOffset, CpuLimits, MidFan, LocalDimming, Overdrive, Mux, Eco, FirmwareMode, ChargerType, Battery, Lighting, RateSwitching, SaverOnAc;
+        public Support Asus, Nvidia, Undervolt, VoltageOffset, CpuLimits, MidFan, LocalDimming, Overdrive, Mux, Eco, FirmwareMode, ChargerType, Battery, Lighting, KeyboardLevel, RateSwitching, SaverOnAc;
         // Laptops of other makers (MakerLaptop.cs); all No on an ASUS one.
         public Support Maker, MakerFans, MakerModes, MakerFullFans, MakerBattery;
         public string MakerName = "";
@@ -152,7 +152,8 @@ namespace RogControl.Services
                 int all, lighting;
                 KeyboardLightingService.Count(out all, out lighting);
                 Lighting = SupportRules.Lighting(all, lighting);
-                RogKey = SupportRules.RogKey(Asus, all, KeyboardLightingService.InputCount());
+                // The backlight level goes through the same interface that reports the ROG key.
+                RogKey = KeyboardLevel = SupportRules.RogKey(Asus, all, KeyboardLightingService.InputCount());
             });
             Part("touch pad", () => TouchPad = SupportRules.TouchPad(RogControl.Services.TouchPad.Present(), RogControl.Services.TouchPad.Enabled.HasValue, Battery));
             SaverOnAc = PowerNative.EnergySaverWorksOnAc ? Support.Yes : Support.No;
@@ -202,6 +203,7 @@ namespace RogControl.Services
                 R("Battery", Battery),
                 R("USB-C charger detection", ChargerType),
                 R("Keyboard lighting", Lighting),
+                R("Keyboard light level", KeyboardLevel),
                 R("Touch pad switch", TouchPad),
                 R("ROG key", RogKey),
                 R("Memory for the AMD graphics", IgpuMemory),

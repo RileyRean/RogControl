@@ -174,7 +174,8 @@ namespace RogControl.Services
                 SendFeature(ApplyMsg);
                 if (c > 0) LastSent = "#" + r.ToString("X2") + g.ToString("X2") + bl.ToString("X2") + ", " + DateTime.Now.ToString("HH:mm:ss");
                 string result = "Applied " + s.KeyboardLightingMode + " RGB(" + r + "," + g + "," + bl + ") (color packets: " + c + ")";
-                if (s.KeyboardSetBrightness) result += "; " + SetBrightness(s.KeyboardBrightness);
+                // With the keyboard light row in Automation switched on, the level is Automation's.
+                if (s.KeyboardSetBrightness && !s.KbLevelAuto) result += "; " + SetBrightness(s.KeyboardBrightness);
                 return result;
             }
             catch (Exception ex) { return "FAIL: " + ex.Message; }
