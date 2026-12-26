@@ -43,9 +43,10 @@ namespace RogControl.Tests
         [Fact]
         public void AKeyboardHeldByAnotherProgramIsNotMissing()
         {
-            Assert.Equal(Support.Yes, SupportRules.Lighting(3, 1));
-            Assert.Equal(Support.No, SupportRules.Lighting(0, 0));
-            Assert.Equal(Support.Unknown, SupportRules.Lighting(3, 0));
+            Assert.Equal(Support.Yes, SupportRules.Lighting(Support.Yes, 3, 1));
+            Assert.Equal(Support.No, SupportRules.Lighting(Support.Yes, 0, 0));
+            Assert.Equal(Support.Unknown, SupportRules.Lighting(Support.Yes, 3, 0));
+            Assert.Equal(Support.No, SupportRules.Lighting(Support.No, 3, 1)); // an ASUS mouse on another PC
         }
 
         [Fact]

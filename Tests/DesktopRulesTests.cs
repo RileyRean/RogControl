@@ -37,6 +37,17 @@ namespace RogControl.Tests
         [InlineData(8, false)]
         public void Role(int role, bool desktop) { Assert.Equal(desktop, SupportRules.Desktop(role)); }
 
+        [Theory]
+        [InlineData(2, true, true, false)]   // laptop, the G614PW too
+        [InlineData(2, true, false, false)]  // laptop with its battery taken out
+        [InlineData(2, false, true, false)]  // lid not reported
+        [InlineData(8, false, true, false)]  // handheld or tablet
+        [InlineData(2, false, false, true)]  // mini PC that calls itself mobile
+        [InlineData(1, false, false, true)]
+        [InlineData(1, false, true, true)]
+        [InlineData(1, true, true, false)]   // laptop with the role of a desktop
+        public void RoleLidAndBattery(int role, bool lid, bool battery, bool desktop) { Assert.Equal(desktop, SupportRules.Desktop(role, lid, battery)); }
+
         [Fact]
         public void AnAsusBoardMakesNoAsusLaptop()
         {

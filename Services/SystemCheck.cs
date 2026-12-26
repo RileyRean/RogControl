@@ -23,7 +23,7 @@ namespace RogControl.Services
             public string Detail = "";
         }
 
-        public Support Asus, Nvidia, Undervolt, VoltageOffset, CpuLimits, MidFan, LocalDimming, Overdrive, Mux, Eco, FirmwareMode, ChargerType, Battery, Lighting, KeyboardLevel, RateSwitching, SaverOnAc;
+        public Support Asus, Nvidia, Undervolt, PerCoreCurve, VoltageOffset, CpuLimits, MidFan, LocalDimming, Overdrive, Mux, Eco, FirmwareMode, ChargerType, Battery, Lighting, KeyboardLevel, RateSwitching, SaverOnAc;
         // Laptops of other makers (MakerLaptop.cs); all No on an ASUS one.
         public Support Maker, MakerFans, MakerModes, MakerFullFans, MakerBattery;
         public string MakerName = "";
@@ -35,6 +35,9 @@ namespace RogControl.Services
         // The last finished check; before the first one everything is Unknown. A finished check is never changed.
         public static SystemCheck Now { get { return _now; } }
         static volatile SystemCheck _now = new SystemCheck();
+
+        // Certainly no ASUS laptop, so nothing meant for its firmware or keyboard is sent. Also right before the first check is done.
+        public static bool NoAsus { get { return PcInfo.Asus == Support.No && _now.Asus != Support.Yes; } }
 
         // Raised on a pool thread after every check.
         public static event Action Changed;
@@ -76,7 +79,7 @@ namespace RogControl.Services
                     c.ReadScreen(e);
                     c.At = DateTime.Now;
                     _now = c;
-                    if (why != null) Log.Info("Hardware check " + why + ": " + c.Summary());
+                    if (why != null) Log.Info("Hardware check " + why + " (" + (PcInfo.Desktop ? "desktop" : "laptop") + ", role " + PcInfo.Role + ", lid " + (PcInfo.Lid ? "yes" : "no") + "): " + c.Summary());
                     else if (!c.Rates.SequenceEqual(old.Rates)) Log.Info("Display changed: the main screen offers " + RatesText(c.Rates));
                 }
             }
@@ -138,6 +141,8 @@ namespace RogControl.Services
                 var smu = RyzenSmu.Shared;
                 bool amd = RyzenSmu.IsAmd();
                 Undervolt = SupportRules.Smu(amd, smu.Ready, smu.CanCurve);
+                // One offset per core, which the core tests need: only where the core numbers of the chip are certain.
+                PerCoreCurve = Undervolt == Support.Yes && smu.PerCoreProblem != null ? Support.No : Undervolt;
                 CpuLimits = SupportRules.Smu(amd, smu.Ready, smu.CanLimits);
                 bool intel = IntelCpu.IsIntel();
                 var cpu = intel ? IntelCpu.Shared : null;
@@ -151,7 +156,7 @@ namespace RogControl.Services
             {
                 int all, lighting;
                 KeyboardLightingService.Count(out all, out lighting);
-                Lighting = SupportRules.Lighting(all, lighting);
+                Lighting = SupportRules.Lighting(Asus, all, lighting);
                 // The backlight level goes through the same interface that reports the ROG key.
                 RogKey = KeyboardLevel = SupportRules.RogKey(Asus, all, KeyboardLightingService.InputCount());
             });
@@ -211,6 +216,13 @@ namespace RogControl.Services
                 R("Status LEDs", StatusLed),
                 R("Boot sound", BootSound)
             };
+            // On a PC that is not an ASUS laptop one row says so, instead of a list of the parts only ASUS laptops have.
+            if (Asus == Support.No)
+            {
+                var asusOnly = new[] { "ASUS firmware mode", "Eco (NVIDIA GPU off)", "GPU mode switch (MUX)", "Third (mid) fan", "Local dimming (Mini-LED)", "Panel overdrive", "USB-C charger detection", "Keyboard lighting", "Keyboard light level", "ROG key", "Memory for the AMD graphics", "Optimal display brightness", "Status LEDs", "Boot sound" };
+                rows.RemoveAll(r => asusOnly.Contains(r.Name) || (PcInfo.Desktop && r.Name == "Battery" && r.State == Support.No));
+                if (Maker != Support.Yes) rows.Insert(5, R("Fan control", Support.No));
+            }
             // Only where another maker's interface was found, so the list of an ASUS laptop stays as it is.
             if (Maker == Support.Yes)
                 rows.InsertRange(5, new[]

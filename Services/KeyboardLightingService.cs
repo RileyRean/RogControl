@@ -42,6 +42,8 @@ namespace RogControl.Services
         // (several per second while a colour is dragged), so the list is kept for 30 seconds.
         static List<HidDevice> With(ReportType t, byte id)
         {
+            // An ASUS mouse, keyboard or main board on another PC is no laptop keyboard: nothing is sent to it.
+            if (SystemCheck.NoAsus) return new List<HidDevice>();
             int key = ((int)t << 8) | id;
             lock (Gate)
             {

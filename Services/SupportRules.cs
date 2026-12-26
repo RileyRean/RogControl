@@ -23,6 +23,13 @@ namespace RogControl.Services
         // 2 is a laptop, 8 a tablet, 0 not told; those stay a laptop here.
         public static bool Desktop(int role) { return role == 1 || role == 3 || role == 4 || role == 5 || role == 7; }
 
+        // The role checked against what Windows found: some mini PCs call themselves mobile, and a laptop can carry the role of
+        // a desktop. Both a lid and a battery (no UPS) make a laptop; without either of them it is a desktop, whatever the role.
+        public static bool Desktop(int role, bool lid, bool battery)
+        {
+            return Desktop(role) ? !(lid && battery) : !lid && !battery;
+        }
+
         // The ASUS laptop firmware driver. Not there: No on a PC of another maker, Unknown on an ASUS laptop (the driver may only
         // be missing). A desktop with an ASUS main board is no ASUS laptop: only when its firmware answers the power modes
         // (desktopModes) it has the same controls.
@@ -59,8 +66,11 @@ namespace RogControl.Services
         }
 
         // ASUS HID devices without the lighting report can also mean that another program holds the keyboard: not a No.
-        public static Support Lighting(int asusDevices, int lightingDevices)
+        // Only on an ASUS laptop: an ASUS mouse, keyboard or main board on another PC has the same maker number, but is no laptop
+        // keyboard.
+        public static Support Lighting(Support asus, int asusDevices, int lightingDevices)
         {
+            if (asus == Support.No) return Support.No;
             if (lightingDevices > 0) return Support.Yes;
             return asusDevices == 0 ? Support.No : Support.Unknown;
         }

@@ -20,7 +20,8 @@ namespace RogControl
     {
         sealed class Place
         {
-            public string Name;
+            // Name is the key used in the code, Title what the window shows ('Laptop' is 'This PC' on a desktop).
+            public string Name, Title;
             public Grid Root;
             public RadioButton Nav;
             public readonly List<Tab> Tabs = new List<Tab>();
@@ -36,7 +37,7 @@ namespace RogControl
             public RadioButton Pick;
             // False for a tab whose settings are all for parts this PC does not have.
             public bool Shown = true;
-            public string Where { get { return Loc.T(Place.Name) + (Name.Length > 0 ? ", " + Loc.T(Name) : ""); } }
+            public string Where { get { return Loc.T(Place.Title) + (Name.Length > 0 ? ", " + Loc.T(Name) : ""); } }
         }
 
         sealed class Watch
@@ -110,32 +111,35 @@ namespace RogControl
         {
             var p = Places.FirstOrDefault(x => x.Name == place);
             if (p == null) return;
-            var t = tab == null ? p.Current ?? p.Tabs[0] : p.Tabs.FirstOrDefault(x => x.Name == tab && x.Shown) ?? p.Tabs[0];
+            var t = tab == null ? p.Current ?? First(p) : p.Tabs.FirstOrDefault(x => x.Name == tab && x.Shown) ?? First(p);
             Select(t);
         }
 
-        // Shows or hides a tab, by the English names used in Views/Places.cs. The first tab of a place is never hidden.
+        // Shows or hides a tab, by the English names used in Views/Places.cs. At least one tab of a place has
+        // to stay.
         public static void ShowTab(string place, string tab, bool shown)
         {
             var p = Places.FirstOrDefault(x => x.Name == place);
-            var t = p == null ? null : p.Tabs.Skip(1).FirstOrDefault(x => x.Name == tab);
+            var t = p == null ? null : p.Tabs.FirstOrDefault(x => x.Name == tab);
             if (t == null || t.Shown == shown) return;
             t.Shown = shown;
             t.Pick.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
             if (shown || p.Current != t) return;
-            // It was open: its place goes to the first tab, at once when the place is in view.
-            if (p.Root.Visibility == Visibility.Visible) Select(p.Tabs[0]);
-            else p.Current = p.Tabs[0];
+            // It was open: its place goes to the first tab that is left, at once when the place is in view.
+            if (p.Root.Visibility == Visibility.Visible) Select(First(p));
+            else p.Current = First(p);
         }
+
+        static Tab First(Place p) { return p.Tabs.FirstOrDefault(t => t.Shown) ?? p.Tabs[0]; }
 
         // ---------- building ----------
 
         // Adds a place. title and intro are shown above the page (null: none); pages are its tabs, one unnamed page has no tab row.
         public static void AddPlace(MainWindow w, string name, string icon, string title, string intro, params KeyValuePair<string, FrameworkElement>[] pages)
         {
-            var place = new Place { Name = name };
+            var place = new Place { Name = name, Title = title ?? name };
             var nav = new RadioButton { Content = title ?? name, GroupName = "ShellNav", Tag = Geometry.Parse(icon), Style = Application.Current.TryFindResource("NavItem") as Style };
-            nav.Checked += (s, a) => Select(place.Current ?? place.Tabs[0]);
+            nav.Checked += (s, a) => Select(place.Current ?? First(place));
             place.Nav = nav;
 
             place.Root = new Grid { Visibility = Visibility.Collapsed };
@@ -327,7 +331,7 @@ namespace RogControl
             var seen = new HashSet<string>();
             foreach (var place in Places)
             {
-                Consider(hits, seen, words, Loc.T(place.Name), place.Tabs[0], null, 0);
+                Consider(hits, seen, words, Loc.T(place.Title), First(place), null, 0);
                 foreach (var tab in place.Tabs.Where(t => t.Shown))
                 {
                     if (tab.Name.Length > 0) Consider(hits, seen, words, Loc.T(tab.Name), tab, null, 0);
