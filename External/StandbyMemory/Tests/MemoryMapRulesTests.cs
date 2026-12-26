@@ -3,12 +3,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
-using RogControl.Services;
 using Xunit;
 
-namespace RogControl.Tests
+namespace StandbyCore.Tests
 {
-    // The memory map's reading of Windows' page descriptions and file list (Services/MemoryMapRules.cs), on made-up data.
+    // The memory map's reading of Windows' page descriptions and file list (Core/MemoryMapRules.cs), on made-up data.
     public class MemoryMapRulesTests
     {
         const ulong Elden = 0xFFFFA00012345670, Dll = 0xFFFFA000AAAA0010;

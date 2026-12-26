@@ -1,11 +1,10 @@
 using System.Collections.Generic;
 using System.Linq;
-using RogControl.Services;
 using Xunit;
 
-namespace RogControl.Tests
+namespace StandbyCore.Tests
 {
-    // What may leave standby memory while a game runs (Services/StandbyFiles.cs): never anything the game could want.
+    // What may leave standby memory while a game runs (Core/StandbyFiles.cs): never anything the game could want.
     public class StandbyFilesTests
     {
         const string Tarkov = @"C:\Battlestate Games\Escape from Tarkov\EscapeFromTarkov.exe";

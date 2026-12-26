@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
-namespace RogControl.Services
+namespace StandbyCore
 {
     // Which cached files may be dropped while a game runs: big ones that belong to something else. What the game could want
     // stays: its own folder, Windows, drivers, the data and settings of programs (games keep saves, shaders and mods there) and

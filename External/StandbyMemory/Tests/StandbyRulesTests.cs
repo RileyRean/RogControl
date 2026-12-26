@@ -1,11 +1,9 @@
 using System;
-using RogControl.Models;
-using RogControl.Services;
 using Xunit;
 
-namespace RogControl.Tests
+namespace StandbyCore.Tests
 {
-    // When standby memory is cleaned (Services/StandbyRules.cs): never the whole list during a game.
+    // When standby memory is cleaned (Core/StandbyRules.cs): never the whole list during a game.
     public class StandbyRulesTests
     {
         static StandbyNow At(double minutes, bool game = false, bool busy = false, double idle = 0, long standby = 8000, long free = 300)
@@ -13,12 +11,12 @@ namespace RogControl.Tests
             return new StandbyNow { At = TimeSpan.FromMinutes(minutes), Game = game, Busy = busy, IdleSeconds = idle * 60, StandbyMb = standby, FreeMb = free };
         }
 
-        static AppSettings All() { return new AppSettings { StandbyAfterGame = true, StandbyIdle = true, StandbyInGame = true }; }
+        static TestSettings All() { return new TestSettings { StandbyAfterGame = true, StandbyIdle = true, StandbyInGame = true }; }
 
         [Fact]
         public void EverythingIsOffByDefault()
         {
-            var s = new AppSettings();
+            var s = new TestSettings();
             Assert.False(StandbyRules.AnyOn(s));
             var r = new StandbyRules();
             Assert.Equal(StandbyClean.None, r.Decide(s, At(0, game: true)));
@@ -29,7 +27,7 @@ namespace RogControl.Tests
         [Fact]
         public void AfterAGame_CleansOnceAfterTheWait()
         {
-            var s = new AppSettings { StandbyAfterGame = true };
+            var s = new TestSettings { StandbyAfterGame = true };
             var r = new StandbyRules();
             r.Decide(s, At(0, game: true));
             Assert.Equal(StandbyClean.None, r.Decide(s, At(10)));
@@ -42,7 +40,7 @@ namespace RogControl.Tests
         [Fact]
         public void AfterAGame_AnotherGameStartsTheWaitAgain()
         {
-            var s = new AppSettings { StandbyAfterGame = true };
+            var s = new TestSettings { StandbyAfterGame = true };
             var r = new StandbyRules();
             r.Decide(s, At(0, game: true));
             r.Decide(s, At(1));
@@ -55,7 +53,7 @@ namespace RogControl.Tests
         [Fact]
         public void AfterAGame_WaitsForOtherWork_ButNotForever()
         {
-            var s = new AppSettings { StandbyAfterGame = true };
+            var s = new TestSettings { StandbyAfterGame = true };
             var r = new StandbyRules();
             r.Decide(s, At(0, game: true));
             r.Decide(s, At(1));
@@ -91,13 +89,13 @@ namespace RogControl.Tests
             var r = new StandbyRules();
             Assert.Equal(StandbyClean.None, r.Decide(All(), At(0, game: true, free: 4000)));
             Assert.Equal(StandbyClean.None, r.Decide(All(), At(0, game: true, standby: 500)));
-            Assert.Equal(StandbyClean.None, r.Decide(new AppSettings { StandbyAfterGame = true, StandbyIdle = true }, At(0, game: true)));
+            Assert.Equal(StandbyClean.None, r.Decide(new TestSettings { StandbyAfterGame = true, StandbyIdle = true }, At(0, game: true)));
         }
 
         [Fact]
         public void Idle_CleansOncePerBreak()
         {
-            var s = new AppSettings { StandbyIdle = true };
+            var s = new TestSettings { StandbyIdle = true };
             var r = new StandbyRules();
             Assert.Equal(StandbyClean.None, r.Decide(s, At(0, idle: 9)));
             Assert.Equal(StandbyClean.None, r.Decide(s, At(1, idle: 10, busy: true)));
@@ -115,7 +113,7 @@ namespace RogControl.Tests
             s.StandbyIdle = false;
             var r = new StandbyRules();
             r.Decide(s, At(0, game: true));
-            // Switched off while the game still runs: RogControl no longer sees it.
+            // Switched off while the game still runs: the app no longer sees it.
             s.GameDetectionEnabled = false;
             for (double m = 1; m < 90; m++) Assert.Equal(StandbyClean.None, r.Decide(s, At(m)));
         }
@@ -123,12 +121,24 @@ namespace RogControl.Tests
         [Fact]
         public void Settings_StayInRange()
         {
-            var s = new AppSettings { StandbyAfterGameMinutes = -1, StandbyIdleMinutes = 0, StandbyLeastMb = 0, StandbyFreeBelowMb = int.MaxValue };
-            s.Normalize();
+            var s = new TestSettings { StandbyAfterGameMinutes = -1, StandbyIdleMinutes = 0, StandbyLeastMb = 0, StandbyFreeBelowMb = int.MaxValue };
+            StandbyLimits.Apply(s);
             Assert.Equal(1, s.StandbyAfterGameMinutes);
             Assert.Equal(1, s.StandbyIdleMinutes);
             Assert.Equal(256, s.StandbyLeastMb);
             Assert.Equal(1048576, s.StandbyFreeBelowMb);
         }
+    }
+
+    class TestSettings : IStandbySettings
+    {
+        public bool StandbyAfterGame { get; set; }
+        public int StandbyAfterGameMinutes { get; set; } = 2;
+        public bool StandbyIdle { get; set; }
+        public int StandbyIdleMinutes { get; set; } = 10;
+        public bool StandbyInGame { get; set; }
+        public int StandbyLeastMb { get; set; } = 1024;
+        public int StandbyFreeBelowMb { get; set; } = 1024;
+        public bool GameDetectionEnabled { get; set; } = true;
     }
 }

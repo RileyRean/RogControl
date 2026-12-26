@@ -8,11 +8,11 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 
-namespace RogControl.Services
+namespace StandbyCore
 {
     public class MapResult
     {
-        // Why there is no map, in English (a LocSk key), or null.
+        // Why there is no map, in English (the app may translate it), or null.
         public string Error;
         // The files' names could not be read: everything from files is in one line.
         public bool NoNames;
@@ -73,7 +73,7 @@ namespace RogControl.Services
                 var r = new MapResult { At = DateTime.Now };
                 if (Interlocked.Exchange(ref _running, 1) == 1) { r.Error = "Already looking."; done.SetResult(r); return; }
                 try { Run(r, folders, filesOnly); }
-                catch (Exception ex) { r.Error = NotReadable; Log.Warn("Memory map: " + ex); }
+                catch (Exception ex) { r.Error = NotReadable; StandbyLog.Warn("Memory map: " + ex); }
                 finally
                 {
                     Interlocked.Exchange(ref _running, 0);
@@ -87,7 +87,7 @@ namespace RogControl.Services
             return done.Task;
         }
 
-        const string NotReadable = "Windows did not let RogControl read this. The log has the reason.";
+        public const string NotReadable = "Windows did not allow this to be read. The log has the reason.";
 
         static void Run(MapResult r, List<string> gameFolders, bool filesOnly)
         {
@@ -108,7 +108,7 @@ namespace RogControl.Services
                 var programs = filesOnly ? null : Programs();
                 if (filesOnly) r.Files = MemoryMapRules.Files(count, names);
                 else r.Groups = MemoryMapRules.Groups(count, names, k => { string n; return programs.TryGetValue(k, out n) ? n : ProgramName(k); }, gameFolders, 12);
-                Log.Info("Memory map: " + (r.Total >> 20) + " MB standby, " + count.Files.Count + " files, " + names.Count + " with a name, in " + watch.ElapsedMilliseconds + " ms");
+                StandbyLog.Info("Memory map: " + (r.Total >> 20) + " MB standby, " + count.Files.Count + " files, " + names.Count + " with a name, in " + watch.ElapsedMilliseconds + " ms");
             }
             finally { if (haveDebug && !was) StandbyMemory.RtlAdjustPrivilege(DebugPrivilege, false, false, out was); }
         }
@@ -152,7 +152,7 @@ namespace RogControl.Services
             var b = Ask(RangesQuery, 2, out status);
             int at = 16, countAt = 8;
             if (b == null) { b = Ask(RangesQuery, 1, out status); at = 8; countAt = 4; }
-            if (b == null) { Log.Warn("Memory map: the memory ranges could not be read (0x" + status.ToString("X8") + ")"); return null; }
+            if (b == null) { StandbyLog.Warn("Memory map: the memory ranges could not be read (0x" + status.ToString("X8") + ")"); return null; }
             var list = new List<KeyValuePair<long, long>>();
             int n = BitConverter.ToInt32(b, countAt);
             for (int i = 0; i < n && at + 16 <= b.Length; i++, at += 16) list.Add(new KeyValuePair<long, long>(BitConverter.ToInt64(b, at), BitConverter.ToInt64(b, at + 8)));
@@ -178,7 +178,7 @@ namespace RogControl.Services
                     good++;
                     MemoryMapRules.Add(count, b, RequestHeader, n, Environment.SystemPageSize);
                 }
-            if (bad > 0) Log.Warn("Memory map: " + bad + " of " + (good + bad) + " parts of the memory could not be read (0x" + lastBad.ToString("X8") + ")");
+            if (bad > 0) StandbyLog.Warn("Memory map: " + bad + " of " + (good + bad) + " parts of the memory could not be read (0x" + lastBad.ToString("X8") + ")");
             return good > 0;
         }
 
@@ -198,7 +198,7 @@ namespace RogControl.Services
                 status = NtOpenFile(out device, 0x120089, ref oa, out io, 7, 0x20);
             }
             finally { Marshal.FreeHGlobal(name); Marshal.FreeHGlobal(text); }
-            if (status < 0) { Log.Warn("Memory map: no file names, the FileInfo driver did not open (0x" + status.ToString("X8") + ")"); return none; }
+            if (status < 0) { StandbyLog.Warn("Memory map: no file names, the FileInfo driver did not open (0x" + status.ToString("X8") + ")"); return none; }
             try
             {
                 // 16 is what current Windows versions take; 15 and 12 are for older ones.
@@ -217,7 +217,7 @@ namespace RogControl.Services
                     }
                     if (status == Overflow || status == TooSmall) break;
                 }
-                Log.Warn("Memory map: the file names could not be read (0x" + status.ToString("X8") + ")");
+                StandbyLog.Warn("Memory map: the file names could not be read (0x" + status.ToString("X8") + ")");
                 return none;
             }
             finally { NtClose(device); }
@@ -239,7 +239,7 @@ namespace RogControl.Services
                     uint serial;
                     if (GetVolumeInformationW(d.Name, IntPtr.Zero, 0, out serial, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0)) bySerial[serial] = letter;
                 }
-                catch (Exception ex) { Log.Debug("Memory map: drive " + d.Name + ": " + ex.Message); }
+                catch (Exception ex) { StandbyLog.Debug("Memory map: drive " + d.Name + ": " + ex.Message); }
             }
             return (path, serial) =>
             {
@@ -254,7 +254,7 @@ namespace RogControl.Services
             var d = new Dictionary<ulong, string>();
             int status;
             var b = Ask(SourceQuery, 8, out status);
-            if (b == null) { Log.Debug("Memory map: the list of programs could not be read (0x" + status.ToString("X8") + ")"); return d; }
+            if (b == null) { StandbyLog.Debug("Memory map: the list of programs could not be read (0x" + status.ToString("X8") + ")"); return d; }
             const int entry = 96, process = 2;
             int n = BitConverter.ToInt32(b, 8);
             for (int i = 0, at = 16; i < n && at + entry <= b.Length; i++, at += entry)

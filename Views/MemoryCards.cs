@@ -9,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using RogControl.Services;
+using StandbyCore;
 
 namespace RogControl
 {
@@ -140,7 +141,7 @@ namespace RogControl
             var s = _e.Settings;
             _hint.Text = (s.StandbyAfterGame || s.StandbyInGame) && !s.GameDetectionEnabled ? Loc.T("Game detection is off in Automation, so the two switches for games do nothing.")
                 : s.DryRun && StandbyRules.AnyOn(s) ? Loc.T("Dry run is on: clean-ups are only written to the log.") : "";
-            _status.Text = StandbyMemory.Last;
+            _status.Text = StandbyMemory.Last(Loc.F);
         }
 
         async Task Read()
@@ -167,7 +168,7 @@ namespace RogControl
         {
             _clean.IsEnabled = false;
             bool dry = _e.Settings.DryRun;
-            try { await Task.Run(() => StandbyMemory.CleanNow(_e, "asked for", dry)); }
+            try { await Task.Run(() => StandbyService.CleanNow(_e, "asked for", dry)); }
             finally { _clean.IsEnabled = true; }
             await Read();
         }
@@ -202,7 +203,7 @@ namespace RogControl
             _look.IsEnabled = false;
             _status.Text = Loc.T("Looking...");
             try { _last = await MemoryMap.Scan(_e.Settings.ExtraGameFolders); Show(_last); }
-            catch (Exception ex) { _status.Text = Loc.T("Windows did not let RogControl read this. The log has the reason."); Log.Warn("Memory map: " + ex); }
+            catch (Exception ex) { _status.Text = Loc.T(MemoryMap.NotReadable); Log.Warn("Memory map: " + ex); }
             finally { _look.IsEnabled = true; }
         }
 

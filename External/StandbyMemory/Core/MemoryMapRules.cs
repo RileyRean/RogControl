@@ -4,7 +4,7 @@ using System.Globalization;
 using System.Linq;
 using System.Text;
 
-namespace RogControl.Services
+namespace StandbyCore
 {
     public enum MapKind { Files, Program, Shared, FileSystem, System, Unknown }
 
@@ -27,7 +27,7 @@ namespace RogControl.Services
         public long Shared, FileSystem, System, Total;
     }
 
-    // The part of the memory map that needs no Windows calls (Services/MemoryMap.cs makes them): what the page descriptions and
+    // The part of the memory map that needs no Windows calls (Core/MemoryMap.cs makes them): what the page descriptions and
     // the file list mean, and which program or folder a file belongs to. The layouts are from MemInfo by Pavel Yosifovich and
     // Alex Ionescu (github.com/zodiacon/WindowsInternals, MIT), which keeps them right for current Windows versions.
     public static class MemoryMapRules

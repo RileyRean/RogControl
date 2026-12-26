@@ -16,7 +16,7 @@ namespace RogControl.Models
         public int Mhz { get; set; }
     }
 
-    public class AppSettings
+    public class AppSettings : StandbyCore.IStandbySettings
     {
         public int SettingsVersion { get; set; } = 0;
         public bool DryRun { get; set; } = true;
@@ -253,8 +253,8 @@ namespace RogControl.Models
         public bool EcoStopNvServices { get; set; } = false;
         public bool EcoCloseGpuApps { get; set; } = false;
 
-        // Cleaning standby memory by itself (Services/StandbyRules.cs): after a game, when the PC is not in use, and during a
-        // game (only files of other programs, Services/StandbyFiles.cs). All off by default; the last two also need little free memory.
+        // Cleaning standby memory by itself (External/StandbyMemory/Core/StandbyRules.cs): after a game, when the PC is not in use, and during a
+        // game (only files of other programs, StandbyFiles.cs there). All off by default; the last two also need little free memory.
         public bool StandbyAfterGame { get; set; } = false;
         public int StandbyAfterGameMinutes { get; set; } = 2;
         public bool StandbyIdle { get; set; } = false;
@@ -323,10 +323,7 @@ namespace RogControl.Models
             PerformanceMaxCores = RogControl.Services.PlanLimitRules.Cores(PerformanceMaxCores);
             if (MakerBatteryLimit != 60 && MakerBatteryLimit != 80 && MakerBatteryLimit != 100) MakerBatteryLimit = 0;
             GameCcd = Math.Max(0, Math.Min(16, GameCcd));
-            StandbyAfterGameMinutes = Math.Max(1, Math.Min(60, StandbyAfterGameMinutes));
-            StandbyIdleMinutes = Math.Max(1, Math.Min(240, StandbyIdleMinutes));
-            StandbyLeastMb = Math.Max(256, Math.Min(1048576, StandbyLeastMb));
-            StandbyFreeBelowMb = Math.Max(128, Math.Min(1048576, StandbyFreeBelowMb));
+            StandbyCore.StandbyLimits.Apply(this);
             FpsOverlayCorner = Math.Max(0, Math.Min(3, FpsOverlayCorner));
             OptimalBrightness = Math.Max(-1, Math.Min(2, OptimalBrightness));
             ChargeLimitPercent = Math.Max(60, Math.Min(80, ChargeLimitPercent));

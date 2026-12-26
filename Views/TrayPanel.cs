@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using RogControl.Services;
+using StandbyCore;
 
 namespace RogControl
 {
@@ -104,7 +105,7 @@ namespace RogControl
             {
                 _cleanMemory.IsEnabled = false;
                 bool dry = _w.Engine.Settings.DryRun;
-                try { await System.Threading.Tasks.Task.Run(() => StandbyMemory.CleanNow(_w.Engine, "asked for in the tray panel", dry)); }
+                try { await System.Threading.Tasks.Task.Run(() => StandbyService.CleanNow(_w.Engine, "asked for in the tray panel", dry)); }
                 finally { _cleanMemory.IsEnabled = true; }
                 if (!_closing) Refresh();
             };

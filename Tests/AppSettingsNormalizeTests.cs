@@ -93,6 +93,15 @@ namespace RogControl.Tests
         }
 
         [Fact]
+        public void StandbyNumbers_StayInRange()
+        {
+            var s = new AppSettings { StandbyAfterGameMinutes = -1, StandbyLeastMb = 0 };
+            s.Normalize();
+            Assert.Equal(1, s.StandbyAfterGameMinutes);
+            Assert.Equal(256, s.StandbyLeastMb);
+        }
+
+        [Fact]
         public void Lists_AreNeverNullAfterNormalize()
         {
             var s = new AppSettings
