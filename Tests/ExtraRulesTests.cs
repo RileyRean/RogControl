@@ -196,6 +196,41 @@ namespace RogControl.Tests
             Assert.False(CrashRules.FreePass(v, false, new CrashRecord[0], true));
         }
 
+        [Theory]
+        [InlineData(0, 1)]   // on battery
+        [InlineData(1, 0)]   // weak charger
+        [InlineData(2, -1)]  // everyday: left alone
+        [InlineData(3, 3)]   // gaming
+        [InlineData(4, 2)]   // heavy work
+        public void KeyboardLight_FollowsTheColumnOfTheSituation(int situation, int level)
+        {
+            var s = new AppSettings { KbLevelBattery = 1, KbLevelWeakCharger = 0, KbLevelEveryday = -1, KbLevelGaming = 9, KbLevelHeavy = 2 };
+            Assert.Equal(level, KeyboardLevels.For(s, situation));
+        }
+
+        [Theory]
+        [InlineData(false, 0, 2, -1)] // Automation did not switch it off
+        [InlineData(true, 2, 3, -1)]  // raised with the keys meanwhile
+        [InlineData(true, 0, 2, 2)]   // back to the slider
+        [InlineData(true, 0, 0, 3)]   // the slider is at off: never leave it dark
+        public void KeyboardLight_ComesBackWhenAutomationStops(bool switchedOff, int last, int saved, int sent)
+        {
+            Assert.Equal(sent, KeyboardLevels.Back(switchedOff, last, saved));
+        }
+
+        [Fact]
+        public void KeyboardLight_IsOffByDefaultAndStaysInRange()
+        {
+            var s = new AppSettings();
+            Assert.False(s.KbLevelAuto);
+            s.KbLevelBattery = -7; s.KbLevelHeavy = 8;
+            s.Normalize();
+            Assert.Equal(-1, s.KbLevelBattery);
+            Assert.Equal(3, s.KbLevelHeavy);
+            Assert.Equal("Don't change", KeyboardLevels.Name(-1));
+            Assert.Equal("Full", KeyboardLevels.Name(3));
+        }
+
         [Fact]
         public void Settings_AreOffByDefaultAndStayInRange()
         {

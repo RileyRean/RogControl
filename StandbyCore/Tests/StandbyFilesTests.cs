@@ -1,11 +1,10 @@
 using System.Collections.Generic;
 using System.Linq;
-using RogControl.Services;
 using Xunit;
 
-namespace RogControl.Tests
+namespace StandbyCore.Tests
 {
-    // What may leave standby memory while a game runs (Services/StandbyFiles.cs): never anything the game could want.
+    // What may leave standby memory while a game runs (StandbyCore/StandbyFiles.cs): never anything the game could want.
     public class StandbyFilesTests
     {
         const string Tarkov = @"C:\Battlestate Games\Escape from Tarkov\EscapeFromTarkov.exe";
@@ -98,6 +97,37 @@ namespace RogControl.Tests
                 new MapFile { Path = @"D:\Films\b.mkv", Bytes = 1 << 30 }, new MapFile { Path = @"D:\Tools\c.DLL", Bytes = 1 << 30 }
             };
             Assert.Equal(new[] { @"D:\Films\b.mkv", @"D:\Films\a.mkv" }, StandbyFiles.Pick(files, new[] { Tarkov }, Folders).Select(f => f.Path));
+        }
+
+        [Theory]
+        [InlineData(@"D:\SteamLibrary\steamapps\common\DayZ\BattlEye\BEClient_x64.bin")]
+        [InlineData(@"D:\SteamLibrary\steamapps\common\Escape from Tarkov\BEService_x64.bin")]
+        [InlineData(@"C:\Program Files (x86)\EasyAntiCheat_EOS\a.bin")]
+        [InlineData(@"C:\XboxGames\Halo\Content\Easy Anti-Cheat\a.bin")]
+        [InlineData(@"C:\Program Files\EA\AC\a.bin")]
+        [InlineData(@"C:\Program Files\Riot Vanguard\a.bin")]
+        [InlineData(@"C:\Program Files\FACEIT AC\a.bin")]
+        [InlineData(@"D:\Games2\X\GameGuard\a.des")]
+        public void AntiCheats_AreLeftAlone_DuringAndAfterAGame(string path)
+        {
+            foreach (var g in new[] { Tarkov, TarkovSteam, Engineers }) Assert.False(Goes(g, path));
+            var file = new[] { new MapFile { Path = path, Bytes = 1 << 30 } };
+            Assert.Empty(StandbyFiles.OfGames(file, new[] { path.Substring(0, 3) + path.Split('\\')[1] + "\\" }));
+        }
+
+        [Fact]
+        public void AfterAGame_OnlyThatGamesFilesGo()
+        {
+            var roots = new[] { StandbyFiles.Root(TarkovSteam, Folders), StandbyFiles.Root(@"C:\Windows\System32\game.exe", Folders) };
+            var files = new[]
+            {
+                new MapFile { Path = @"D:\SteamLibrary\steamapps\common\Escape from Tarkov\small.bundle", Bytes = 1 << 20 }, new MapFile { Path = @"d:\steamlibrary\steamapps\common\escape from tarkov\a.bundle", Bytes = 1 << 30 },
+                new MapFile { Path = @"D:\SteamLibrary\steamapps\common\Escape from Tarkov\tiny.txt", Bytes = 1000 }, new MapFile { Path = @"D:\SteamLibrary\steamapps\common\ELDEN RING\a.bdt", Bytes = 1 << 30 },
+                new MapFile { Path = @"C:\Windows\a.bin", Bytes = 1 << 30 }
+            };
+            Assert.Equal(new long[] { 1 << 30, 1 << 20 }, StandbyFiles.OfGames(files, roots).Select(f => f.Bytes));
+            Assert.Equal("Escape from Tarkov", StandbyFiles.NameOf(roots[0]));
+            Assert.Empty(StandbyFiles.OfGames(files, new string[0]));
         }
 
         [Fact]

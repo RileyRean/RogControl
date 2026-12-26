@@ -32,6 +32,8 @@ namespace RogControl
         readonly TextBlock _clockNow = Ui.HideEmpty(new TextBlock { Foreground = Ui.Text, FontSize = 14, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) });
         readonly Button _now = new Button { Content = "Send now", ToolTip = "Sends the curve or offset in use at once, without waiting for the start delay" };
         readonly Button _start = new Button { Content = "Start from stock", ToolTip = "Fills the graph and the text with the GPU's own clocks; nothing is saved or sent" };
+        // Keeps the keyboard focus in the graph, or the chosen point would be forgotten; the key F does the same.
+        readonly Button _flat = new Button { Content = "Flat after point (F)", Focusable = false, ToolTip = "Every point after the chosen one gets its clock, so the GPU never uses a higher voltage; nothing is saved or sent" };
         readonly Button[] _suggest =
         {
             Suggested("Careful: up to +100 MHz", GpuCurveRules.Careful), Suggested("Medium: up to +175 MHz", GpuCurveRules.Medium), Suggested("Strong: up to +250 MHz", GpuCurveRules.Strong)
@@ -77,13 +79,13 @@ namespace RogControl
                 _needsAck,
                 _suggestNote,
                 Ui.Buttons(_suggest),
-                Ui.Beside(_graph, Ui.Stack(new TextBlock { Text = "mV,MHz per line", Margin = new Thickness(0, 0, 0, 4) }, _text, Ui.Buttons(_start))),
-                Ui.Note("Drag a point, or Tab into the graph and use the arrow keys (5 mV or 15 MHz, with Shift 25 mV or 75 MHz); Tab moves to the next point. Double-click adds a point, Delete removes the chosen one. The text changes with the graph."),
+                Ui.Beside(_graph, Ui.Stack(new TextBlock { Text = "mV,MHz per line", Margin = new Thickness(0, 0, 0, 4) }, _text, Ui.Buttons(_start, _flat))),
+                Ui.Note("Drag a point up or down; the points beside it follow, so the curve never falls. Or Tab into the graph: Left and Right choose a point, Up and Down move it by 15 MHz (with Shift 5 points or 75 MHz). The text changes with the graph. A curve of up to 16 points can also be dragged sideways; double-click adds a point there and Delete removes the chosen one."),
                 _clockNow,
                 _hint,
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("The last point is the top: the GPU runs at most that clock and never uses a higher voltage. Example: 875,2600 as the last line means 2600 MHz at 875 mV. Between the points the clock follows the line; before the first one the GPU keeps its own clocks. A point below the dotted stock curve changes nothing, because it would need more voltage than from the factory."),
-                    Ui.Note("A suggestion raises the clocks from 150 mV below the highest voltage your GPU used under load. Its top is the clock the GPU has at that voltage, so it keeps its speed. The three sizes come from error-checked scans of two other GPUs (GpuCurveLab): an RTX 5080 desktop card held at least 250 MHz above stock, an RTX 5070 Ti laptop about 300 MHz."),
+                    Ui.Note("A suggestion has a point for every voltage step of your GPU, like MSI Afterburner. The raise is full from 150 mV below the highest voltage your GPU used under load up to that voltage, and gets smaller towards both ends. The curve ends at the GPU's own highest clock. The three sizes come from error-checked scans of two other GPUs (GpuCurveLab): an RTX 5080 desktop card held at least 250 MHz above stock from 810 to 910 mV, an RTX 5070 Ti laptop about 300 MHz. Above that nothing was checked."),
                     Ui.Note("RogControl first reads the stock clocks while the GPU works hard, because at rest the driver can report them too low. It does that by itself during a game, once the box above is ticked, and again after a driver update."),
                     Ui.Note("The core clock limit is set to the top of the curve, or to your own limit below when that is lower. Do not use MSI Afterburner or another GPU tuning program at the same time. Eco, a restart of the graphics driver and a restart of Windows clear the curve. If it disappears for no known reason, RogControl switches it off."),
                     Ui.Note("NVIDIA does not document these driver functions, so a driver update can stop them from working. RogControl checks every answer and reads the curve back after sending it. GeForce RTX 20 to 50.")),
@@ -119,6 +121,7 @@ namespace RogControl
                 ShowState();
             };
             foreach (var b in _suggest) b.Click += (s, a) => Suggest((int)((Button)s).Tag);
+            _flat.Click += (s, a) => Flatten();
             _start.Click += async (s, a) => await FromStock();
             SettingsEvents.Collecting += Collect;
             SettingsEvents.Reloading += Load;
@@ -230,6 +233,7 @@ namespace RogControl
             _curve = GpuCurveRules.FromStock(st);
             _graph.ResetSelection();
             GraphEdited();
+            ShowBend();
             ShowState();
         }
 
@@ -241,9 +245,29 @@ namespace RogControl
             _curve = c;
             _graph.ResetSelection();
             GraphEdited();
-            var top = c[c.Count - 1];
-            _suggested = " " + Loc.F("{0} MHz at {1} mV instead of {2} mV.", top.Mhz, top.Mv, stock.LoadMv);
+            ShowBend();
+            int load = GpuCurveRules.LoadMhz(stock);
+            _suggested = " " + Loc.F("{0} MHz at {1} mV instead of {2} mV.", load, GpuCurveRules.Reaches(c, load), stock.LoadMv);
             ShowState();
+        }
+
+        // The first lines all have the idle clock; the text starts where the clocks rise.
+        void ShowBend()
+        {
+            int at = _curve.FindIndex(p => p.Mhz > _curve[0].Mhz);
+            if (at < 1) return;
+            _text.UpdateLayout();
+            _text.ScrollToEnd();
+            _text.ScrollToLine(at - 1);
+        }
+
+        internal void Flatten()
+        {
+            int at = _graph.Selected;
+            if (at < 0) { _hint.Foreground = Ui.Muted; _hint.Text = Loc.T("Choose a point in the graph first."); return; }
+            GpuCurveRules.Flatten(_curve, at);
+            GraphEdited();
+            _graph.InvalidateVisual();
         }
 
         void ShowHint()
@@ -307,13 +331,21 @@ namespace RogControl
 
         readonly GpuCurveCard _owner;
 
-        public GpuCurveGraph(GpuCurveCard owner) : base(72, "Tab moves between the points, arrow keys move the chosen point by 5 millivolts or 15 megahertz, Delete removes it, Insert adds one.")
+        public GpuCurveGraph(GpuCurveCard owner) : base(72, "With up to 16 points, Tab moves between them and the arrow keys move the chosen point by 5 millivolts or 15 megahertz. With more, Left and Right choose a point, Up and Down move it by 15 megahertz. Delete removes it, Insert adds one, F gives every later point its clock.")
         {
             _owner = owner;
             XMin = GpuCurveRules.MvMin; XMax = GpuCurveRules.MvMax; YMin = GpuCurveRules.MhzMin; YMax = GpuCurveRules.MhzMax;
             XGrid = 100; YGrid = 500; XKey = 5; YKey = 15; Round = 5; NewDistance = 50; Gap = 1;
+            // The driver's table has at most 255 steps (VfTables).
+            MaxPoints = 255;
             Rising = true;
             Name0();
+        }
+
+        protected override void OnKeyDown(System.Windows.Input.KeyEventArgs e)
+        {
+            if (e.Key == System.Windows.Input.Key.F) { _owner.Flatten(); e.Handled = true; return; }
+            base.OnKeyDown(e);
         }
 
         protected override int Count { get { return _owner.Curve.Count; } }

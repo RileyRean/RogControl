@@ -31,6 +31,15 @@ namespace RogControl.Tests
             Assert.True(source.Contains(Squash(code)), file + " no longer contains: " + code + "\nUpdate Tests/Fakes to match the product.");
         }
 
+        // Memzerro compiles this folder without RogControl.
+        [Fact]
+        public void TheSharedMemoryCleaner_UsesNothingOfRogControl()
+        {
+            var files = Directory.GetFiles(Path.Combine(Root(), "StandbyCore"), "*.cs", SearchOption.AllDirectories);
+            Assert.True(files.Length >= 9, "StandbyCore has only " + files.Length + " files");
+            foreach (var f in files) Assert.False(Regex.IsMatch(File.ReadAllText(f), @"\bRogControl\.\w|\busing RogControl\b"), Path.GetFileName(f) + " uses RogControl");
+        }
+
         [Fact]
         public void FnKeyServiceFake_MatchesProduct()
         {

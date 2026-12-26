@@ -62,13 +62,13 @@ namespace RogControl
             if (!s.DryRun)
             {
                 s.PowerManagerEnabled = false; s.DisplayEnabled = false; s.FanLinkEnabled = false; s.FanWritesEnabled = false;
-                s.EcoInSaver = false; s.SaverCpuCap = false; s.VrrEnsure = false; s.UvApplyOnStart = false; s.GpuCurveEnabled = false; s.UseEnergySaver = false;
+                s.EcoInSaver = false; s.SaverCpuCap = false; s.VrrEnsure = false; s.UvApplyOnStart = false; s.GpuCurveEnabled = false; s.UseEnergySaver = false; s.KbLevelAuto = false;
                 s.ChargeLimitEnabled = false; s.FirmwareModeEnabled = false; s.ClamshellMode = false;
                 s.MakerControl = false; s.MakerModeFollow = false; s.MakerBatteryLimit = 0;
                 s.SaverMaxMhz = s.BalancedMaxMhz = s.PerformanceMaxMhz = 0;
                 s.SaverMinCores = s.BalancedMinCores = s.PerformanceMinCores = s.SaverMaxCores = s.BalancedMaxCores = s.PerformanceMaxCores = 0;
                 s.GameCcd = 0;
-                s.StandbyAfterGame = s.StandbyIdle = s.StandbyInGame = false;
+                s.StandbyClosedGame = s.StandbyIdle = s.StandbyInGame = false;
                 PowerLimitStore.Data.SwitchOff();
                 PowerLimitStore.Save();
                 e.SettingsChanged();

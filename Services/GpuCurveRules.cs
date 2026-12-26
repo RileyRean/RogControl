@@ -168,67 +168,60 @@ namespace RogControl.Services
             return read.All(p => sent.TryGetValue(p.Slot, out off) && Math.Abs(off - p.OffsetMhz) <= 1);
         }
 
-        // A curve to start from: the stock clocks at up to eight voltages, so no step is raised until a point is. It leaves out
-        // the highest quarter of the voltages, because an undervolt gives those up.
-        public static List<GpuCurvePoint> FromStock(IList<VfPoint> stock)
+        // Every step of the GPU's table at its own clock, as MSI Afterburner shows it: no step is raised until a point is.
+        public static List<GpuCurvePoint> FromStock(IList<VfPoint> stock) { return Full(stock, p => 0); }
+
+        // A point for every step of the table. 'raise': MHz above stock, given in steps of 5 MHz. No point goes above the GPU's own
+        // highest clock, and none is below stock.
+        static List<GpuCurvePoint> Full(IList<VfPoint> stock, Func<VfPoint, double> raise)
         {
-            // Below the bend every voltage has the same idle clock.
-            int idle = stock[0].StockMhz;
-            var use = stock.Where(p => p.StockMhz > idle + 30 && InRange(p.Mv, p.StockMhz)).ToList();
-            use = use.Take(Math.Max(2, use.Count * 3 / 4)).ToList();
             var r = new List<GpuCurvePoint>();
-            int n = Math.Min(8, use.Count);
-            for (int i = 0; i < n; i++)
+            int top = stock.Max(p => p.StockMhz);
+            foreach (var p in stock)
             {
-                var p = use[n == 1 ? 0 : i * (use.Count - 1) / (n - 1)];
-                if (r.Count == 0 || (p.Mv > r[r.Count - 1].Mv && p.StockMhz >= r[r.Count - 1].Mhz)) r.Add(new GpuCurvePoint { Mv = p.Mv, Mhz = p.StockMhz });
+                int mhz = Math.Max(p.StockMhz, Math.Min(top, (int)(p.StockMhz + raise(p)) / 5 * 5));
+                // The stock clocks can dip a little from one step to the next; a curve may not.
+                if (r.Count > 0) mhz = Math.Max(mhz, r[r.Count - 1].Mhz);
+                if (InRange(p.Mv, mhz) && (r.Count == 0 || p.Mv > r[r.Count - 1].Mv)) r.Add(new GpuCurvePoint { Mv = p.Mv, Mhz = mhz });
             }
             return r;
+        }
+
+        // The points from 'at' on get its clock: the GPU then never uses a higher voltage than that point's.
+        public static void Flatten(IList<GpuCurvePoint> c, int at)
+        {
+            for (int i = at + 1; i < c.Count; i++) c[i] = new GpuCurvePoint { Mv = c[i].Mv, Mhz = c[at].Mhz };
+        }
+
+        // The lowest voltage at which the curve reaches a clock, 0 when it never does.
+        public static int Reaches(IEnumerable<GpuCurvePoint> c, int mhz) { return c.Where(p => p.Mhz >= mhz).Select(p => p.Mv).FirstOrDefault(); }
+
+        // The clock the untouched GPU has at its highest voltage under load, 0 = not known.
+        public static int LoadMhz(StockCurve stock)
+        {
+            var p = stock == null || stock.LoadMv <= 0 ? null : stock.Points.LastOrDefault(x => x.Mv <= stock.LoadMv);
+            return p == null ? 0 : p.StockMhz;
         }
 
         // The suggested curves, in MHz above stock. Every GPU differs, so they are only places to start from. The error-checked
         // scans GpuCurveLab publishes held at least 250 MHz above stock from 810 to 910 mV on an RTX 5080 desktop card, and about 300
         // on an RTX 5070 Ti laptop; there is no such scan of an RTX 5080 laptop.
         public const int Careful = 100, Medium = 175, Strong = 250;
-        // How far below the voltage under load the clocks are raised: what those scans covered on both GPUs. Lower steps stay stock.
+        // From this far below the voltage under load up to that voltage the raise is full: about what those scans covered.
         const int SuggestBelowMv = 150;
 
-        // A curve that raises every step by at most 'raise' MHz up to the clock the GPU has at its highest voltage under load. So it
-        // keeps its speed at a lower voltage. Null when there is nothing to build it from.
+        // A curve over the whole table: the full raise where the GPU works under load, less and less towards both ends, where no
+        // scan has looked. It ends at the GPU's own highest clock, so nothing is slower than from the factory. Null when there is
+        // nothing to build it from.
         public static List<GpuCurvePoint> Suggest(StockCurve stock, int raise)
         {
-            if (stock == null || stock.LoadMv <= 0 || raise <= 0 || raise > MaxAboveStock) return null;
-            var load = stock.Points.LastOrDefault(p => p.Mv <= stock.LoadMv);
-            if (load == null) return null;
-            int top = Math.Min(MhzMax, load.StockMhz) / 5 * 5;
-            // Straight lines between a few points can run above the curved stock line plus the raise; then all points go down a little.
-            for (int r = raise; r > 0; r -= 5)
-            {
-                var c = Raised(stock.Points, stock.LoadMv - SuggestBelowMv, top, r);
-                if (!Valid(c)) return null;
-                var most = Highest(c, stock.Points);
-                if (most == null) return null;
-                if (most.OffsetMhz <= raise) return c;
-            }
-            return null;
-        }
-
-        static List<GpuCurvePoint> Raised(List<VfPoint> stock, int fromMv, int top, int raise)
-        {
-            var end = stock.FirstOrDefault(p => p.Mv >= fromMv && p.StockMhz + raise >= top);
-            if (end == null) return null;
-            // Not right beside the last point, or the two cannot be told apart in the graph.
-            var use = stock.Where(p => p.Mv >= fromMv && p.Mv <= end.Mv - 10).ToList();
-            var c = new List<GpuCurvePoint>();
-            int n = Math.Min(6, use.Count);
-            for (int i = 0; i < n; i++)
-            {
-                var p = use[n == 1 ? 0 : i * (use.Count - 1) / (n - 1)];
-                int mhz = (p.StockMhz + raise) / 5 * 5;
-                if (c.Count == 0 || (p.Mv > c[c.Count - 1].Mv && mhz >= c[c.Count - 1].Mhz)) c.Add(new GpuCurvePoint { Mv = p.Mv, Mhz = mhz });
-            }
-            c.Add(new GpuCurvePoint { Mv = end.Mv, Mhz = top });
-            return c;
+            if (LoadMhz(stock) <= stock?.Points[0].StockMhz || stock == null || raise <= 0 || raise > MaxAboveStock) return null;
+            var p = stock.Points;
+            // Below the bend every voltage has the same idle clock, which stays.
+            int bend = p.Last(x => x.StockMhz <= p[0].StockMhz + 30).Mv, end = p[p.Count - 1].Mv;
+            int from = Math.Max(bend, stock.LoadMv - SuggestBelowMv), to = stock.LoadMv;
+            var c = Full(p, x => x.Mv <= bend ? 0 : x.Mv < from ? (double)raise * (x.Mv - bend) / (from - bend) : x.Mv <= to ? raise : (double)raise * (end - x.Mv) / (end - to));
+            return Valid(c) && Highest(c, p) != null ? c : null;
         }
     }
 

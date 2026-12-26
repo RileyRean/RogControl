@@ -1,24 +1,35 @@
 using System;
-using RogControl.Models;
-using RogControl.Services;
 using Xunit;
 
-namespace RogControl.Tests
+namespace StandbyCore.Tests
 {
-    // When standby memory is cleaned (Services/StandbyRules.cs): never the whole list during a game.
+    // When standby memory is cleaned (StandbyCore/StandbyRules.cs): never the whole list during a game.
     public class StandbyRulesTests
     {
+        // Any app's settings; the ranges are those of StandbyLimits.
+        class Settings : IStandbySettings
+        {
+            public bool StandbyClosedGame { get; set; }
+            public int StandbyAfterGameMinutes { get; set; } = 2;
+            public bool StandbyIdle { get; set; }
+            public int StandbyIdleMinutes { get; set; } = 10;
+            public bool StandbyInGame { get; set; }
+            public int StandbyLeastMb { get; set; } = 1024;
+            public int StandbyFreeBelowMb { get; set; } = 1024;
+            public bool GameDetectionEnabled { get; set; } = true;
+        }
+
         static StandbyNow At(double minutes, bool game = false, bool busy = false, double idle = 0, long standby = 8000, long free = 300)
         {
             return new StandbyNow { At = TimeSpan.FromMinutes(minutes), Game = game, Busy = busy, IdleSeconds = idle * 60, StandbyMb = standby, FreeMb = free };
         }
 
-        static AppSettings All() { return new AppSettings { StandbyAfterGame = true, StandbyIdle = true, StandbyInGame = true }; }
+        static Settings All() { return new Settings { StandbyClosedGame = true, StandbyIdle = true, StandbyInGame = true }; }
 
         [Fact]
-        public void EverythingIsOffByDefault()
+        public void EverythingOff_CleansNothing()
         {
-            var s = new AppSettings();
+            var s = new Settings();
             Assert.False(StandbyRules.AnyOn(s));
             var r = new StandbyRules();
             Assert.Equal(StandbyClean.None, r.Decide(s, At(0, game: true)));
@@ -29,43 +40,38 @@ namespace RogControl.Tests
         [Fact]
         public void AfterAGame_CleansOnceAfterTheWait()
         {
-            var s = new AppSettings { StandbyAfterGame = true };
+            var s = new Settings { StandbyClosedGame = true };
             var r = new StandbyRules();
             r.Decide(s, At(0, game: true));
             Assert.Equal(StandbyClean.None, r.Decide(s, At(10)));
             Assert.Equal(StandbyClean.None, r.Decide(s, At(11.9)));
-            // Free memory does not matter here.
-            Assert.Equal(StandbyClean.All, r.Decide(s, At(12, free: 20000)));
+            // How much memory is free or can be cleaned does not matter here.
+            Assert.Equal(StandbyClean.ClosedGame, r.Decide(s, At(12, standby: 100, free: 20000)));
             Assert.Equal(StandbyClean.None, r.Decide(s, At(13)));
         }
 
         [Fact]
         public void AfterAGame_AnotherGameStartsTheWaitAgain()
         {
-            var s = new AppSettings { StandbyAfterGame = true };
+            var s = new Settings { StandbyClosedGame = true };
             var r = new StandbyRules();
             r.Decide(s, At(0, game: true));
             r.Decide(s, At(1));
             Assert.Equal(StandbyClean.None, r.Decide(s, At(2, game: true)));
             Assert.Equal(StandbyClean.None, r.Decide(s, At(30, game: true)));
             Assert.Equal(StandbyClean.None, r.Decide(s, At(31)));
-            Assert.Equal(StandbyClean.All, r.Decide(s, At(33)));
+            Assert.Equal(StandbyClean.ClosedGame, r.Decide(s, At(33)));
         }
 
         [Fact]
-        public void AfterAGame_WaitsForOtherWork_ButNotForever()
+        public void AfterAGame_DoesNotWaitForOtherWork_AndLeavesTheRestAlone()
         {
-            var s = new AppSettings { StandbyAfterGame = true };
+            var s = new Settings { StandbyClosedGame = true, StandbyIdle = true };
             var r = new StandbyRules();
             r.Decide(s, At(0, game: true));
             r.Decide(s, At(1));
-            Assert.Equal(StandbyClean.None, r.Decide(s, At(20, busy: true)));
-            Assert.Equal(StandbyClean.All, r.Decide(s, At(21)));
-
-            r.Decide(s, At(30, game: true));
-            r.Decide(s, At(31));
-            Assert.Equal(StandbyClean.None, r.Decide(s, At(95, busy: true)));
-            Assert.Equal(StandbyClean.None, r.Decide(s, At(96)));
+            Assert.Equal(StandbyClean.ClosedGame, r.Decide(s, At(3, busy: true)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(4, busy: true, idle: 30)));
         }
 
         [Fact]
@@ -91,13 +97,13 @@ namespace RogControl.Tests
             var r = new StandbyRules();
             Assert.Equal(StandbyClean.None, r.Decide(All(), At(0, game: true, free: 4000)));
             Assert.Equal(StandbyClean.None, r.Decide(All(), At(0, game: true, standby: 500)));
-            Assert.Equal(StandbyClean.None, r.Decide(new AppSettings { StandbyAfterGame = true, StandbyIdle = true }, At(0, game: true)));
+            Assert.Equal(StandbyClean.None, r.Decide(new Settings { StandbyClosedGame = true, StandbyIdle = true }, At(0, game: true)));
         }
 
         [Fact]
         public void Idle_CleansOncePerBreak()
         {
-            var s = new AppSettings { StandbyIdle = true };
+            var s = new Settings { StandbyClosedGame = false, StandbyIdle = true };
             var r = new StandbyRules();
             Assert.Equal(StandbyClean.None, r.Decide(s, At(0, idle: 9)));
             Assert.Equal(StandbyClean.None, r.Decide(s, At(1, idle: 10, busy: true)));
@@ -123,8 +129,8 @@ namespace RogControl.Tests
         [Fact]
         public void Settings_StayInRange()
         {
-            var s = new AppSettings { StandbyAfterGameMinutes = -1, StandbyIdleMinutes = 0, StandbyLeastMb = 0, StandbyFreeBelowMb = int.MaxValue };
-            s.Normalize();
+            var s = new Settings { StandbyAfterGameMinutes = -1, StandbyIdleMinutes = 0, StandbyLeastMb = 0, StandbyFreeBelowMb = int.MaxValue };
+            StandbyLimits.Apply(s);
             Assert.Equal(1, s.StandbyAfterGameMinutes);
             Assert.Equal(1, s.StandbyIdleMinutes);
             Assert.Equal(256, s.StandbyLeastMb);

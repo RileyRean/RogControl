@@ -93,6 +93,19 @@ namespace RogControl.Tests
         }
 
         [Fact]
+        public void MemoryCleaning_OnlyAfterAGameByDefault_AndNumbersStayInRange()
+        {
+            var s = new AppSettings();
+            Assert.True(s.StandbyClosedGame);
+            Assert.False(s.StandbyIdle || s.StandbyInGame);
+            s.StandbyAfterGameMinutes = -1;
+            s.StandbyLeastMb = 0;
+            s.Normalize();
+            Assert.Equal(1, s.StandbyAfterGameMinutes);
+            Assert.Equal(256, s.StandbyLeastMb);
+        }
+
+        [Fact]
         public void Lists_AreNeverNullAfterNormalize()
         {
             var s = new AppSettings

@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using RogControl.Services;
+using StandbyCore;
 
 namespace RogControl
 {
@@ -25,7 +26,7 @@ namespace RogControl
         readonly CheckBox _energy = new CheckBox { Content = "Energy saver" }, _dry = new CheckBox { Content = "Dry run" };
         readonly TextBlock _dryText = new TextBlock { Foreground = Ui.Muted, FontSize = 14, TextWrapping = TextWrapping.Wrap };
         readonly TextBlock _memory = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-        readonly Button _cleanMemory = new Button { Content = "Clean now", Margin = new Thickness(0), ToolTip = "Clean standby memory (Laptop, Memory)" };
+        readonly Button _cleanMemory = new Button { Content = "Clean now", Margin = new Thickness(0), ToolTip = "Remove what Windows keeps of closed games and programs (Laptop, Memory)" };
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         bool _filling, _closing, _asking;
 
@@ -104,7 +105,7 @@ namespace RogControl
             {
                 _cleanMemory.IsEnabled = false;
                 bool dry = _w.Engine.Settings.DryRun;
-                try { await System.Threading.Tasks.Task.Run(() => StandbyMemory.CleanNow(_w.Engine, "asked for in the tray panel", dry)); }
+                try { await System.Threading.Tasks.Task.Run(() => StandbyService.CleanNow(_w.Engine, "asked for in the tray panel", dry)); }
                 finally { _cleanMemory.IsEnabled = true; }
                 if (!_closing) Refresh();
             };
@@ -196,7 +197,7 @@ namespace RogControl
                 int rpm = Math.Max(e.CpuFanRpm, e.GpuFanRpm);
                 _fans.Text = rpm < 0 ? "–" : NowText.Rpm(rpm);
                 var m = StandbyMemory.Read();
-                _memory.Text = Loc.F("Standby memory {0}", m.Ok ? MemoryMapRules.Size(m.StandbyMb << 20) : "–");
+                _memory.Text = Loc.F("Memory: {0} to clean", m.Ok ? MemoryMapRules.Size(m.StandbyMb << 20) : "–");
                 _energy.IsChecked = s.UseEnergySaver;
                 _dry.IsChecked = s.DryRun;
                 _dryText.Text = Loc.T(NowText.DryRun(s.DryRun));

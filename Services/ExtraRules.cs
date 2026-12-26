@@ -132,6 +132,23 @@ namespace RogControl.Services
         public static int AtLeast(int min, int max) { return min > 0 && max > 0 ? Math.Min(min, max) : min; }
     }
 
+    // Keyboard light per situation of the table in Automation, in its column order: on battery, weak charger, everyday, gaming,
+    // heavy work. -1 leaves the light alone, 0 is off, 3 is full.
+    public static class KeyboardLevels
+    {
+        public static readonly string[] Names = { "Don't change", "Off", "Low", "Medium", "Full" };
+
+        public static int Fit(int level) { return Math.Max(-1, Math.Min(3, level)); }
+        public static string Name(int level) { return Names[Fit(level) + 1]; }
+
+        public static int[] Of(RogControl.Models.AppSettings s) { return new[] { s.KbLevelBattery, s.KbLevelWeakCharger, s.KbLevelEveryday, s.KbLevelGaming, s.KbLevelHeavy }; }
+        public static int For(RogControl.Models.AppSettings s, int situation) { return Fit(Of(s)[situation]); }
+
+        // Automation switched the light off and now stops: the level that comes back, or -1 when there is nothing to undo.
+        // last: the level the keyboard has as far as known; saved: the slider in Laptop, Keyboard.
+        public static int Back(bool switchedOff, int last, int saved) { return !switchedOff || last != 0 ? -1 : saved >= 1 && saved <= 3 ? saved : 3; }
+    }
+
     public static class ExtraRules
     {
         // Keyboard backlight: whether it should be dark now. timeout 0 = never switched off.

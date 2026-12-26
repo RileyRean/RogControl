@@ -64,6 +64,7 @@ namespace RogControl.Services
         {
             Settings = ConfigService.Load();
             Log.Verbose = Settings.VerboseLog;
+            StandbyService.Init();
             HookUnhandled();
             if (Settings.SettingsVersion < 11)
             {
@@ -154,6 +155,7 @@ namespace RogControl.Services
             Charge.Reset();
             Display.Reset();
             OptimalBrightness.Again();
+            KeyboardAuto.Again();
             Clamshell.Again();
             Maker.Again();
             Power.RequestReapply();
@@ -394,7 +396,14 @@ namespace RogControl.Services
             }
             catch (Exception ex) { StageFailed("optimal brightness and lid", ex); }
 
-            try { await Task.Run(() => StandbyMemory.Tick(this, dry)); }
+            try
+            {
+                var now = NowText.Now(this);
+                await Task.Run(() => KeyboardAuto.Tick(s, now, dry));
+            }
+            catch (Exception ex) { StageFailed("keyboard light", ex); }
+
+            try { await Task.Run(() => StandbyService.Tick(this, dry)); }
             catch (Exception ex) { StageFailed("standby memory", ex); }
 
             try { ChargeStatus = SystemCheck.Now.Asus == Support.No ? "The charge limit needs an ASUS laptop" : Charge.Tick(Battery, s, Acpi, dry); }
@@ -533,7 +542,7 @@ namespace RogControl.Services
             try { Fans.Restore(Acpi, Settings.DryRun); } catch { }
             try { Maker.Undo(); } catch (Exception ex) { Log.Warn("Laptop's own control at exit: " + ex.Message); }
             try { WinKeyLock.Stop(); RogKey.Stop(); } catch { }
-            try { KeyboardTimeout.Stop(); } catch { }
+            try { KeyboardTimeout.Stop(); KeyboardAuto.Stop(Settings); } catch { }
             try { FpsMonitor.Stop(); GameCcd.Release(); } catch { }
             try { Clamshell.Restore(); } catch { }
             try { Power.RestoreEnergySaver("at exit"); } catch { }

@@ -16,7 +16,7 @@
     <!-- Version of local builds. Release builds get the tag as the version from the GitHub Actions workflow. Keep this at the latest release so a local build is never older than it. -->
     <Version>30.0.0</Version>
     <!-- The starter is its own project. -->
-    <DefaultItemExcludes>$(DefaultItemExcludes);Launcher/**;Tests/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);Launcher/**;Tests/**;StandbyCore/Tests/**</DefaultItemExcludes>
     <!-- The app runs elevated: never load assemblies named in DOTNET_STARTUP_HOOKS from the user's environment. -->
     <StartupHookSupport>false</StartupHookSupport>
   </PropertyGroup>

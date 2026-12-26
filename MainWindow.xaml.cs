@@ -235,6 +235,8 @@ namespace RogControl
             rbKbStrobe.IsChecked = s.KeyboardLightingMode == "strobe";
             rbKbStatic.IsChecked = !(rbKbBreathing.IsChecked == true || rbKbCycle.IsChecked == true || rbKbRainbow.IsChecked == true || rbKbStrobe.IsChecked == true);
             chkKbBright.IsChecked = s.KeyboardSetBrightness;
+            chkKbBright.IsEnabled = slKbBright.IsEnabled = !s.KbLevelAuto;
+            txKbAuto.Visibility = s.KbLevelAuto ? Visibility.Visible : Visibility.Collapsed;
             slKbBright.Value = Math.Max(0, Math.Min(3, s.KeyboardBrightness));
             txKbBrightVal.Text = ((int)slKbBright.Value).ToString();
             chkKbStart.IsChecked = s.KeyboardApplyOnStart;

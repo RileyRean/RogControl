@@ -1,9 +1,8 @@
 using System;
-using RogControl.Models;
 
-namespace RogControl.Services
+namespace StandbyCore
 {
-    public enum StandbyClean { None, All, NotTheGame }
+    public enum StandbyClean { None, All, NotTheGame, ClosedGame }
 
     // What the rules look at. At is a clock that never jumps (Stopwatch), not the time of day.
     public class StandbyNow
@@ -16,16 +15,14 @@ namespace RogControl.Services
         public long StandbyMb, FreeMb;
     }
 
-    // Decides when standby memory is cleaned (Services/StandbyMemory.cs does it). While a game runs only files
-    // of other programs go (Services/StandbyFiles.cs), never the whole list. Pure, so Tests/StandbyRulesTests.cs can run it.
+    // Decides when standby memory is cleaned (StandbyCore/StandbyMemory.cs does it). While a game runs only files
+    // of other programs go (StandbyCore/StandbyFiles.cs), never the whole list; after a game only that game's files. Pure, so StandbyCore/Tests/StandbyRulesTests.cs can run it.
     public class StandbyRules
     {
         public static readonly TimeSpan InGameEvery = TimeSpan.FromMinutes(15);
         // A clean-up during a game that freed less than this was not worth the search: the next one waits longer.
         public const int InGameLeastMb = 256;
         public static readonly TimeSpan InGameAfterLittle = TimeSpan.FromMinutes(60);
-        // Heavy work or a full-screen program after a game: the clean-up waits for its end, but not longer than this.
-        static readonly TimeSpan GiveUp = TimeSpan.FromMinutes(60);
         // GPU load in percent from which something is taken to be in use, although there is no keyboard or mouse input:
         // Windows does not count a game controller as input.
         public const int BusyGpuPercent = 25;
@@ -37,19 +34,19 @@ namespace RogControl.Services
         // Which rule gave the last answer, for the log.
         public string Why = "";
 
-        public static bool AnyOn(AppSettings s) { return s.StandbyAfterGame || s.StandbyIdle || s.StandbyInGame; }
+        public static bool AnyOn(IStandbySettings s) { return s.StandbyClosedGame || s.StandbyIdle || s.StandbyInGame; }
 
         // What the last clean-up during a game freed.
         public void InGameFreed(long mb) { _inGameWait = mb < InGameLeastMb ? InGameAfterLittle : InGameEvery; }
 
-        public StandbyClean Decide(AppSettings s, StandbyNow n)
+        public StandbyClean Decide(IStandbySettings s, StandbyNow n)
         {
-            // Without game detection RogControl cannot tell that a game ended, or that one runs.
+            // Without game detection the app cannot tell that a game ended, or that one runs.
             bool detect = s.GameDetectionEnabled;
-            if (!detect || !s.StandbyAfterGame) _ended = null;
+            if (!detect || !s.StandbyClosedGame) _ended = null;
             if (!detect) _hadGame = false;
             else if (n.Game) { _hadGame = true; _ended = null; }
-            else if (_hadGame) { _hadGame = false; if (s.StandbyAfterGame) _ended = n.At; }
+            else if (_hadGame) { _hadGame = false; if (s.StandbyClosedGame) _ended = n.At; }
             if (n.IdleSeconds < s.StandbyIdleMinutes * 60.0) _idleDone = false;
 
             bool enough = n.StandbyMb >= s.StandbyLeastMb, tight = n.FreeMb < s.StandbyFreeBelowMb;
@@ -62,13 +59,14 @@ namespace RogControl.Services
                 return StandbyClean.NotTheGame;
             }
 
-            if (_ended.HasValue && n.At - _ended.Value > GiveUp + TimeSpan.FromMinutes(s.StandbyAfterGameMinutes)) _ended = null;
-            if (n.Busy) return StandbyClean.None;
             if (_ended.HasValue && n.At - _ended.Value >= TimeSpan.FromMinutes(s.StandbyAfterGameMinutes))
             {
+                // Does not wait for other work: nothing else loses a file by it.
                 _ended = null;
-                if (enough) { Why = "after a game"; return StandbyClean.All; }
+                Why = "after a game";
+                return StandbyClean.ClosedGame;
             }
+            if (n.Busy) return StandbyClean.None;
             // Once per break: the list fills again by itself, and cleaning it over and over would only throw useful files away.
             if (s.StandbyIdle && !_idleDone && n.IdleSeconds >= s.StandbyIdleMinutes * 60.0 && enough && tight)
             {
