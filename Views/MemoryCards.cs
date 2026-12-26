@@ -72,14 +72,14 @@ namespace RogControl
                 _idle,
                 Detail(Ui.Row("After", _idleMinutes, Unit("minutes without mouse or keyboard, if empty memory is low.")), Ui.Note("Removes everything Windows kept, once per break.")),
                 gameRow,
-                Detail(Ui.Note("If empty memory is low, removes files of other games and programs. The files of the game you play stay.")),
+                Detail(Ui.Note("If empty memory is low, removes files of other games and programs. The game you play and anti-cheat programs are left alone.")),
                 _hint,
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("For the last two switches, and for the line under the bar:"),
                     Ui.Row("It is low below", _below, Unit("MB")),
                     Ui.Row("Clean only if there is at least", _least, Unit("MB to clean"))), "When is empty memory low?"),
                 Ui.Advanced(Ui.Stack(
-                    Ui.Note("While a game runs, only big files of other things are removed: other games, closed programs, downloads and videos. This also goes for Clean now. The game's folder, Windows, drivers, saves, mods, shaders and files that are open stay."),
+                    Ui.Note("While a game runs, only big files of other things are removed: other games, closed programs, downloads and videos. This also goes for Clean now. The game's folder, anti-cheat programs, Windows, drivers, saves, mods, shaders and files that are open stay."),
                     Ui.Note("While you play, RogControl looks at most every 15 minutes, or every hour when the last time freed little. It takes a few seconds in the background and never opens the game's process."),
                     Ui.Note("When you are away, it waits while heavy work, an installation, a core test or a full-screen program runs, or the graphics card is working. Add games RogControl does not know under Automation, Games."),
                     Ui.Note("After a game, if Windows does not say which files are the game's or does not let go of them, everything Windows kept is removed instead."),

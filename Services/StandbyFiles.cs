@@ -19,8 +19,10 @@ namespace RogControl.Services
         // Saves, settings and mods, wherever the user moved them.
         static readonly string[] Personal = { "Documents", "My Documents", "My Games", "Saved Games", "AppData", "ProgramData", "OneDrive" };
         static readonly string[] MediaFolders = { "Downloads", "Videos", "Music", "Pictures", "Desktop" };
-        // Shared parts, anti-cheat services, drivers and Store apps, whose folders do not say which one is the game.
-        static readonly string[] SharedPrograms = { "Common Files", "WindowsApps", "ModifiableWindowsApps", "NVIDIA Corporation", "NVIDIA", "AMD", "Intel", "BattlEye", "EasyAntiCheat", "EasyAntiCheat_EOS", "Riot Vanguard" };
+        // Shared parts, drivers and Store apps, whose folders do not say which one is the game.
+        static readonly string[] SharedPrograms = { "Common Files", "WindowsApps", "ModifiableWindowsApps", "NVIDIA Corporation", "NVIDIA", "AMD", "Intel" };
+        // Parts of the folder and file names of anti-cheat programs, without spaces, - and _. Too many matches only keep more.
+        static readonly string[] AntiCheats = { "anticheat", "battleye", "beservice", "beclient", "bedaisy", "punkbuster", "gameguard", "nprotect", "xigncode", "riotvanguard", "faceit", "equ8", "blackcipher", "hoyokprotect", "mhyprot" };
         static readonly string[] Code = { ".exe", ".dll", ".sys" };
 
         // The folder of a game, with a backslash at the end. For a place it does not know it takes the wider folder, which keeps
@@ -49,21 +51,30 @@ namespace RogControl.Services
             return files.Where(f => f.Bytes >= LeastBytes && MayGo(f.Path, roots, folders)).OrderByDescending(f => f.Bytes).Take(Most).ToList();
         }
 
-        // A game that was closed: every file below its folder, down to 1 MB. roots come from Root.
+        // A game that was closed: every file below its folder except its anti-cheat's, down to 1 MB. roots come from Root.
         public const long LeastClosedBytes = 1024 * 1024;
         public static List<MapFile> OfGames(IEnumerable<MapFile> files, ICollection<string> roots)
         {
             // A program of Windows that the user listed as a game does not take Windows along.
             var own = roots.Where(r => !Is(NameOf(r), "Windows")).ToList();
-            return files.Where(f => f.Bytes >= LeastClosedBytes && own.Any(r => f.Path.StartsWith(r, StringComparison.OrdinalIgnoreCase))).OrderByDescending(f => f.Bytes).Take(Most).ToList();
+            return files.Where(f => f.Bytes >= LeastClosedBytes && own.Any(r => f.Path.StartsWith(r, StringComparison.OrdinalIgnoreCase)) && !AntiCheat(f.Path)).OrderByDescending(f => f.Bytes).Take(Most).ToList();
         }
 
         // "ELDEN RING" for D:\SteamLibrary\steamapps\common\ELDEN RING\
         public static string NameOf(string root) { string r = root.TrimEnd('\\'); return r.Substring(r.LastIndexOf('\\') + 1); }
 
+        // Files of anti-cheat programs are never touched one by one, wherever they are, also inside other games' folders: the game
+        // that runs may use the same one, and an anti-cheat may watch who opens its files.
+        public static bool AntiCheat(string path)
+        {
+            string plain = path.Replace(" ", "").Replace("-", "").Replace("_", "");
+            return AntiCheats.Any(a => plain.Contains(a, StringComparison.OrdinalIgnoreCase)) || path.Contains(@"\EA\AC\", StringComparison.OrdinalIgnoreCase);
+        }
+
         public static bool MayGo(string path, ICollection<string> roots, IEnumerable<string> gameFolders)
         {
             if (!Full(path) || roots.Any(r => path.StartsWith(r, StringComparison.OrdinalIgnoreCase))) return false;
+            if (AntiCheat(path)) return false;
             var p = path.Split('\\');
             // A file in the top folder of a drive: the page file, for one.
             if (p.Length < 3 || p[1].StartsWith("$", StringComparison.Ordinal)) return false;

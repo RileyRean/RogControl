@@ -100,6 +100,22 @@ namespace RogControl.Tests
             Assert.Equal(new[] { @"D:\Films\b.mkv", @"D:\Films\a.mkv" }, StandbyFiles.Pick(files, new[] { Tarkov }, Folders).Select(f => f.Path));
         }
 
+        [Theory]
+        [InlineData(@"D:\SteamLibrary\steamapps\common\DayZ\BattlEye\BEClient_x64.bin")]
+        [InlineData(@"D:\SteamLibrary\steamapps\common\Escape from Tarkov\BEService_x64.bin")]
+        [InlineData(@"C:\Program Files (x86)\EasyAntiCheat_EOS\a.bin")]
+        [InlineData(@"C:\XboxGames\Halo\Content\Easy Anti-Cheat\a.bin")]
+        [InlineData(@"C:\Program Files\EA\AC\a.bin")]
+        [InlineData(@"C:\Program Files\Riot Vanguard\a.bin")]
+        [InlineData(@"C:\Program Files\FACEIT AC\a.bin")]
+        [InlineData(@"D:\Games2\X\GameGuard\a.des")]
+        public void AntiCheats_AreLeftAlone_DuringAndAfterAGame(string path)
+        {
+            foreach (var g in new[] { Tarkov, TarkovSteam, Engineers }) Assert.False(Goes(g, path));
+            var file = new[] { new MapFile { Path = path, Bytes = 1 << 30 } };
+            Assert.Empty(StandbyFiles.OfGames(file, new[] { path.Substring(0, 3) + path.Split('\\')[1] + "\\" }));
+        }
+
         [Fact]
         public void AfterAGame_OnlyThatGamesFilesGo()
         {
