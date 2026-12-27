@@ -65,9 +65,11 @@ namespace RogControl
                 _passOk,
                 _whea,
                 Ui.Advanced(Ui.Stack(
-                    Ui.Note("Start delay: when 'apply automatically' is ticked for the Curve Optimizer (Tuning, Processor), or limits or the GPU undervolt curve are switched on, RogControl waits this many minutes after Windows - or RogControl, whichever started later - before it applies them. 0 applies them at once. After sleep they are applied again straight away."),
+                    Ui.Note(IntelCpu.IsIntel() ? "Start delay: when 'apply automatically' is ticked for the undervolt (Tuning, Processor), or limits or the GPU undervolt curve are switched on, RogControl waits this many minutes after Windows or RogControl started, whichever came later, before it applies them. 0 applies them at once. After sleep they are applied again straight away."
+                        : "Start delay: when 'apply automatically' is ticked for the Curve Optimizer (Tuning, Processor), or limits or the GPU undervolt curve are switched on, RogControl waits this many minutes after Windows - or RogControl, whichever started later - before it applies them. 0 applies them at once. After sleep they are applied again straight away."),
                     Ui.Note("Crash guard: RogControl leaves a marker while values it sent are active. The CPU keeps undervolt values and power limits until Windows restarts, also after RogControl closed, so the marker stays until they are set back or the PC restarts. After a restart RogControl reads in the Windows log whether the PC had shut down normally and, if not, what Windows recorded."),
-                    Ui.Note("After a graphics driver blue screen the values are applied again once, with a notice. After any other crash, a second one within 7 days, or a crash during the Curve Optimizer test they wait for your answer. A freeze or a sudden restart leaves no reason in the log, and a too low undervolt often looks like that."),
+                    Ui.Note(IntelCpu.IsIntel() ? "After a graphics driver blue screen the values are applied again once, with a notice. After any other crash or a second one within 7 days they wait for your answer. A freeze or a sudden restart leaves no reason in the log, and a too low undervolt often looks like that."
+                        : "After a graphics driver blue screen the values are applied again once, with a notice. After any other crash, a second one within 7 days, or a crash during the Curve Optimizer test they wait for your answer. A freeze or a sudden restart leaves no reason in the log, and a too low undervolt often looks like that."),
                     _history),
                     "How the start delay and crash guard work"),
                 _status);
@@ -260,7 +262,7 @@ namespace RogControl
 
         static PlRow[] IntelRows(IntelCpu cpu)
         {
-            var now = cpu.Firmware ?? cpu.Highest;
+            var now = cpu.MakerLimits ?? cpu.Highest;
             return new[]
             {
                 new PlRow(Pl1, 0u, "Sustained power (PL1)", "W", IntelRules.MinW, cpu.Highest.Pl1, now.Pl1, "Average CPU power over a longer time. Keep it at or below the boost power."),
@@ -289,6 +291,7 @@ namespace RogControl
         readonly StackPanel _memory = new StackPanel();
         // Shown at the clocks while the switch on the card above is off.
         readonly TextBlock _limitOff = SwitchedOff(), _coreOff = SwitchedOff(), _memoryOff = SwitchedOff();
+        const string ClocksOnlyTitle = "GPU clock settings";
         static TextBlock SwitchedOff() { return new TextBlock { Text = "Not used yet: the switch on the card 'GPU power and temperature' is off.", Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) }; }
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
         readonly List<PlRow> _shown = new List<PlRow>();
@@ -298,6 +301,7 @@ namespace RogControl
         readonly StackPanel _smuRows = new StackPanel();
         readonly CheckBox _showSmu = Ui.Check("Show and send the SMU limits anyway");
         bool _firmwareCpuLimits;
+        readonly bool _asusFirmware;
         RyzenSmu.PmLimits _pm;
         DateTime _last = DateTime.MinValue;
         bool _applied, _busy;
@@ -327,7 +331,10 @@ namespace RogControl
             GpuDriverWatch.Restarted += DriverRestarted;
 
             var acpi = w.Engine.Acpi;
-            if (acpi.TryOpen())
+            // The driver also opens on a desktop with an ASUS main board; that is no ASUS laptop, so its firmware is never asked or
+            // written there, unless it answers the power modes of one (the rule of SystemCheck).
+            _asusFirmware = acpi.TryOpen() && (!SystemCheck.NoAsus || (PcInfo.Desktop && (acpi.IsSupported(AsusAcpi.DEV_PERF_MODE) || acpi.IsSupported(AsusAcpi.DEV_VIVO_MODE))));
+            if (_asusFirmware)
             {
                 var lim = AsusModelLimits.For(PcInfo.Model);
                 _gpuBoostMax = lim.GpuBoost;
@@ -343,7 +350,7 @@ namespace RogControl
                 _firmwareCpuLimits = acpi.IsSupported(0x001200A0);
             }
             // On a PC without ASUS firmware the rows below are the only ones, so nothing is said about it.
-            bool asus = acpi.IsOpen || PcInfo.Asus != Support.No;
+            bool asus = _asusFirmware || PcInfo.Asus != Support.No;
             if (_acpiPanel.Children.Count == 0 && asus) _acpiPanel.Children.Add(Ui.Note("The firmware did not answer any of these controls, or the ASUS driver could not be opened."));
 
             bool nvidia = GpuAdapters.Now.Nvidia == Support.Yes;
@@ -372,7 +379,7 @@ namespace RogControl
                 int gpuMax = GpuMaxPowerW();
                 // A desktop card has its own power limit; on a laptop the firmware rows do that.
                 var card = PcInfo.Desktop && nvidia ? NvidiaPower.Read() : null;
-                int baseW = _w.Engine.Acpi.IsOpen ? _w.Engine.Acpi.DeviceGet(GpuBase) : -1;
+                int baseW = _asusFirmware ? _w.Engine.Acpi.DeviceGet(GpuBase) : -1;
                 Dispatcher.BeginInvoke(new Action(() => { _pm = pm; FitGpuRow(gpuMax, baseW); AddCardPower(card); if (_intel) BuildIntelRows(); else BuildSmuRows(); }));
             });
 
@@ -383,7 +390,7 @@ namespace RogControl
                 "Higher limits mean more heat, more fan noise and more power drawn; keep within what your cooling, main board and power supply can handle.");
             // Without ASUS firmware these are the only limits, so they stand open on the card.
             var direct = Ui.Stack(
-                Ui.Note(_intel ? "Sent straight to the processor, the way Universal x86 Tuning Utility does it. The ranges stop at its highest preset for the kind of processor, or at what the maker had set. Many laptops have a second limit in their firmware; the lower one counts."
+                Ui.Note(_intel ? "Sent straight to the processor, the way Universal x86 Tuning Utility does it. The ranges stop at its highest preset for the kind of processor, or at what the maker had set. " + PcInfo.Words("Many laptops have a second limit in their firmware; the lower one counts.", "The main board can have a limit of its own; the lower one counts.")
                     : asus ? "Sent straight to the CPU's System Management Unit, below the ASUS firmware. G-Helper only uses these when the firmware has no CPU limits of its own; on this laptop the firmware limits above are the normal way, and both at once can fight each other. The ranges stop at Universal x86 Tuning Utility's highest preset for this CPU family."
                     : "Sent straight to the CPU's System Management Unit, the way Universal x86 Tuning Utility does it. The ranges stop at its highest preset for this processor."),
                 _smuPanel);
@@ -400,11 +407,18 @@ namespace RogControl
                 Ui.Buttons(read),
                 _status)));
 
-            if (_gpuPanel.Children.Count == 0 && !PcInfo.Desktop) _gpuPanel.Children.Add(Ui.Note("The firmware offers no power or temperature limits for the GPU."));
+            // A laptop of another maker has no such rows: the card only switches the clocks on the cards below it.
+            bool clocksOnly = !asus && !PcInfo.Desktop && _gpuPanel.Children.Count == 0;
+            if (clocksOnly)
+            {
+                _gpuOn.Content = "Use the clock settings below (sent after the start delay and after sleep)";
+                foreach (var t in new[] { _limitOff, _coreOff, _memoryOff }) t.Text = "Not used yet: the switch on the card '" + ClocksOnlyTitle + "' is off.";
+            }
+            else if (_gpuPanel.Children.Count == 0 && !PcInfo.Desktop) _gpuPanel.Children.Add(Ui.Note("The firmware offers no power or temperature limits for the GPU."));
             GpuCard = Ui.Card(Ui.Stack(
-                Ui.Title("GPU power and temperature", SendButton(true)),
+                Ui.Title(clocksOnly ? ClocksOnlyTitle : "GPU power and temperature", SendButton(true)),
                 Ui.Note(NvidiaClocks.Name.Length > 0 ? NvidiaClocks.Name : "NVIDIA GPU"),
-                GeneralExtras.Warning(warning),
+                clocksOnly ? new StackPanel() : (UIElement)GeneralExtras.Warning(warning),
                 _gpuOn,
                 _gpuPanel,
                 _gpuStatus));
@@ -442,7 +456,8 @@ namespace RogControl
                 Log.Info("NVIDIA clock offsets: risk box " + (st.GpuClockAck ? "ticked" : "cleared, raised offsets go back to 0"));
                 var _ = Tick();
             };
-            return Ui.Stack(Ui.Note("Raise the clock offsets in small steps and test each one in a game: too much crashes the graphics driver or the PC. The clocks are sent once, not every 5 minutes, and Eco or a restart clears them."), box);
+            return Ui.Stack(Ui.Note(SystemCheck.NoAsus ? "Raise the clock offsets in small steps and test each one in a game: too much crashes the graphics driver or the PC. The clocks are sent once, not every 5 minutes, and a restart clears them."
+                : "Raise the clock offsets in small steps and test each one in a game: too much crashes the graphics driver or the PC. The clocks are sent once, not every 5 minutes, and Eco or a restart clears them."), box);
         }
 
         // Sends the limits of one side in use.
@@ -681,12 +696,14 @@ namespace RogControl
                 ? "The CPU works with these limits now (read from its PM table, version 0x" + _pm.Version.ToString("X6") + "): STAPM " + _pm.Stapm.ToString("0") + " W, slow " + _pm.Slow.ToString("0") + " W, fast " + _pm.Fast.ToString("0") + " W, Tctl " + _pm.Tctl.ToString("0") + " \u00B0C."
                 : smu.Desktop ? "The limits the CPU works with now are not shown. A restart brings the BIOS settings back."
                 : "The CPU's current limits could not be read from its PM table."));
+            if (smu.Desktop) _smuPanel.Children.Add(Ui.Note("The main board can allow more than the ranges below. Leave a limit off to keep the main board's own."));
             foreach (var proto in smu.Desktop ? DesktopRows : SmuRows)
             {
                 if (!smu.Supports(proto.Smu.Value)) continue;
                 var r = Copy(proto);
                 r.Max = Math.Min(r.Max, smu.Highest(r.Smu.Value));
-                r.Def = Math.Min(r.Def, r.Max);
+                // The rows' own values are those of a 65 W processor.
+                r.Def = smu.Desktop ? r.Max : Math.Min(r.Def, r.Max);
                 if (_pm != null && !PowerLimitStore.Data.Entries.ContainsKey(r.Key))
                 {
                     double now = r.Smu == SmuLimit.Stapm ? _pm.Stapm : r.Smu == SmuLimit.Slow ? _pm.Slow : r.Smu == SmuLimit.Fast ? _pm.Fast : r.Smu == SmuLimit.Tctl ? _pm.Tctl : double.NaN;
@@ -707,7 +724,7 @@ namespace RogControl
                 _smuPanel.Children.Add(Ui.Note("Not available: " + (cpu.Error.Length > 0 ? cpu.Error : "this processor did not tell its power limits.")));
                 return;
             }
-            _smuPanel.Children.Add(Ui.Note("Found: " + cpu.Name + ". It had PL1 " + cpu.Firmware.Value.Pl1 + " W and PL2 " + cpu.Firmware.Value.Pl2 + " W when RogControl started."));
+            _smuPanel.Children.Add(Ui.Note("Found: " + cpu.Name + "." + (cpu.MakerLimits.HasValue ? " It had PL1 " + cpu.MakerLimits.Value.Pl1 + " W and PL2 " + cpu.MakerLimits.Value.Pl2 + " W before RogControl changed anything." : "")));
             foreach (var r in IntelRows(cpu))
             {
                 r.Def = Snap(r, r.Def);
@@ -837,7 +854,7 @@ namespace RogControl
             }
             if (r.Smu.HasValue) return null;
             var acpi = _w.Engine.Acpi;
-            int? answer = acpi.TryOpen() ? NowRules.Limit(acpi.DeviceGet(r.Id), r.Min, r.Max, r.Key == "98") : null;
+            int? answer = _asusFirmware && acpi.TryOpen() ? NowRules.Limit(acpi.DeviceGet(r.Id), r.Min, r.Max, r.Key == "98") : null;
             double total = r.Key == "98" ? _w.Engine.GpuLimitW : double.NaN;
             if (double.IsNaN(total)) return answer == null ? null : (Func<string>)(() => answer + " " + r.Unit);
             string w = total.ToString("0", CultureInfo.InvariantCulture);
@@ -1036,7 +1053,7 @@ namespace RogControl
                 }
                 else
                 {
-                    if (!acpi.TryOpen()) { answer = "ASUS firmware not available"; }
+                    if (!_asusFirmware || !acpi.TryOpen()) { answer = "ASUS firmware not available"; }
                     else
                     {
                         int res = acpi.DeviceSet(r.Id, v);
@@ -1102,7 +1119,7 @@ namespace RogControl
         bool GpuOff()
         {
             var acpi = _w.Engine.Acpi;
-            return _w.Engine.Power.DgpuOff || (acpi.IsOpen && acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1);
+            return _w.Engine.Power.DgpuOff || (!SystemCheck.NoAsus && acpi.IsOpen && acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1);
         }
 
         // Clocks that are in the driver but switched off here go back to the default. Undoing RogControl's own write, so also in

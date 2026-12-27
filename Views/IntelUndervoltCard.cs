@@ -68,7 +68,8 @@ namespace RogControl
                 Ui.Buttons(reset),
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("RogControl only sends 0 or negative values, down to -150 mV, and reads each one back. It uses the same processor commands as Universal x86 Tuning Utility, through the PawnIO driver."),
-                    Ui.Note("Many laptops lock undervolting in the BIOS since 2019. Then the processor refuses the value and the line below says so. Some BIOS versions have a setting to allow it. Windows' memory integrity can block it as well.")),
+                    Ui.Note(PcInfo.Words("Many laptops lock undervolting in the BIOS since 2019. Then the processor refuses the value and the line below says so. Some BIOS versions have a setting to allow it. Windows' memory integrity can block it as well.",
+                        "Some main boards lock undervolting in the BIOS. Then the processor refuses the value and the line below says so. Many BIOS versions have a setting to allow it. Windows' memory integrity can block it as well."))),
                     "How it works, and when it is refused"),
                 _status);
 

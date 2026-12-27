@@ -9,6 +9,7 @@ namespace RogControl.Services
         static readonly object Gate = new object();
         static readonly List<string> Lines = new List<string>();
         public static bool Verbose;
+        public const string Dir = "";
 
         public static void Debug(string m) { if (Verbose) Add("DEBUG", m); }
         public static void Info(string m) { Add("INFO", m); }

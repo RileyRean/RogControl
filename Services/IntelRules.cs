@@ -47,6 +47,10 @@ namespace RogControl.Services
         public static IntelLimits Preset(string cpuName)
         {
             string name = (cpuName ?? "").ToUpperInvariant();
+            // 'Core 7 240H' and 'Core 5 120U': Raptor Lake under a new name (45 W and 15 W, Intel's comparison chart), so they get the
+            // values of the 13th generation. Others with such a name stay at the lowest ones.
+            var plain = Regex.Match(name, @"CORE(?:\(TM\))?\s+[3579]\s+(?:PROCESSOR\s+)?\d{3}(?<suffix>HX|H|U)\b");
+            if (plain.Success) return plain.Groups["suffix"].Value == "HX" ? new IntelLimits(55, 157) : plain.Groups["suffix"].Value == "H" ? new IntelLimits(45, 115) : new IntelLimits(15, 55);
             var m = Regex.Match(name, @"(?:I[3579]-|ULTRA\s+[3579]\s+)(?<model>\d{3,5})(?<suffix>[A-Z0-9]*)");
             if (!m.Success) return new IntelLimits(15, 25);
             string model = m.Groups["model"].Value, suffix = m.Groups["suffix"].Value;
@@ -84,6 +88,8 @@ namespace RogControl.Services
             int pl1 = raise(p.Pl1, firmware.Value.Pl1), pl2 = raise(p.Pl2, firmware.Value.Pl2);
             return new IntelLimits(pl1, Math.Max(pl1, pl2));
         }
+
+        public static IntelLimits Higher(IntelLimits a, IntelLimits b) { return new IntelLimits(Math.Max(a.Pl1, b.Pl1), Math.Max(a.Pl2, b.Pl2)); }
 
         // The hard rule: 0 or less, whatever a setting, a profile or a damaged file asks for.
         public static bool MvAllowed(int mv) { return mv <= MaxMv && mv >= MinMv; }
@@ -126,7 +132,7 @@ namespace RogControl.Services
     // The caller holds the register lock for a whole call.
     public sealed class IntelRegisters
     {
-        public const uint PowerLimit = 0x610, PowerUnit = 0x606, Mailbox = 0x150;
+        public const uint PowerLimit = 0x610, PowerUnit = 0x606, Mailbox = 0x150, TemperatureTarget = 0x1A2;
         // The voltage planes. Graphics and system agent are left alone.
         public const byte Core = 0, Cache = 2;
         const ulong Busy = 1UL << 63;
@@ -136,6 +142,9 @@ namespace RogControl.Services
         readonly Action<uint, ulong> _write;
 
         public IntelRegisters(Func<uint, ulong> read, Action<uint, ulong> write) { _read = read; _write = write; }
+
+        // TjMax in degrees C, bits 16-23 (LibreHardwareMonitor's Hardware/Cpu/IntelCpu.cs). Only read.
+        public int ReadTjMax() { return (int)(_read(TemperatureTarget) >> 16 & 0xFF); }
 
         int Units() { return 1 << (int)(_read(PowerUnit) & 0xF); }
 
