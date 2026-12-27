@@ -23,7 +23,8 @@ namespace RogControl
             GeneralExtras.Style(this);
             Child = Ui.Stack(
                 Ui.Title("Graphics sensors"),
-                Ui.Note("How often the GPU's load, temperature and power are read. Reading it less often lets the GPU sleep longer. While linked fans are on, the temperature for the fans is never older than 5 seconds."),
+                Parts.When(Ui.Note("How often the GPU's load, temperature and power are read. Reading it less often lets the GPU sleep longer. While linked fans are on, the temperature for the fans is never older than 5 seconds."), Parts.MaybeAsus),
+                Parts.When(Ui.Note("How often the GPU's load, temperature and power are read. Reading it less often lets the GPU sleep longer."), Parts.NoAsus),
                 Ui.Row("Read the GPU every", _poll, new TextBlock { Text = "seconds (0 = every poll)", Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center }));
             SettingsEvents.Collecting += s =>
             {
@@ -136,7 +137,8 @@ namespace RogControl
             reset.Click += (s, a) => w.ResetAllToDefaults();
             Child = Ui.Stack(
                 Ui.Title("Reset all settings", Ui.Danger(reset)),
-                Ui.Note("Puts every setting back to its default: power, display, charge limit, fans, keyboard and start-up. Self-test results and saved profiles are kept."),
+                Parts.When(Ui.Note("Puts every setting back to its default: power, display, charge limit, fans, keyboard and start-up. Self-test results and saved profiles are kept."), Parts.MaybeAsus),
+                Parts.When(Ui.Note("Puts every setting back to its default: power, display, start-up and the rest. Saved profiles are kept."), Parts.NoAsus),
                 GeneralExtras.Warning("Save your settings as a profile first if you want to keep them."));
         }
     }

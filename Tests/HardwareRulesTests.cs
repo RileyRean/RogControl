@@ -93,6 +93,17 @@ namespace RogControl.Tests
         [InlineData(25u, "AMD Ryzen 5 7520U with Radeon Graphics", 28, 28, 28)]
         [InlineData(28u, "AMD Ryzen 9 7945HX with Radeon Graphics", 125, 125, 145)]
         [InlineData(12u, "", 30, 32, 34)]
+        [InlineData(30u, "AMD Ryzen 9 270 w/ Radeon 780M Graphics", 55, 65, 70)]
+        [InlineData(30u, "AMD Ryzen 7 260 w/ Radeon 780M Graphics", 55, 65, 70)]
+        [InlineData(30u, "AMD Ryzen 7 H 255 w/ Radeon 780M Graphics", 55, 65, 70)]
+        [InlineData(30u, "AMD Ryzen 5 240 w/ Radeon 760M Graphics", 55, 65, 70)]
+        [InlineData(30u, "AMD Ryzen 7 250 w/ Radeon 780M Graphics", 30, 32, 34)]
+        [InlineData(30u, "AMD Ryzen 7 PRO 250 w/ Radeon 780M Graphics", 30, 32, 34)]
+        [InlineData(24u, "AMD Ryzen 5 220 w/ Radeon 740M Graphics", 30, 32, 34)]
+        [InlineData(1u, "AMD Ryzen 7 4800H with Radeon Graphics", 65, 75, 80)]
+        [InlineData(1u, "AMD Ryzen 5 4500U with Radeon Graphics", 30, 32, 34)]
+        [InlineData(13u, "AMD Ryzen 9 5900HX with Radeon Graphics", 85, 90, 95)]
+        [InlineData(13u, "AMD Ryzen 5 5600G with Radeon Graphics", 85, 90, 95)]
         public void Ceilings_FollowTheProcessor(uint code, string name, int stapm, int slow, int fast)
         {
             var c = SmuCeilings.For(code, name);
@@ -103,10 +114,88 @@ namespace RogControl.Tests
         public void Ceilings_FactoryLimitsRaiseThemWithinReason()
         {
             var c = SmuCeilings.WithFactory(new SmuCeiling(30, 32, 34), 45, double.NaN, 900);
-            Assert.Equal(new[] { 45, 32, 34 }, new[] { c.Stapm, c.Slow, c.Fast });
+            // 900 is misread; slow and fast follow the raised sustained limit, so the three can still rise.
+            Assert.Equal(new[] { 45, 45, 45 }, new[] { c.Stapm, c.Slow, c.Fast });
             Assert.Equal(30, SmuCeilings.WithFactory(new SmuCeiling(30, 32, 34), 10, 10, 10).Stapm);
             Assert.Equal(125, SmuCeilings.WithFactory(SmuCeilings.Hx, 200, 200, 200).Stapm);
         }
+
+        [Fact]
+        public void Ceilings_CanAlwaysRise()
+        {
+            foreach (var p in new[] { new SmuCeiling(28, 28, 28), new SmuCeiling(30, 32, 34), new SmuCeiling(55, 65, 70), new SmuCeiling(65, 75, 80), new SmuCeiling(85, 90, 95) })
+                for (int s = 0; s < 400; s += 13) for (int l = 0; l < 400; l += 17) for (int f = 0; f < 400; f += 19)
+                {
+                    var c = SmuCeilings.WithFactory(p, s, l, f);
+                    Assert.True(c.Stapm <= c.Slow && c.Slow <= c.Fast);
+                    Assert.True(c.Stapm <= 2 * p.Stapm && c.Slow <= 2 * p.Slow && c.Fast <= 2 * p.Fast && c.Fast <= SmuLimitRules.MaxPowerW);
+                }
+        }
+
+        // ---------- remembered factory limits ----------
+
+        [Fact]
+        public void FactoryLimits_RememberTheMakersOnly()
+        {
+            string text;
+            Assert.Null(FactoryLimits.Merge(null, "a", 3, new double[] { 20, 20, 20 }, true, out text));
+            Assert.Null(text);
+            Assert.Equal(new[] { 54, 65, 0 }, FactoryLimits.Merge(null, "a", 3, new[] { 54, 65.2, double.NaN }, false, out text));
+            string file = text;
+            // RogControl's own lower limits after a restart of the app: the maker's stay known and nothing is written.
+            Assert.Equal(new[] { 54, 65, 0 }, FactoryLimits.Merge(file, "a", 3, new double[] { 20, 20, 20 }, true, out text));
+            Assert.Null(text);
+            Assert.Equal(new[] { 54, 65, 0 }, FactoryLimits.Merge(file, "a", 3, null, false, out text));
+            // Another processor or BIOS version.
+            Assert.Null(FactoryLimits.Merge(file, "b", 3, null, false, out text));
+            Assert.Equal(new[] { 54, 65, 80 }, FactoryLimits.Merge(file, "a", 3, new double[] { 30, 60, 80 }, false, out text));
+            Assert.NotNull(text);
+        }
+
+        [Theory]
+        [InlineData("not json")]
+        [InlineData("[]")]
+        [InlineData("null")]
+        [InlineData("{\"a\":null}")]
+        [InlineData("{\"a\":[50,60]}")]
+        [InlineData("{\"a\":[50,60,99999]}")]
+        [InlineData("{\"a\":[-5,60,70]}")]
+        [InlineData("{\"a\":\"x\"}")]
+        public void FactoryLimits_ABrokenFileCountsForNothing(string file)
+        {
+            string text;
+            Assert.Null(FactoryLimits.Merge(file, "a", 3, new double[] { 20, 20, 20 }, true, out text));
+            Assert.Equal(new[] { 40, 41, 42 }, FactoryLimits.Merge(file, "a", 3, new double[] { 40, 41, 42 }, false, out text));
+        }
+
+        [Fact]
+        public void FactoryLimits_StayUnderTheCap()
+        {
+            var p = new SmuCeiling(30, 32, 34);
+            var c = SmuCeilings.Higher(SmuCeilings.WithFactory(p, 40, 40, 40), SmuCeilings.WithFactory(p, 400, 60, 500));
+            Assert.Equal(new[] { 40, 60, 60 }, new[] { c.Stapm, c.Slow, c.Fast });
+            var i = IntelRules.Higher(IntelRules.Highest("Intel(R) Core(TM) i7-13700H", new IntelLimits(50, 60)), IntelRules.Highest("Intel(R) Core(TM) i7-13700H", new IntelLimits(400, 200)));
+            Assert.Equal(new[] { 50, 200 }, new[] { i.Pl1, i.Pl2 });
+        }
+
+        [Theory]
+        [InlineData(false, 105, 100)]
+        [InlineData(true, null, 100)]
+        [InlineData(true, 0, 100)]
+        [InlineData(true, 90, 100)]
+        [InlineData(true, 100, 101)]
+        [InlineData(true, 105, 106)]
+        [InlineData(true, 106, 100)]
+        [InlineData(true, 255, 100)]
+        public void Tests_StopAt(bool intel, int? tjMax, int want) { Assert.Equal(want, TestHeat.StopAt(intel, tjMax)); }
+
+        [Theory]
+        [InlineData("NVIDIA GeForce RTX 5070 Ti Laptop GPU", true)]
+        [InlineData("NVIDIA GeForce GTX 1660 Ti", false)]
+        [InlineData("NVIDIA GeForce MX450", false)]
+        [InlineData("NVIDIA Graphics Device", true)]
+        [InlineData("3D Video Controller", true)]
+        public void UndervoltCurve_OnlyOnRtx(string gpu, bool want) { Assert.Equal(want, NvCurveOffer.Offered(new[] { "AMD Radeon(TM) 610M", gpu })); }
 
         [Fact]
         public void PerCore_OnlyOnFullChips()

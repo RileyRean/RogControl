@@ -99,6 +99,25 @@ namespace RogControl.Tests
         {
             string s = Source("Installer/RogControl.iss");
             Order(s, "procedure RemoveGpuPower;", "not MayHaveRecords('gpu-power-override.json') and not MayHaveRecords('gpu-power-override.json.bak')", "GpuPowerFailed := True;", "= usPostUninstall) and not GpuPowerFailed then", "DelTree(");
+            // What it looks for in the state file, which holds the state as a number.
+            Assert.Contains("(Pos('\"State\":2,', Text) = 0) or (Pos('\"Deleting\":false', Text) = 0)", s);
+            Assert.Contains("enum GpuPowerState { Unknown, Unsupported, Off,", Source("Services/GpuPowerService.cs"));
+        }
+
+        [Fact]
+        public void AStateFileThatIsOnlyLocked_IsNotReplacedByItsCopy()
+        {
+            string s = Source("Services/GpuPowerService.cs");
+            Assert.Contains("could not be read: \" + ex.Message); return null; }", Method(s, "static GpuPowerFile Load("));
+            Order(s, "bool Loaded()", "if (f == null) return false;", "broken && f.Records.Count == 0 && MayBeLeft()", "Say(Lost, false)", "_loaded = true;");
+        }
+
+        [Fact]
+        public void Ultimate_AsksAboutTheRaiseAgainRightBefore()
+        {
+            string s = Source("Views/DisplayExtras.cs");
+            Order(s, "async void Switch(int mux)", "RaiseHolds(false)", "DEV_GPU_ECO, 0", "RaiseHolds(!kept)", "if (held != null)", "MuxSwitch.Set(acpi, mux)");
+            Assert.Contains("p.Busy ||", Method(s, "string RaiseHolds("));
         }
 
         [Fact]
@@ -117,6 +136,8 @@ namespace RogControl.Tests
             Order(s, "PlSnapshot Snapshot(", "kv.Key == \"98\" && kv.Value.Use && !_gpuRowKnown", "hold = true;", "Use = kv.Value.Use && !hold");
             Order(s, "void FitGpuRow(", "GpuPower.Known) gpuMax = -1;", "gpuMax <= 0 || baseW <= 0", "return;", "GpuPower.FactoryMaxW", "AsusLimitRules.GpuExtra(gpuMax, baseW, boost, factory)", "_gpuExtra = max;", "_gpuRowKnown = true;");
             Assert.Single(Regex.Matches(s, "_gpuRowKnown = true"));
+            // Not on a laptop of another maker, whose card has no power rows.
+            Assert.Contains("if (!_asusFirmware ||", Method(s, "async Task FitGpuRowLater("));
         }
 
         [Theory]

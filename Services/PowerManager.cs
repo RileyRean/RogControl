@@ -201,6 +201,9 @@ namespace RogControl.Services
             return s.EnforceMinutes > 0 && Current != PState.Unknown && (DateTime.Now - AppliedAt).TotalMinutes >= s.EnforceMinutes;
         }
 
+        // The graphics that work while the NVIDIA GPU is off.
+        static string BuiltIn { get { return RyzenSmu.IsAmd() ? "AMD graphics" : "built-in graphics"; } }
+
         void ApplyGpu(PState st, AppSettings s, bool dry, AsusAcpi acpi, bool recheck)
         {
             // The NVIDIA GPU stays on while a game runs, also when Silent is forced by hand.
@@ -217,7 +220,7 @@ namespace RogControl.Services
             _ecoWaiting = false;
             if (dry)
             {
-                if (!recheck) Log.Info("[DRYRUN] Would switch the NVIDIA GPU " + (want ? "OFF (Eco mode, AMD graphics only)" : "ON (Standard mode)"));
+                if (!recheck) Log.Info("[DRYRUN] Would switch the NVIDIA GPU " + (want ? "OFF (Eco mode, " + BuiltIn + " only)" : "ON (Standard mode)"));
                 return;
             }
             if (acpi == null || !acpi.TryOpen()) return;
@@ -249,12 +252,12 @@ namespace RogControl.Services
             if (r == 1)
             {
                 DgpuOff = want;
-                Log.Info("NVIDIA GPU " + (want ? "switched OFF (Eco mode, AMD graphics only)" : "switched ON (Standard mode)"));
+                Log.Info("NVIDIA GPU " + (want ? "switched OFF (Eco mode, " + BuiltIn + " only)" : "switched ON (Standard mode)"));
                 // A game that started while the NVIDIA GPU was off chose the AMD graphics when it started and keeps them.
                 if (!want && GameRunning)
                 {
-                    Log.Warn("A game or heavy work started while the NVIDIA GPU was off (Eco): it runs on the AMD graphics until it is restarted");
-                    TrayService.Notify("NVIDIA GPU switched on", "The game started while the NVIDIA GPU was off (Eco), so it uses the AMD graphics. Restart the game to use the NVIDIA GPU.", true);
+                    Log.Warn("A game or heavy work started while the NVIDIA GPU was off (Eco): it runs on the " + BuiltIn + " until it is restarted");
+                    TrayService.Notify("NVIDIA GPU switched on", "The game started while the NVIDIA GPU was off (Eco), so it uses the " + BuiltIn + ". Restart the game to use the NVIDIA GPU.", true);
                 }
             }
             // On again, or Eco was refused: the NVIDIA services are needed.
@@ -386,11 +389,13 @@ namespace RogControl.Services
         // next: the mode this tick ends in (Engine.PowerStage).
         public void EnergySaverTick(AppSettings s, string busy, PState next, bool dry)
         {
-            if (!s.UseEnergySaver)
+            // Where energy saver cannot work (a desktop before Windows 11 24H2) nothing is written, transparency and animations included.
+            bool cannot = EnergySaverRules.CannotWork(PowerNative.EnergySaverWorksOnAc, SystemCheck.Now.Battery, PcInfo.Desktop);
+            if (!s.UseEnergySaver || cannot)
             {
-                EnergySaverStatus = "not managed by RogControl";
+                EnergySaverStatus = cannot ? "not available on this PC" : "not managed by RogControl";
                 // Just unticked: put back what RogControl changed, once.
-                if (_esManaged) { _esManaged = false; RestoreEnergySaver("no longer managed by RogControl"); }
+                if (_esManaged) { _esManaged = false; RestoreEnergySaver(cannot ? "it cannot work on this PC" : "no longer managed by RogControl"); }
                 if (_veLast == true || (VisualEffects.ReducedByUs && !dry)) VisualStep(s, false, dry);
                 _esLast = null;
                 return;
@@ -472,6 +477,14 @@ namespace RogControl.Services
                         Log.Warn("Boost mode readback in " + name + " is " + Fmt(b) + " but " + p.Boost + " was requested - another program or a power-mode overlay may be changing it.");
                     if (s.SaverCpuCap && m != null && (m[0] != p.Max || m[1] != p.Max))
                         Log.Warn("Max CPU state readback in " + name + " is " + Fmt(m) + " but " + p.Max + " was requested.");
+                }
+                if (s.SaverCpuCap && WindowsPower.TwoKinds)
+                {
+                    var m1 = WindowsPower.Read(WindowsPower.MaxState1);
+                    var e1 = WindowsPower.Read(WindowsPower.Epp1);
+                    parts.Add("faster cores: max CPU " + Fmt(m1) + ", energy preference " + Fmt(e1));
+                    if (m1 != null && (m1[0] != p.Max || m1[1] != p.Max) || e1 != null && (e1[0] != p.Epp || e1[1] != p.Epp))
+                        Log.Warn("CPU limit of the faster cores reads back as " + Fmt(m1) + ", energy preference " + Fmt(e1) + ", but " + p.Max + " and " + p.Epp + " were requested.");
                 }
                 var e = ReadIdx("SCHEME_CURRENT", "SUB_ENERGYSAVER", "ESBATTTHRESHOLD");
                 parts.Add("energy saver threshold " + Fmt(e));

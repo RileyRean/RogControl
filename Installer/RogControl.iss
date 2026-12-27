@@ -184,7 +184,8 @@ end;
 var
   GpuPowerFailed: Boolean;
 
-{ False only for a file that is missing or says that nothing was ever written: the app needs .NET, which may be gone. }
+{ False only for a file that is missing or says that nothing of ours can be in the registry (State 2 = Off and no deletion open, or
+  no records): the app needs .NET, which may be gone. A file that was cut off does not end with a brace and counts as unknown. }
 function MayHaveRecords(Name: String): Boolean;
 var
   Raw: AnsiString;
@@ -195,7 +196,11 @@ begin
   if not Result or not LoadStringFromFile(Name, Raw) then Exit;
   Text := String(Raw);
   StringChangeEx(Text, ' ', '', True);
-  Result := Pos('"Records":[]', Text) = 0;
+  StringChangeEx(Text, #9, '', True);
+  StringChangeEx(Text, #13, '', True);
+  StringChangeEx(Text, #10, '', True);
+  if (Text = '') or (Text[Length(Text)] <> '}') then Exit;
+  Result := (Pos('"Records":[]', Text) = 0) and ((Pos('"State":2,', Text) = 0) or (Pos('"Deleting":false', Text) = 0));
 end;
 
 procedure RemoveGpuPower;

@@ -36,7 +36,7 @@ namespace RogControl
             var s = e.Settings;
             if (ByHand(e)) return Loc.T("You picked it.");
             if (Off(e)) return Loc.T("The automatic power mode is switched off in Automation.");
-            if (s.SaverOnBattery && e.Battery.Present && !e.Battery.OnAc) return Loc.T("The laptop runs on battery, so it saves power.");
+            if (s.SaverOnBattery && e.Battery.Present && !e.Battery.OnAc) return Loc.T(PcInfo.Words("The laptop runs on battery, so it saves power.", "The PC runs on the UPS, so it saves power."));
             if (s.SaverOnLowCharger && e.ChargerNow.IsLow) return Loc.T("The connected charger is weak, so the laptop saves power.");
             if (e.Game != null) return Loc.F("{0} is running.", e.Game);
             if (e.Heavy != null) return Loc.F("Heavy work is running: {0}.", e.Heavy);
@@ -57,7 +57,7 @@ namespace RogControl
                 return m < 1 ? Loc.F("Switches to {0} in {1} seconds.", Loc.T(Ui.ModeName(p)), Math.Max(1, (int)Math.Round(m * 60)))
                     : Loc.F("Switches to {0} in {1} minutes.", Loc.T(Ui.ModeName(p)), m.ToString("0.#"));
             }
-            if (s.SaverOnBattery && e.Battery.Present && !e.Battery.OnAc) return Loc.T("It changes when you plug in the charger.");
+            if (s.SaverOnBattery && e.Battery.Present && !e.Battery.OnAc) return Loc.T(PcInfo.Words("It changes when you plug in the charger.", "It changes when the mains power is back."));
             if (s.SaverOnLowCharger && e.ChargerNow.IsLow) return Loc.T("It changes when you plug in a stronger charger.");
             string idle = Loc.T(string.Equals(s.AutoIdleProfile, "balanced", StringComparison.OrdinalIgnoreCase) ? "Balanced" : "Silent");
             if (e.Game != null) return Loc.F("Goes back to {0} after the game ends.", idle);
@@ -73,6 +73,12 @@ namespace RogControl
 
         public static string Temp(double v) { return double.IsNaN(v) ? "–" : v.ToString("0") + " °C"; }
         public static string Watts(double v) { return double.IsNaN(v) ? "–" : v.ToString("0") + " W"; }
+        // The main value of the graphics: the temperature, or the load where there never is one.
+        public static string Gpu(Engine e, out bool load)
+        {
+            load = GpuRules.NoTemperature(SystemCheck.Now.Nvidia, e.GpuTempSeen) && e.GpuOk;
+            return load ? e.GpuUtil + " %" : Temp(e.GpuOk ? e.GpuTemp : double.NaN);
+        }
         public static string Rpm(double v) { return double.IsNaN(v) || v < 0 ? "–" : v.ToString("0"); }
     }
 }

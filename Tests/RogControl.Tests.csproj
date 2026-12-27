@@ -42,6 +42,7 @@
     <Compile Include="../Services/SmuLimitRules.cs" Link="Product/SmuLimitRules.cs" />
     <Compile Include="../Services/HardwareRules.cs" Link="Product/HardwareRules.cs" />
     <Compile Include="../Services/IntelRules.cs" Link="Product/IntelRules.cs" />
+    <Compile Include="../Services/FactoryLimits.cs" Link="Product/FactoryLimits.cs" />
     <Compile Include="../Services/InstallRules.cs" Link="Product/InstallRules.cs" />
     <Compile Include="../Services/MakerLaptop.cs" Link="Product/MakerLaptop.cs" />
     <Compile Include="../Services/MakerControl.cs" Link="Product/MakerControl.cs" />
@@ -51,11 +52,13 @@
     <Compile Include="../Services/MakerMsi.cs" Link="Product/MakerMsi.cs" />
     <Compile Include="../Services/MakerGigabyte.cs" Link="Product/MakerGigabyte.cs" />
     <Compile Include="../Services/MakerAcer.cs" Link="Product/MakerAcer.cs" />
+    <Compile Include="../Services/MakerApps.cs" Link="Product/MakerApps.cs" />
+    <Compile Include="../Services/ProfileRules.cs" Link="Product/ProfileRules.cs" />
     <Compile Include="../Services/ProcessPattern.cs" Link="Product/ProcessPattern.cs" />
     <Compile Include="../Services/PowerRules.cs" Link="Product/PowerRules.cs" />
-    <Compile Include="../Services/ProfileRules.cs" Link="Product/ProfileRules.cs" />
     <Compile Include="../Services/PlFile.cs" Link="Product/PlFile.cs" />
     <Compile Include="../Services/PendingChanges.cs" Link="Product/PendingChanges.cs" />
+    <Compile Include="../Services/PcRules.cs" Link="Product/PcRules.cs" />
     <Compile Include="../Services/SupportRules.cs" Link="Product/SupportRules.cs" />
     <Compile Include="../Services/TuneRules.cs" Link="Product/TuneRules.cs" />
     <Compile Include="../Services/TuningGuard.cs" Link="Product/TuningGuard.cs" />

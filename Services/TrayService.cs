@@ -75,6 +75,9 @@ namespace RogControl.Services
                 dry.Checked = st.DryRun;
                 foreach (var i in modes) i.Checked = (UserMode)i.Tag == _win.Engine.Mode;
                 CheckFnItems(fn);
+                // Not for parts this PC does not have (SystemCheck).
+                fn.Visible = SystemCheck.Now.Asus != Support.No;
+                energy.Visible = !EnergySaverRules.CannotWork(PowerNative.EnergySaverWorksOnAc, SystemCheck.Now.Battery, PcInfo.Desktop);
             };
             menu.Items.Add(new WinForms.ToolStripSeparator());
             var tools = Tr(new WinForms.ToolStripMenuItem("Tools"));

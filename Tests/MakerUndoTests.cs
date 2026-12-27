@@ -30,6 +30,8 @@ namespace RogControl.Tests
                 }
             }
 
+            public IDictionary<string, object> Find(string cls, string key, uint value) { return null; }
+            public string Failed { get { return ""; } }
             public uint? Energy(uint value) { return null; }
             public void Wait(int ms) { }
         }

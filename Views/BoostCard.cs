@@ -101,12 +101,13 @@ namespace RogControl
             {
                 _intro,
                 Explained(),
-                Ui.Note("In short: Disabled for silence, Enabled for everyday, Aggressive for games. The two efficient choices do the same as Enabled and Aggressive on a current Ryzen."),
+                Ui.Note(RyzenSmu.IsAmd() ? "In short: Disabled for silence, Enabled for everyday, Aggressive for games. The two efficient choices do the same as Enabled and Aggressive on a current Ryzen."
+                    : "In short: Disabled for silence, Enabled for everyday, Aggressive for games. The two efficient choices do the same as Enabled and Aggressive on a current processor."),
                 Ui.Note("Compare them on this PC in Tuning, Core tests."),
                 Ui.Advanced(Ui.Stack(
                     Measured(),
                     Ui.Note("ROG Zephyrus G16 with a Ryzen AI 9 HX 370, Cinebench 2024 with all cores, in Turbo. The four choices with boost are equal here: their differences are as small as those between two runs. Your processor gives other numbers. Source: techonramen.com, 2026.")),
-                    "Measured on another ROG laptop"),
+                    PcInfo.Asus == Support.No ? "Measured on a gaming laptop" : "Measured on another ROG laptop"),
                 Ui.Note("What Windows asks for: documented by Microsoft (PERFBOOSTMODE). What you notice: follows from that, not measured. With Aggressive, a processor that picks its clocks by itself behaves like Enabled; the comparison on this PC shows which kind yours is.")
             }) Children.Add(part);
             Loc.Changed += ShowIntro;

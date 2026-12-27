@@ -7,7 +7,8 @@ using Microsoft.Win32;
 namespace RogControl.Services
 {
     // The graphics processors of this PC, from the list of PCI devices Windows knows. In Eco mode the NVIDIA GPU is switched off
-    // and Windows does not list it as present, but it stays in this list, so Eco never makes it look missing.
+    // and Windows does not list it as present, but it stays in this list, so Eco never makes it look missing. A desktop has no Eco;
+    // there a card that was taken out would stay in the list too, so only cards that are present count.
     public sealed class GpuAdapters
     {
         const string DisplayClass = "{4d36e968-e325-11ce-bfc1-08002be10318}";
@@ -82,6 +83,17 @@ namespace RogControl.Services
             }
         }
 
+        [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, EntryPoint = "CM_Locate_DevNodeW")]
+        static extern int CM_Locate_DevNode(out uint inst, string id, uint flags);
+
+        static bool Present(string id)
+        {
+            uint inst;
+            // CR_NO_SUCH_DEVNODE (13): known to Windows, but not in the PC now. Any other error proves nothing.
+            try { return CM_Locate_DevNode(out inst, id, 0) != 13; }
+            catch { return true; }
+        }
+
         void Read()
         {
             using (var pci = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\PCI"))
@@ -97,6 +109,7 @@ namespace RogControl.Services
                             using (var k = dev.OpenSubKey(inst))
                             {
                                 if (k == null || !string.Equals(k.GetValue("ClassGUID") as string, DisplayClass, StringComparison.OrdinalIgnoreCase)) continue;
+                                if (PcInfo.Desktop && !Present("PCI\\" + id + "\\" + inst)) continue;
                                 if (nv) nvidia = true; else Others++;
                                 // '@oem12.inf,%name%;NVIDIA GeForce ...': the name is the last part.
                                 string name = ((k.GetValue("DeviceDesc") as string) ?? "").Split(';').Last().Trim();

@@ -41,8 +41,8 @@ namespace RogControl
             PowerLimitsView limits = null;
             Try("power limits", () => { limits = new PowerLimitsView(w); return limits; });
             Shell.AddPlace(w, "Tuning", TuneIcon, "Tuning", null, new[] {
-                Page("Fans", () => Needs(FanCard(w), c => c.Asus), () => Needs(new FanResponseCard(w), c => c.Asus), () => Has(new MakerCard(w), c => c.Maker), () => Without("RogControl found no fan control it knows on this PC. It knows the ones of ASUS, Lenovo, HP, Dell, Alienware, MSI, Gigabyte and Acer laptops; not every model has one.", c => SupportRules.Any(c.Asus, c.Maker))),
-                Page("Processor", () => new SafetyLine(w, false), () => Needs(new CurveOptimizerCard(e), c => c.Undervolt), () => IntelCpu.IsIntel() ? Needs(new IntelUndervoltCard(e), c => c.VoltageOffset) : null, () => Without("RogControl cannot undervolt this processor. It supports AMD Ryzen and Intel Core processors whose commands are known (Settings, App shows what was found).", c => SupportRules.Any(c.Undervolt, c.VoltageOffset)), () => limits),
+                Page("Fans", () => Needs(FanCard(w), c => c.Asus), () => Needs(new FanResponseCard(w), c => c.Asus), () => Has(new MakerCard(w), c => c.Maker)),
+                Page("Processor", () => Needs(new SafetyLine(w, false), CpuTuning), () => Needs(new CurveOptimizerCard(e), c => c.Undervolt), () => IntelCpu.IsIntel() ? Needs(new IntelUndervoltCard(e), c => c.VoltageOffset) : null, () => Without("RogControl cannot undervolt this processor. It supports AMD Ryzen and Intel Core processors whose commands are known (Settings, App shows what was found).", c => SupportRules.Any(c.Undervolt, c.VoltageOffset)), () => limits == null ? null : Needs(limits, c => SupportRules.Any(c.Asus, c.CpuLimits))),
                 Page("NVIDIA GPU", () => Needs(new SafetyLine(w, true), c => c.Nvidia), () => limits == null ? null : Needs(limits.GpuCard, c => c.Nvidia), () => limits == null ? null : Needs(new GpuCurveCard(w, limits), c => c.Nvidia), () => Needs(new GpuPowerCard(w), c => c.Nvidia), () => Needs(new GpuTestCard(w), c => c.Nvidia), () => limits == null ? null : limits.MemoryCard),
                 Page("Core tests", () => cpu),
                 Page("Safety", () => new StartupSafetyCard(w))
@@ -80,7 +80,10 @@ namespace RogControl
                 Page("When something is wrong", () => Ui.Card(new SelfTestView()), () => new DiagnosticsView(e), () => new LoggingCard(w, w.tbLog)),
                 Page("Undo", () => new ResetCard(w), () => new ResetAllCard(w)));
 
-            // Tabs without a setting on this PC. Fans stays: it says which fan controls RogControl knows.
+            // Tabs without a setting on this PC. 'What this PC supports' in Settings, App says what is missing.
+            Rules.Add(() => Shell.ShowTab("Tuning", "Fans", SupportRules.Any(SystemCheck.Now.Asus, SystemCheck.Now.Maker) != Support.No));
+            Rules.Add(() => Shell.ShowTab("Tuning", "Processor", CpuTuning(SystemCheck.Now) != Support.No));
+            Rules.Add(() => Shell.ShowTab("Tuning", "Safety", SupportRules.Any(CpuTuning(SystemCheck.Now), SystemCheck.Now.Nvidia) != Support.No));
             Rules.Add(() => Shell.ShowTab("Tuning", "NVIDIA GPU", SystemCheck.Now.Nvidia != Support.No));
             Rules.Add(() => Shell.ShowTab("Laptop", "System", SystemCheck.Now.Asus != Support.No));
 
@@ -98,6 +101,9 @@ namespace RogControl
         // ---------- what the laptop has ----------
 
         static readonly List<Action> Rules = new List<Action>();
+
+        // Undervolt or power limits of the processor; the ASUS firmware has limits of its own.
+        static Support CpuTuning(SystemCheck c) { return SupportRules.Any(c.Asus, c.Undervolt, c.VoltageOffset, c.CpuLimits); }
 
         // A card for a part this laptop may not have: hidden once the hardware check (Services/SystemCheck.cs) says so.
         static UIElement Needs(UIElement card, Func<SystemCheck, Support> part)

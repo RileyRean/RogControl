@@ -9,6 +9,16 @@ Fixes from a full review of the functions and safeguards, a memory cleaner that 
 **New**
 - **GPU power limit above factory** (Tuning, NVIDIA GPU; experimental, RTX 50 laptops only, off by default): raises the highest power the NVIDIA driver allows by 5 to 25 W. Nothing is flashed: the driver reads three registry values when Windows starts. The raise is on trial after the restart and ends at factory by itself unless you press **Keep** after 10 minutes under load; a crash, a driver restart, too much heat, a draining battery, or switching the crash guard or **Start with Windows** off take it back. It can damage the laptop, and a higher limit does not promise more power in games. **It has never run on a real laptop.**
 
+**Every PC**
+- **Settings follow the PC.** Desktops, laptops, gaming laptops and handhelds now show only what they have: tabs (Fans, Processor, NVIDIA GPU, Safety), tray items, readings, graphs, self-test rows and texts for missing parts are gone. A desktop is recognised by its lid and battery too, not only by what its firmware calls it. A graphics card taken out of a desktop no longer counts. Tried on simulated PCs only.
+- **Fixed, chargers:** a laptop without a separate GPU no longer counts its normal USB-C or 45 W and stronger charger as weak, which kept Auto in Silent. A UPS on a desktop is never a weak charger.
+- **Fixed, self-test on other PCs:** the battery and fan write tests are only for ASUS laptops. On a desktop with an ASUS main board they could have written to its firmware. RogControl also sends nothing to ASUS mice, keyboards or main boards of other PCs any more.
+- **More processors:** power limits for Ryzen 4000 and 5000 laptop chips and 5000G; the right ranges for Ryzen 200 and Core 5, 7 and 9 names; the highest limit of the maker is remembered, so a lower limit of yours does not shrink the range after a restart. Processor tests no longer stop at once on Intel processors that normally run at 100 °C. On Intel processors with P-cores and E-cores the clock limit counts for both kinds.
+- **The core test is hidden where the processor cannot take one offset per core** (6 and 12 cores). It used to fail at its first step.
+- **Laptops of other makers:** the check is repeated when the laptop did not answer every call; Lenovo's full fan speed is offered only where the laptop lists it; Dell and Alienware models outside the list of the Linux driver show readings only; your own earlier mode comes back exactly.
+- **Profiles know their PC:** one from another PC leaves out fan curves, undervolt, clocks, power limits and the charge limit, and says so. Your existing profiles work as before.
+- **Steam** is found where it is installed when the folder in Automation does not exist. **Fn lock** follows G-Helper's list of ASUS models that work the other way round. **Diagnostics** names the laptop maker's own app when it may overwrite settings.
+
 **What RogControl puts back**
 - **Refresh rate:** Exit, **Hand control back to Windows** and switching the refresh rate row off bring back the rate from before RogControl's first change. Before, Exit set the highest rate. A rate you chose yourself in the meantime stays.
 - **CPU limits in Windows** (maximum processor state and energy preference): your own values come back, also after a crash. Before, the ones set for Turbo stayed in Windows.

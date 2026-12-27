@@ -309,6 +309,7 @@ namespace RogControl.Services
                 var counts = new int[cores.Count];
                 double pkg = double.NaN;
                 string early = null;
+                int stopAt = StopAt();
                 try
                 {
                     foreach (var c in cores)
@@ -328,7 +329,7 @@ namespace RogControl.Services
                         }
                         // Keep going and report every core that went wrong; stop only when it gets too hot.
                         var r = _e.Cpu;
-                        if (r != null && !double.IsNaN(r.MaxTemp) && r.MaxTemp >= 100) return "the CPU reached " + r.MaxTemp.ToString("0") + " °C";
+                        if (r != null && !double.IsNaN(r.MaxTemp) && r.MaxTemp >= stopAt) return "the CPU reached " + r.MaxTemp.ToString("0") + " °C";
                         return null;
                     };
                     try
@@ -382,6 +383,8 @@ namespace RogControl.Services
                 return "The crash guard suspects that the PC went down while undervolt or power limits were active (" + TuningGuard.SuspectedAt.ToString("yyyy-MM-dd HH:mm") + "). Check your settings and confirm in Tuning, Safety before testing.";
             var smu = RyzenSmu.Shared;
             if (!smu.CanCurve) return "The Curve Optimizer is not available: " + (smu.Error.Length > 0 ? smu.Error : "the SMU did not answer") + ".";
+            // The test sends one value per core; RyzenSmu refuses those on such a chip.
+            if (smu.PerCoreProblem != null) return "The test needs one offset per core: " + smu.PerCoreProblem + ".";
             if (t != null && t.Load == "ycruncher")
             {
                 string bad = YCruncherLoad.PathProblem(t.YCruncherExe);
@@ -693,6 +696,9 @@ namespace RogControl.Services
             finally { load.Dispose(); }
         }
 
+        // Off the UI thread: the first call may open the driver.
+        static int StopAt() { return IntelCpu.IsIntel() ? TestHeat.StopAt(true, IntelCpu.Shared.TjMax) : TestHeat.Stop; }
+
         // During a step: a switch the test needs was turned off, or it got too hot. Continue tests this value again.
         static string MustStop()
         {
@@ -705,7 +711,7 @@ namespace RogControl.Services
         static string TooHot()
         {
             var r = _e.Cpu;
-            if (r != null && !double.IsNaN(r.MaxTemp) && r.MaxTemp >= 100) throw new Exception("the CPU reached " + r.MaxTemp.ToString("0") + " °C (stopped for safety)");
+            if (r != null && !double.IsNaN(r.MaxTemp) && r.MaxTemp >= StopAt()) throw new Exception("the CPU reached " + r.MaxTemp.ToString("0") + " °C (stopped for safety)");
             return null;
         }
 

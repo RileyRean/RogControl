@@ -80,6 +80,7 @@ namespace RogControl.Services
         // when the hook runs, else why it could not be installed.
         public static string Start(int kbLevel)
         {
+            if (SystemCheck.NoAsus) return "this PC is not an ASUS laptop";
             lock (Gate)
             {
                 if (kbLevel >= 0 && _kbLevel < 0) Interlocked.Exchange(ref _kbLevel, Math.Min(3, kbLevel));

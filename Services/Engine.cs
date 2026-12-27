@@ -34,6 +34,8 @@ namespace RogControl.Services
         // When the values above and below were read last, and since when the driver is asked (MinValue: not now). UI thread.
         public DateTime GpuReadUtc = DateTime.MinValue, GpuAskedUtc = DateTime.MinValue;
         public double GpuTemp = double.NaN, CpuTemp = double.NaN;
+        // The graphics reported a temperature since the start; most built-in ones never do.
+        public bool GpuTempSeen;
         // Drop impossible values and one-off spikes before anything (fans, Auto, statistics) uses them.
         readonly TempFilter _cpuFilter = new TempFilter("CPU"), _gpuFilter = new TempFilter("GPU");
         public double GpuPowerW = double.NaN, GpuLimitW = double.NaN;
@@ -322,6 +324,7 @@ namespace RogControl.Services
             }
             dry |= Settings.DryRun;
             GpuOk = gpu.Ok; GpuUtil = gpu.Ok ? gpu.Util : 0; GpuTemp = _gpuFilter.Accept(gpu.Ok ? gpu.Temp : double.NaN);
+            if (!double.IsNaN(GpuTemp)) GpuTempSeen = true;
             GpuPowerW = gpu.Ok ? gpu.PowerW : double.NaN; GpuLimitW = gpu.Ok ? gpu.LimitW : double.NaN;
             GpuReadUtc = DateTime.UtcNow;
 
@@ -344,7 +347,9 @@ namespace RogControl.Services
             // Windows graphics preference 'High performance' for detected games (or put back when the setting is off).
             try
             {
-                var paths = s.GameDetectionEnabled && Game != null ? Games.GamePaths : null;
+                // Nothing is written on a PC where the setting is hidden, because it has only one GPU.
+                var ad = GpuAdapters.Now;
+                var paths = s.GameDetectionEnabled && Game != null && GpuRules.CanChoose(PcInfo.Desktop, ad.Nvidia, ad.Others) ? Games.GamePaths : null;
                 await Task.Run(() => GpuPreference.Tick(s, paths, dry));
             }
             catch (Exception ex) { StageFailed("GPU preference", ex); }
@@ -424,7 +429,7 @@ namespace RogControl.Services
             try
             {
                 bool onBattery = Battery.Present && !Battery.OnAc;
-                await Task.Run(() => { OptimalBrightness.Tick(s.OptimalBrightness, onBattery, Acpi, dry); Clamshell.Tick(s.ClamshellMode, !onBattery, dry); });
+                await Task.Run(() => { OptimalBrightness.Tick(s.OptimalBrightness, onBattery, Acpi, dry); Clamshell.Tick(s.ClamshellMode && PcInfo.Lid && !PcInfo.Desktop, !onBattery, dry); });
             }
             catch (Exception ex) { StageFailed("optimal brightness and lid", ex); }
             dry |= Settings.DryRun;

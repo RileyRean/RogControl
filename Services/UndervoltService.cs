@@ -188,7 +188,7 @@ namespace RogControl.Services
                 var r = smu.GetCurveCore(c.Ccd, c.CoreInCcd, out v);
                 parts.Add("core " + (c.Index + 1) + " " + (r == SmuResult.Ok ? v.ToString() : RyzenSmu.Text(r)));
             }
-            string text = "SMU reports: " + string.Join(", ", parts) + " (format not verified on this laptop).";
+            string text = "SMU reports: " + string.Join(", ", parts) + " (format not verified on this " + PcInfo.Words("laptop", "PC") + ").";
             Log.Info(text);
             return text;
         }

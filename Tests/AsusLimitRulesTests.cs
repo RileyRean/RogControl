@@ -103,7 +103,7 @@ namespace RogControl.Tests
             ProductSourceGuardTests.AssertOrder(s.Substring(s.IndexOf("void SendRows(", StringComparison.Ordinal)), "SendRows",
                 "int v = Snap(r, e.Value);",
                 "if (!AsusLimitRules.Allowed(r.Id, v, _asusLimits, (int?)_gpuExtra)) { answer =",
-                "else if (!acpi.TryOpen())", "else {", "acpi.DeviceSet(r.Id, v);");
+                "else if (!_asusFirmware || !acpi.TryOpen())", "else {", "acpi.DeviceSet(r.Id, v);");
             Assert.Single(Regex.Matches(s, @"\bDeviceSet\("));
         }
 

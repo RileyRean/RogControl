@@ -26,8 +26,11 @@ namespace RogControl
         readonly CheckBox _energy = new CheckBox { Content = "Energy saver" }, _dry = new CheckBox { Content = "Dry run" };
         readonly TextBlock _dryText = new TextBlock { Foreground = Ui.Muted, FontSize = 14, TextWrapping = TextWrapping.Wrap };
         readonly TextBlock _memory = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-        readonly Button _cleanMemory = new Button { Content = "Clean now", Margin = new Thickness(0), ToolTip = "Remove what Windows keeps of closed games and programs (Laptop, Memory)" };
+        readonly Button _cleanMemory = new Button { Content = "Clean now", Margin = new Thickness(0), ToolTip = PcInfo.Words("Remove what Windows keeps of closed games and programs (Laptop, Memory)", "Remove what Windows keeps of closed games and programs (This PC, Memory)") };
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        FrameworkElement _fanCell;
+        ColumnDefinition _fanColumn;
+        readonly DockPanel _keysLine;
         bool _filling, _closing, _asking;
 
         // Opens the panel, or closes it when it is open. The click on the icon that takes the focus away has already closed it.
@@ -67,6 +70,7 @@ namespace RogControl
                 var cell = Ui.Stack(new TextBlock { Text = values[i].Item1, Foreground = Ui.Muted, FontSize = 14 }, values[i].Item2);
                 Grid.SetColumn(cell, i);
                 now.Children.Add(cell);
+                if (i == 2) { _fanCell = cell; _fanColumn = now.ColumnDefinitions[i]; }
             }
 
             foreach (var k in new[] { Tuple.Create("Leave as it is", FnKeyService.Unchanged), Tuple.Create("Plain F keys (for games)", FnKeyService.PlainFKeys), Tuple.Create("Laptop functions", FnKeyService.SystemKeys) })
@@ -125,7 +129,7 @@ namespace RogControl
             _energy.Margin = new Thickness(0, 12, 0, 6);
             _dry.Margin = new Thickness(0, 6, 0, 2);
             _dryText.Margin = new Thickness(50, 0, 0, 0);
-            var body = Ui.Stack(new ModeSelector(w, Refresh, small: true), now, Line("Profile", _profile), Line("F1-F12", _keys), memory, _energy, _dry, _dryText, foot);
+            var body = Ui.Stack(new ModeSelector(w, Refresh, small: true), now, Line("Profile", _profile), _keysLine = Line("F1-F12", _keys), memory, _energy, _dry, _dryText, foot);
             body.Margin = new Thickness(20, 16, 20, 18);
             Content = new Border
             {
@@ -226,7 +230,14 @@ namespace RogControl
                 _name.Text = NowText.ModeName(e);
                 _why.Text = NowText.Why(e);
                 _cpu.Text = NowText.Temp(e.CpuTemp);
-                _gpu.Text = e.Power.DgpuOff ? Loc.T("Off") : NowText.Temp(e.GpuOk ? e.GpuTemp : double.NaN);
+                _gpu.Text = e.Power.DgpuOff ? Loc.T("Off") : NowText.Gpu(e, out _);
+                // Not for parts this PC does not have.
+                var c = SystemCheck.Now;
+                bool fans = !FanRules.NoReadings(c.Asus, c.MakerFans);
+                _fanCell.Visibility = fans ? Visibility.Visible : Visibility.Collapsed;
+                _fanColumn.Width = fans ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+                _keysLine.Visibility = c.Asus != Support.No ? Visibility.Visible : Visibility.Collapsed;
+                _energy.Visibility = EnergySaverRules.CannotWork(PowerNative.EnergySaverWorksOnAc, c.Battery, PcInfo.Desktop) ? Visibility.Collapsed : Visibility.Visible;
                 int rpm = Math.Max(e.CpuFanRpm, e.GpuFanRpm);
                 _fans.Text = rpm < 0 ? "–" : NowText.Rpm(rpm);
                 var m = StandbyMemory.Read();

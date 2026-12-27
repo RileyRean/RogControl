@@ -39,6 +39,9 @@ namespace RogControl.Services
         public int Percent;
     }
 
+    // For FactoryLimits, whose tests use only the part without the file.
+    public static class PcInfo { public const string BiosVersion = "1"; }
+
     public static class SelfTestGate
     {
         public static bool ChargeOk(AppSettings s) { return true; }

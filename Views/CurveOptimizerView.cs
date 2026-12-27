@@ -84,6 +84,11 @@ namespace RogControl
         readonly CheckBox _ack = Ui.Check("I understand that a too low value can crash or freeze this PC");
         readonly RadioButton _modeAll = new RadioButton { Content = "Same offset for all cores", GroupName = "CoMode", Margin = new Thickness(0, 8, 18, 0) };
         readonly RadioButton _modeCore = new RadioButton { Content = "One offset per core", GroupName = "CoMode", Margin = new Thickness(0, 8, 0, 0) };
+        // Shown when the settings hold one offset per core and this processor cannot take them.
+        readonly TextBlock _perCoreOff = new TextBlock { Text = "The settings hold one offset per core, which this processor cannot take, so nothing is sent. Choose 'Same offset for all cores' to use the value below.", Foreground = Ui.Warn, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), Visibility = Visibility.Collapsed };
+        readonly StackPanel _modes = new StackPanel { Orientation = Orientation.Horizontal };
+        // False once it is certain that this processor takes only one value for all cores.
+        bool _perCorePossible = true;
         readonly TextBox _all;
         readonly TextBox _min;
         readonly WrapPanel _allRow = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
@@ -134,9 +139,8 @@ namespace RogControl
                 _status.Text = await Task.Run(() => _e.Undervolt.ReadBack());
             };
 
-            var modes = new StackPanel { Orientation = Orientation.Horizontal };
-            modes.Children.Add(_modeAll);
-            modes.Children.Add(_modeCore);
+            _modes.Children.Add(_modeAll);
+            _modes.Children.Add(_modeCore);
 
             _allRow.Children.Add(new TextBlock { Text = "Offset for all cores", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) });
             _allRow.Children.Add(_all);
@@ -194,7 +198,8 @@ namespace RogControl
                 },
                 _cpu,
                 _ack,
-                modes,
+                _modes,
+                _perCoreOff,
                 _allRow,
                 _allNow,
                 _coreBox,
@@ -255,7 +260,8 @@ namespace RogControl
             _read.IsEnabled = smu.CanReadCurve;
             // One value for all cores only: the choice stays as saved, and RyzenSmu refuses per-core values as well.
             string one = smu.PerCoreProblem;
-            _modeCore.IsEnabled = one == null;
+            _perCorePossible = one == null;
+            ShowMode();
             if (one != null) _cpu.Text += " Only one offset for all cores is possible: " + one + ".";
         }
 
@@ -304,8 +310,12 @@ namespace RogControl
 
         void ShowMode()
         {
-            bool per = _modeCore.IsChecked == true;
+            bool chosen = _modeCore.IsChecked == true, per = chosen && _perCorePossible;
             _coreBox.Visibility = per ? Visibility.Visible : Visibility.Collapsed;
+            _modeCore.Visibility = _perCorePossible ? Visibility.Visible : Visibility.Collapsed;
+            // Without a choice only the row for all cores is left, unless the settings still hold the other one.
+            _modes.Visibility = _perCorePossible || chosen ? Visibility.Visible : Visibility.Collapsed;
+            _perCoreOff.Visibility = chosen && !_perCorePossible ? Visibility.Visible : Visibility.Collapsed;
             _allRow.Opacity = per ? 0.6 : 1;
         }
 
@@ -390,7 +400,7 @@ namespace RogControl
             bool clamped = s.UvPerCore ? s.UvCoreOffsets.Any(v => v < limit) : s.UvOffset < limit;
             bool deep = below.Any(v => v < -30);
             _warn.Text = clamped ? "Some values are below the lowest allowed offset (" + limit + ") and are sent as " + limit + "."
-                : deep ? "Values below -30 are deep for a laptop CPU: many crash or freeze there, often at idle or light load rather than under full load. Go down in small steps and test each one." : NegativeBox.Hint;
+                : deep ? PcInfo.Words("Values below -30 are deep for a laptop CPU: many crash or freeze there, often at idle or light load rather than under full load. Go down in small steps and test each one.", "Values below -30 are deep for a processor: many crash or freeze there, often at idle or light load rather than under full load. Go down in small steps and test each one.") : NegativeBox.Hint;
             _warn.Foreground = Ui.Warn;
             Log.Info("Curve Optimizer settings saved: " + (s.UvPerCore ? "per core " + string.Join(" ", below) : "all cores " + below.FirstOrDefault()) + ", lowest " + s.UvMin + ", apply at start " + s.UvApplyOnStart);
         }

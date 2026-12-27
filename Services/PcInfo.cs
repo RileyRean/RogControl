@@ -32,11 +32,35 @@ namespace RogControl.Services
         [DllImport("powrprof.dll")]
         static extern int PowerDeterminePlatformRoleEx(uint version);
 
+        // SYSTEM_POWER_CAPABILITIES (winnt.h, 76 bytes; its first 32 members are single bytes).
+        [DllImport("powrprof.dll")]
+        [return: MarshalAs(UnmanagedType.U1)]
+        static extern bool GetPwrCapabilities([Out] byte[] caps);
+
+        static readonly byte[] Caps = ReadCaps();
+        static byte[] ReadCaps()
+        {
+            var b = new byte[128];
+            try { return GetPwrCapabilities(b) ? b : null; }
+            catch { return null; }
+        }
+
+        // A lid (laptops; handhelds and tablets have none) and Modern Standby. True when Windows could not be asked.
+        public static readonly bool Lid = Caps == null || Caps[2] != 0;
+        public static readonly bool ModernStandby = Caps == null || Caps[20] != 0;
+
+        // The platform role Windows reports, only for the log.
+        public static int Role { get; private set; }
         public static readonly bool Desktop = ReadDesktop();
 
         static bool ReadDesktop()
         {
-            try { return SupportRules.Desktop(PowerDeterminePlatformRoleEx(2)); }
+            try
+            {
+                Role = PowerDeterminePlatformRoleEx(2);
+                // SystemBatteriesPresent without BatteriesAreShortTerm (a UPS).
+                return Caps == null ? SupportRules.Desktop(Role) : SupportRules.Desktop(Role, Caps[2] != 0, Caps[30] != 0 && Caps[31] == 0);
+            }
             catch { return false; }
         }
 

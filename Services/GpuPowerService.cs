@@ -82,18 +82,19 @@ namespace RogControl.Services
             Drains = "Taken back, because the battery was draining although the charger is plugged in: the charger cannot carry the raise.",
             Ultimate = "Taken back, because the laptop is set to Ultimate, where the NVIDIA GPU drives the screen.",
             TrialOver = "The trial ended with the restart of Windows, because the raise was not kept.",
-            FellBack = "The trial ended, because the driver was loaded again and went back to the factory limit. Sleep, Eco or a driver update can do that.",
+            FellBack = "The trial ended, because the driver was loaded again and went back to the factory limit. Sleep, switching the GPU off or a driver update can do that.",
             NotSaved = "Taken back, because the state could not be saved.",
             NotWritten = "Taken back, because the values could not be written to the registry.",
             NoMarker = "Taken back, because the crash guard could not write its note to the disk, so a crash would not be noticed.";
         const string GuardOff = "Taken back, because the crash guard was switched off.",
             AutostartOff = "Taken back, because 'Start with Windows' was switched off: after a restart nobody would check the raise.",
             OnlyScreen = "Taken back, because the NVIDIA GPU drives the only screen: if its driver failed, the screen would stay black.";
-        const string NoTask = "The start task of RogControl is missing in Windows. Switch 'Start with Windows' in Settings, App off and on again: after the restart RogControl has to check the raise.",
+        const string NoTask = "The start task of RogControl is missing in Windows. Switch 'Start with Windows' in Settings, App off and on again: after the restart RogControl has to check the raise. A raise that is already kept ends when you switch it off.",
             OtherNow = "The graphics BIOS or GPU has changed. Check the values again.",
             NotRead = "The state of the raised GPU power limit could not be read yet. RogControl tries again.",
             GpuIsOff = "Waiting until the NVIDIA GPU is on, to check the raise. Its values stay in the registry until then.",
             TwoGpus = "Waiting, because there is more than one NVIDIA GPU: the raise can be checked only when the other one is removed.";
+        const string Lost = "The state file of the raised GPU power limit is damaged, so RogControl does not know its values any more. The values romOverride00 to romOverride02 in the NVIDIA driver's registry key may still raise the limit at every start. If you raised it with RogControl, delete these three by hand and restart Windows.";
         const string MarkerFails = "The crash guard cannot write its note to the disk, so nothing was changed.";
 
         static GpuPowerService _shared;
@@ -106,7 +107,7 @@ namespace RogControl.Services
         // while the driver is asked, so taking back does not wait for a driver that hangs.
         readonly object _work = new object(), _out = new object();
         volatile GpuPowerFile _f = new GpuPowerFile();
-        volatile bool _busy, _restarted, _byTest, _looked, _fellBack, _waiting, _eco, _shutDownOnly, _hung, _loaded;
+        volatile bool _busy, _restarted, _byTest, _looked, _fellBack, _waiting, _eco, _shutDownOnly, _hung, _loaded, _lost;
         volatile string _unsupported, _problem = "", _waitsFor;
         // A notice for the tray, shown by the next Tick: the icon and the language come after the first check.
         volatile string _notice;
@@ -147,12 +148,12 @@ namespace RogControl.Services
             catch (Exception ex) { Log.Error("GPU power limit: " + ex); }
         }
 
-        // The state file or its copy. Null: a file is there but cannot be opened now. broken: what is there makes no sense; then
-        // nothing in the registry counts as ours.
+        // The state file, or its copy when the file is missing or damaged. Null: one of them cannot be opened now, which is asked
+        // again; the copy may be older, so it does not stand in for a file that is only locked. broken: the file makes no sense; when
+        // the copy has no records either, nothing in the registry counts as ours.
         static GpuPowerFile Load(out bool broken)
         {
             broken = false;
-            bool locked = false;
             foreach (var path in new[] { FilePath, BackupPath })
             {
                 string text;
@@ -165,7 +166,7 @@ namespace RogControl.Services
                         catch (IOException) when (i < 5) { Thread.Sleep(200 * (i + 1)); }
                     }
                 }
-                catch (Exception ex) { locked = true; Log.Warn("GPU power limit: " + Path.GetFileName(path) + " could not be read: " + ex.Message); continue; }
+                catch (Exception ex) { Log.Warn("GPU power limit: " + Path.GetFileName(path) + " could not be read: " + ex.Message); return null; }
                 if (text == null) continue;
                 try
                 {
@@ -183,7 +184,19 @@ namespace RogControl.Services
                 try { File.Copy(path, path + ".broken-" + File.GetLastWriteTime(path).ToString("yyyyMMdd-HHmmss"), true); }
                 catch (Exception ex) { Log.Warn("GPU power limit: the unreadable state file could not be kept: " + ex.Message); }
             }
-            return locked ? null : new GpuPowerFile();
+            return new GpuPowerFile();
+        }
+
+        // Whether the driver's key may hold records nobody can recognise any more. No only when Windows names the key and it has none;
+        // in Eco the GPU is not listed. Asks the registry alone, not the driver.
+        static bool MayBeLeft()
+        {
+            try
+            {
+                var keys = NvidiaBios.Present().Select(NvidiaBios.KeyOf).ToList();
+                return keys.Count == 0 || keys.Any(k => k == null || NvidiaBios.Overrides(k).Count > 0);
+            }
+            catch (Exception ex) { Log.Warn("GPU power limit: the driver's registry key could not be read: " + ex.Message); return true; }
         }
 
         // Before anything uses the state; false while a file is there that cannot be opened. It is then not written either.
@@ -197,6 +210,7 @@ namespace RogControl.Services
                 if (f == null) return false;
                 _load = f.TrialSeconds;
                 _f = f;
+                if (broken && f.Records.Count == 0 && MayBeLeft()) { _lost = true; Log.Warn("GPU power limit: " + Lost); Say(Lost, false); }
                 _loaded = true;
                 return true;
             }
@@ -257,11 +271,11 @@ namespace RogControl.Services
                         break;
                     case GpuPowerState.Kept:
                         t = waits != null ? waits
-                            : _fellBack ? Loc.T("Kept, but the driver uses the factory limit now. Sleep, Eco or a driver update can do that; it is raised again after a restart of Windows.")
+                            : _fellBack ? Loc.T("Kept, but the driver uses the factory limit now. Sleep, switching the GPU off or a driver update can do that; it is raised again after a restart of Windows.")
                             : Loc.F("Kept: {0} W more, at most {1} W.", f.RaiseW, f.Factory.MaxMw / 1000 + f.RaiseW);
                         break;
                     default:
-                        t = f.Why.Length == 0 ? "" : Loc.T(f.Why) + (f.Error.Length > 0 ? " (" + Loc.T(f.Error) + ")" : "");
+                        t = _lost ? Loc.T(Lost) : f.Why.Length == 0 ? "" : Loc.T(f.Why) + (f.Error.Length > 0 ? " (" + Loc.T(f.Error) + ")" : "");
                         if (TuningGuard.GpuPowerActive) t = (t + " " + Loc.T("The driver keeps the raise until Windows restarts. Choose Restart, not Shut down.")).Trim();
                         break;
                 }
@@ -328,9 +342,10 @@ namespace RogControl.Services
             return null;
         }
 
+        bool AsusFirmware { get { return _e.Acpi.IsOpen && !SystemCheck.NoAsus; } }
         // Without the Engine nothing is known yet; the first check with it asks again.
-        bool GpuOff() { return _e != null && (_e.Power.DgpuOff || (_e.Acpi.IsOpen && _e.Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1)); }
-        bool InUltimate() { return _e != null && _e.Acpi.IsOpen && _e.Acpi.DeviceGet(AsusAcpi.DEV_GPU_MUX) == 0; }
+        bool GpuOff() { return _e != null && (_e.Power.DgpuOff || (AsusFirmware && _e.Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1)); }
+        bool InUltimate() { return _e != null && AsusFirmware && _e.Acpi.DeviceGet(AsusAcpi.DEV_GPU_MUX) == 0; }
 
         // ---------- what the card asks for (UI thread) ----------
 
@@ -398,7 +413,7 @@ namespace RogControl.Services
                 bool broken;
                 var f = Load(out broken);
                 // Records may be there that nobody can recognise any more.
-                if (f == null || broken && f.Records.Count == 0) return false;
+                if (f == null || broken && f.Records.Count == 0 && MayBeLeft()) return false;
                 if (f.Records.Count == 0) return true;
                 bool found;
                 string error = DeleteOurs(f, out found);
@@ -531,6 +546,7 @@ namespace RogControl.Services
         {
             try { Write(f); }
             catch (Exception ex) { Log.Error("GPU power limit: the state could not be saved: " + ex.Message); return false; }
+            _lost = false;
             _f = f;
             return true;
         }
