@@ -9,6 +9,9 @@ Fixes from a full review of the functions and safeguards, a memory cleaner that 
 **New**
 - **GPU power limit above factory** (Tuning, NVIDIA GPU; experimental, RTX 50 laptops only, off by default): raises the highest power the NVIDIA driver allows by 5 to 25 W. Nothing is flashed: the driver reads three registry values when Windows starts. The raise is on trial after the restart and ends at factory by itself unless you press **Keep** after 10 minutes under load; a crash, a driver restart, too much heat, a draining battery, or switching the crash guard or **Start with Windows** off take it back. It can damage the laptop, and a higher limit does not promise more power in games. **It has never run on a real laptop.**
 
+**Tray panel**
+- **The dry run switch is gone from the panel a left click on the tray icon opens,** because an accidental double click could hit it. Its place stays empty. Dry run is still in the left menu of the window and in the right-click menu of the tray icon.
+
 **Slow clocks in a game**
 - **Fixed, the ASUS mode when the fans go back to the firmware** (dry run switched on, RogControl closed, fan test ended): RogControl wrote back the mode the laptop reported. The G614PW reports 3 in every mode, so it got mode 3 instead of Turbo, Balanced or Silent. Now it gets the mode RogControl set last. In mode 3 a recorded game fell from 5.3 GHz and 80 W to 1 to 2 GHz and 22 W within 3 seconds, and stayed there. The fix is not yet tried on the laptop.
 - **Fixed, energy saver was read as on when it was off:** Windows reports 2 for off, and RogControl counted that as on. It therefore left out the Windows power mode of every profile, Turbo included.

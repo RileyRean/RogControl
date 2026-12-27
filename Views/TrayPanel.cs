@@ -23,8 +23,7 @@ namespace RogControl
         readonly TextBlock _why = new TextBlock { FontSize = 15, FontWeight = FontWeights.Medium, Foreground = Ui.OnMode, TextWrapping = TextWrapping.Wrap };
         readonly TextBlock _cpu = Big(), _gpu = Big(), _fans = Big();
         readonly ComboBox _profile = new ComboBox(), _keys = new ComboBox();
-        readonly CheckBox _energy = new CheckBox { Content = "Energy saver" }, _dry = new CheckBox { Content = "Dry run" };
-        readonly TextBlock _dryText = new TextBlock { Foreground = Ui.Muted, FontSize = 14, TextWrapping = TextWrapping.Wrap };
+        readonly CheckBox _energy = new CheckBox { Content = "Energy saver" };
         readonly TextBlock _memory = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
         readonly Button _cleanMemory = new Button { Content = "Clean now", Margin = new Thickness(0), ToolTip = PcInfo.Words("Remove what Windows keeps of closed games and programs (Laptop, Memory)", "Remove what Windows keeps of closed games and programs (This PC, Memory)") };
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -94,14 +93,6 @@ namespace RogControl
                 Dispatcher.BeginInvoke(new Action(() => { if (!_closing && !_asking && !_profile.IsKeyboardFocusWithin && !_profile.IsDropDownOpen && Chosen() != null) FillProfiles(); }));
             };
             _energy.Click += (s, a) => { _tray.ToggleEnergySaver(); Refresh(); };
-            _dry.Click += (s, a) =>
-            {
-                // The question takes the focus: keep the panel open under it.
-                _asking = true;
-                try { _w.ToggleDryRun(); }
-                finally { _asking = false; }
-                Refresh();
-            };
 
             var open = Ui.Primary(new Button { Content = "Open RogControl" });
             open.Click += (s, a) => { CloseOnce(); _w.ShowFromTray(); };
@@ -127,9 +118,10 @@ namespace RogControl
             memory.Children.Add(_memory);
 
             _energy.Margin = new Thickness(0, 12, 0, 6);
-            _dry.Margin = new Thickness(0, 6, 0, 2);
-            _dryText.Margin = new Thickness(50, 0, 0, 0);
-            var body = Ui.Stack(new ModeSelector(w, Refresh, small: true), now, Line("Profile", _profile), _keysLine = Line("F1-F12", _keys), memory, _energy, _dry, _dryText, foot);
+            // Empty on purpose: the dry run switch was here, where the second click of a double click could hit it.
+            // Nothing moves into its place. Dry run is in the window's left menu and in the right-click menu.
+            var gap = new Border { Height = 47 };
+            var body = Ui.Stack(new ModeSelector(w, Refresh, small: true), now, Line("Profile", _profile), _keysLine = Line("F1-F12", _keys), memory, _energy, gap, foot);
             body.Margin = new Thickness(20, 16, 20, 18);
             Content = new Border
             {
@@ -243,9 +235,6 @@ namespace RogControl
                 var m = StandbyMemory.Read();
                 _memory.Text = Loc.F("Memory: {0} kept by Windows", m.Ok ? MemoryMapRules.Size(m.StandbyMb << 20) : "–");
                 _energy.IsChecked = s.UseEnergySaver;
-                _dry.IsChecked = s.DryRun;
-                _dryText.Text = Loc.T(NowText.DryRun(s.DryRun));
-                _dryText.Foreground = s.DryRun ? Ui.Warn : Ui.Muted;
                 string keys = FnKeyService.Normalize(s.FnKeysMode);
                 foreach (ComboBoxItem i in _keys.Items) if ((string)i.Tag == keys) i.IsSelected = true;
             }
