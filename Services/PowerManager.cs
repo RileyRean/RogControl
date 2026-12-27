@@ -26,7 +26,13 @@ namespace RogControl.Services
 
         public PState Current = PState.Unknown;
         public DateTime AppliedAt = DateTime.MinValue;
-        public bool DgpuOff;
+        // The NVIDIA GPU is off (Eco) and RogControl switches it on again. MuxSwitch keeps the note about it on disk.
+        public bool DgpuOff
+        {
+            get { return _dgpuOff; }
+            set { _dgpuOff = value; if (!value) MuxSwitch.EcoOver(); }
+        }
+        volatile bool _dgpuOff;
         // A game or heavy work runs (set by the Engine). When it ends, Eco waits EcoHold before it switches the NVIDIA GPU
         // off, so a game that restarts, a launcher that starts the next exe or an installer that pauses does not switch the
         // NVIDIA GPU off and on (each switch removes and adds a graphics adapter while programs are starting).

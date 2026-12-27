@@ -10,7 +10,7 @@ namespace RogControl.Tests
     // RyzenSmu still runs every Curve Optimizer refusal check, in order, before the hardware write.
     public class ProductSourceGuardTests
     {
-        static string Root()
+        internal static string Root()
         {
             var d = new DirectoryInfo(AppContext.BaseDirectory);
             while (d != null && !File.Exists(Path.Combine(d.FullName, "RogControl.csproj"))) d = d.Parent;
@@ -18,15 +18,15 @@ namespace RogControl.Tests
             return d.FullName;
         }
 
-        static string Source(string relative)
+        internal static string Source(string relative)
         {
             return Squash(File.ReadAllText(Path.Combine(Root(), relative)));
         }
 
         // Whitespace-insensitive comparison: line breaks and indentation may change, the code may not.
-        static string Squash(string s) { return Regex.Replace(s, @"\s+", " "); }
+        internal static string Squash(string s) { return Regex.Replace(s, @"\s+", " "); }
 
-        static void AssertContains(string file, string source, string code)
+        internal static void AssertContains(string file, string source, string code)
         {
             Assert.True(source.Contains(Squash(code)), file + " no longer contains: " + code + "\nUpdate Tests/Fakes to match the product.");
         }
@@ -59,7 +59,7 @@ namespace RogControl.Tests
         }
 
         // The order of the checks in a RyzenSmu method body, as indexes into its source; every one must be present.
-        static void AssertOrder(string body, string what, params string[] steps)
+        internal static void AssertOrder(string body, string what, params string[] steps)
         {
             int at = -1;
             foreach (var step in steps)

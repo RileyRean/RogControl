@@ -60,8 +60,8 @@ namespace RogControl.Services
         DateTime _modesAt = DateTime.MinValue;
         uint _w, _h, _bpp;
 
-        // The rate from before RogControl's first change and the one it set last, 0 = nothing to put back. On disk, so a crash
-        // does not turn a lowered rate into 'the rate from before'.
+        // The rate from before RogControl's first change (or the one chosen by the user since) and the one it set last,
+        // 0 = nothing to put back. On disk, so a crash does not turn a lowered rate into 'the rate from before'.
         readonly object _backGate = new object();
         int _before, _set, _backTries;
         bool _backRead;
@@ -233,7 +233,7 @@ namespace RogControl.Services
             {
                 ReadBack();
                 int before = _before, set = _set;
-                Remember(before > 0 ? before : CurrentHz, target);
+                Remember(PowerRules.RateBefore(before, set, CurrentHz), target);
                 ok = Set(target, out fail);
                 if (!ok) Remember(before, set);
             }

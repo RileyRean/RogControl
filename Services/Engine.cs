@@ -109,12 +109,14 @@ namespace RogControl.Services
             int eco = Acpi.IsOpen ? Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) : -1;
             // Stopped for Eco by a session that did not end normally, and the GPU is on.
             if (Acpi.IsOpen && eco != 1) NvidiaServices.StartAgainSoon();
-            // Off already, for example after a crash in Silent. With 'Eco in Silent' on, RogControl manages it, so it also has to
-            // switch the GPU on again; without that setting somebody else switched it off and it is left alone.
-            if (eco == 1 && Settings.EcoInSaver)
+            // On: a note about Eco from the last session is over.
+            if (eco == 0) MuxSwitch.EcoOver();
+            // Switched off by RogControl in a session that did not end normally (its note is still there), so it also has to
+            // switch the GPU on again. Without the note somebody else switched it off and it is left alone.
+            if (PowerRules.EcoIsOurs(MuxSwitch.EcoNoted, eco))
             {
                 Power.DgpuOff = true;
-                Log.Info("The NVIDIA GPU was off already at start (Eco); RogControl switches it on again when Silent ends");
+                Log.Info("The NVIDIA GPU is still off from the last session (Eco); RogControl switches it on again when Silent ends");
             }
             SystemEvents.PowerModeChanged += OnPowerMode;
             _pmLast = Settings.PowerManagerEnabled;

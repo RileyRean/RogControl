@@ -132,12 +132,13 @@ namespace RogControl
 
         // Libraries such as LibreHardwareMonitor and NvAPIWrapper load driver files (nvml.dll, nvapi64.dll, atiadlxx.dll) by bare
         // name. Without that driver Windows would go on to the folders of the user's PATH, where any program of the user can
-        // put a file with that name, and load it as administrator. RogControl and what it starts need only the Windows folders.
+        // put a file with that name, and load it as administrator. RogControl and what it starts need only the Windows folders
+        // (PowerShell for installers that winget starts); only administrators can write to them.
         static void ResetPath()
         {
             string sys = System.Environment.SystemDirectory;
             string win = System.Environment.GetFolderPath(System.Environment.SpecialFolder.Windows);
-            System.Environment.SetEnvironmentVariable("PATH", sys + ";" + win + ";" + sys + @"\Wbem");
+            System.Environment.SetEnvironmentVariable("PATH", sys + ";" + win + ";" + sys + @"\Wbem;" + sys + @"\WindowsPowerShell\v1.0");
         }
 
         protected override void OnExit(ExitEventArgs e)

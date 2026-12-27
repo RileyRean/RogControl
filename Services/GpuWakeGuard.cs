@@ -365,13 +365,31 @@ namespace RogControl.Services
             }
         }
 
+        // Says that RogControl switched the NVIDIA GPU off, so the next start switches it on again after a crash.
+        static string EcoPath { get { return Path.Combine(Log.Dir, "eco-on.txt"); } }
+
+        public static bool EcoNoted { get { return File.Exists(EcoPath); } }
+
+        // The NVIDIA GPU is on again (PowerManager.DgpuOff).
+        public static void EcoOver()
+        {
+            try { if (File.Exists(EcoPath)) File.Delete(EcoPath); }
+            catch (Exception ex) { Log.Warn("The note about Eco was not deleted: " + ex.Message); }
+        }
+
         // The last check and the write in one step. refused: why nothing was sent, or null.
         public static int EcoOn(AsusAcpi acpi, out string refused)
         {
             lock (Gate)
             {
                 refused = EcoRefused(acpi);
-                return refused != null ? 0 : acpi.DeviceSet(AsusAcpi.DEV_GPU_ECO, 1);
+                if (refused != null) return 0;
+                // Before the write, so a crash between the two cannot leave the GPU off for good.
+                try { ConfigService.WriteAtomic(EcoPath, DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)); }
+                catch (Exception ex) { refused = "it could not be noted for the next start (" + ex.Message + ")"; return 0; }
+                int r = acpi.DeviceSet(AsusAcpi.DEV_GPU_ECO, 1);
+                if (r != 1 && !PowerRules.EcoNoteStays(r, acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO))) EcoOver();
+                return r;
             }
         }
 

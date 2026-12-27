@@ -33,6 +33,32 @@ namespace RogControl.Services
             int hz = SupportRules.Resolve(rates, current, before);
             return hz == current ? 0 : hz;
         }
+
+        // The rate to remember before RogControl sets another one: the one from before its first change, but only while the
+        // screen still has the rate it set (before and set, 0 = none); otherwise the user chose the current one since.
+        public static int RateBefore(int before, int set, int current)
+        {
+            return before > 0 && Math.Abs(current - set) <= 1 ? before : current;
+        }
+
+        // Whether RogControl switched the NVIDIA GPU off and has to switch it on again. noted: its own note is there; eco: the
+        // firmware's answer (1 = off). Without the note somebody else did it.
+        public static bool EcoIsOurs(bool noted, int eco) { return noted && eco == 1; }
+
+        // Whether the note about Eco stays after the write: only a refusal with the GPU still on removes it.
+        public static bool EcoNoteStays(int answer, int ecoNow) { return answer == 1 || ecoNow != 0; }
+
+        // A boost value is back when Windows took it, or when it refused the write but has that value anyway.
+        public static bool BoostBack(bool written, int[] saved, int[] now)
+        {
+            return written || (saved != null && now != null && saved.Length >= 2 && now.Length >= 2 && saved[0] == now[0] && saved[1] == now[1]);
+        }
+
+        // Tries to put boost back after each write of RogControl; the exit tries once more.
+        public const int BoostTries = 3;
+
+        // What may go to the NVIDIA driver without the crash guard's marker: a clock offset back to 0, nothing else.
+        public static bool WithoutMarker(string key, int value) { return value == 0 && (key == "NV_Core" || key == "NV_Mem"); }
     }
 
     public enum WakeState { Watching, Healthy, Failed }
