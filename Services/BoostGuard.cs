@@ -169,6 +169,24 @@ namespace RogControl.Services
             catch (Exception ex) { Log.Warn("Boost restore at exit failed: " + ex.Message); }
         }
 
+        // The power mode leaves boost alone (or dry run is on) and RogControl wrote it earlier: the saved values go back. Not
+        // during the boost comparison, which puts its own values back; the power mode is applied again after it.
+        public static void Undo()
+        {
+            lock (Gate)
+            {
+                try
+                {
+                    if (File.Exists(TestPath)) return;
+                    bool legacy;
+                    var snap = Load(out legacy);
+                    if (snap == null || !snap.Written) return;
+                    Log.Info("CPU boost is not set by this power mode (or dry run is on): your own Windows values are put back (" + RestoreCore(false) + ")");
+                }
+                catch (Exception ex) { Log.Warn("Boost values not put back: " + ex.Message); }
+            }
+        }
+
         // Used when the power manager is switched off: restores the saved values and keeps them for the exit.
         public static string RestoreKeep()
         {

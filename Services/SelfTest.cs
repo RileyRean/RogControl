@@ -436,26 +436,32 @@ namespace RogControl.Services
         {
             const string A = "Fans", N = "Fan test: user confirmation";
             string restoreNote = "";
+            bool back = false;
             try
             {
-                if (_savedMode != int.MinValue && _e.Acpi.TryOpen())
+                if (_e.Acpi.TryOpen())
                 {
-                    // Valid modes are 0 Balanced, 1 Turbo, 2 Silent, 3 Full speed, 4 Manual (G-Helper AsusACPI). Anything else becomes Balanced.
+                    // Valid modes are 0 Balanced, 1 Turbo, 2 Silent, 3 Full speed, 4 Manual (G-Helper AsusACPI). Anything else, also a mode
+                    // that could not be read, becomes Balanced: the fans must not stay at the test's 100%.
                     int mode = _savedMode >= 0 && _savedMode <= 4 ? _savedMode : 0;
                     int r = _e.Acpi.SetMode(mode);
+                    if (r != 1) r = _e.Acpi.SetMode(mode);
+                    back = r == 1;
                     restoreNote = "; firmware mode " + mode + (mode != _savedMode ? " (read " + _savedMode + ", not a valid mode)" : "") + " restored (result " + r + ")";
                     if (r != 1) restoreNote += " - check the fan mode in Armoury Crate";
                 }
                 else restoreNote = "; could not restore firmware mode - check the fan mode in Armoury Crate";
             }
             finally { SelfTestGate.FanTestRunning = false; }
-            SelfTestGate.SetFan(userConfirmed);
+            // RogControl may only take over fans it can also hand back.
+            bool pass = userConfirmed && back;
+            SelfTestGate.SetFan(pass);
             Log.Info("Fan test: user confirmed = " + userConfirmed + restoreNote);
             return new TestResult
             {
-                Area = A, Name = N, Status = userConfirmed ? TestStatus.Pass : TestStatus.Fail,
+                Area = A, Name = N, Status = pass ? TestStatus.Pass : TestStatus.Fail,
                 Detail = (userConfirmed ? "User saw both fans at full speed" : "User did not see both fans at full speed") + restoreNote,
-                Hint = userConfirmed ? null : "Fan writes stay locked"
+                Hint = pass ? null : back ? "Fan writes stay locked" : "Fan writes stay locked, because the firmware did not take the fans back. Run the test again; restarting Windows also ends it"
             };
         }
     }

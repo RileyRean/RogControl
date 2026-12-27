@@ -30,7 +30,10 @@ namespace RogControl.Services
         public static readonly Item[] MaxClock = { new Item("SUB_PROCESSOR", "PROCFREQMAX"), new Item("SUB_PROCESSOR", "PROCFREQMAX1") }; // MHz, 0 no limit
         public static readonly Item[] MinCores = { new Item("SUB_PROCESSOR", "CPMINCORES"), new Item("SUB_PROCESSOR", "CPMINCORES1") };   // % never parked
         public static readonly Item[] MaxCores = { new Item("SUB_PROCESSOR", "CPMAXCORES"), new Item("SUB_PROCESSOR", "CPMAXCORES1") };   // % used at most
-        static Item[] CpuItems { get { return MaxClock.Concat(MinCores).Concat(MaxCores).ToArray(); } }
+        // The CPU cap of the power modes (SaverCpuCap): maximum processor state in % and energy preference. Also written to the
+        // power mode's overlay, whose name then stands in place of the plan in the saved file.
+        static readonly Item[] Cap = { new Item("SUB_PROCESSOR", "PROCTHROTTLEMAX"), new Item("SUB_PROCESSOR", "PERFEPP") };
+        static Item[] CpuItems { get { return MaxClock.Concat(MinCores).Concat(MaxCores).Concat(Cap).ToArray(); } }
 
         static readonly object Gate = new object();
         static string FilePath { get { return Path.Combine(Log.Dir, "windows-power-original.json"); } }
@@ -52,6 +55,8 @@ namespace RogControl.Services
             lock (Gate) { try { return Load().Keys.Any(k => k.EndsWith(" " + i.Setting, StringComparison.Ordinal)); } catch { return false; } }
         }
 
+        static bool IsOverlay(string plan) { return plan.StartsWith("OVERLAY_", StringComparison.OrdinalIgnoreCase); }
+
         static bool Send(string plan, Item i, int? ac, int? dc)
         {
             bool ok = true;
@@ -67,20 +72,30 @@ namespace RogControl.Services
         }
 
         // null = leave that half alone. The caller checks dry run.
-        public static bool Write(Item i, int? ac, int? dc)
+        public static bool Write(Item i, int? ac, int? dc) { return WriteTo(null, i, ac, dc); }
+
+        // overlay: a powercfg alias such as OVERLAY_SCHEME_MAX, or null for the active plan.
+        static bool WriteTo(string overlay, Item i, int? ac, int? dc)
         {
             lock (Gate)
             {
                 try
                 {
-                    string plan = PowerNative.ActivePlan();
-                    var now = Read(i);
-                    if (plan == null || now == null) { Log.Warn("Windows does not report " + i.Setting + ", so it is not changed"); return false; }
+                    string plan = overlay ?? PowerNative.ActivePlan();
+                    var now = PowerNative.Read(overlay ?? "SCHEME_CURRENT", i.Sub, i.Setting);
+                    if (plan == null || now == null) { Log.Warn("Windows does not report " + i.Setting + (overlay != null ? " of " + overlay : "") + ", so it is not changed"); return false; }
                     var d = Load();
                     string key = plan + " " + i.Setting;
-                    if (!d.ContainsKey(key)) { d[key] = now; Save(d); }
+                    bool first = !d.ContainsKey(key);
+                    if (first) { d[key] = now; Save(d); }
                     bool ok = Send(plan, i, ac, dc);
-                    Log.Info("Windows power plan, " + i.Setting + ": " + now[0] + "/" + now[1] + " -> " + (ac ?? now[0]) + "/" + (dc ?? now[1]) + " (plugged in/battery)" + (ok ? "" : " FAILED"));
+                    if (!ok && first)
+                    {
+                        // Refused and still the same: nothing to put back later.
+                        var after = PowerNative.Read(overlay ?? "SCHEME_CURRENT", i.Sub, i.Setting);
+                        if (after != null && after.SequenceEqual(now)) { d.Remove(key); Save(d); }
+                    }
+                    Log.Info("Windows " + (overlay ?? "power plan") + ", " + i.Setting + ": " + now[0] + "/" + now[1] + " -> " + (ac ?? now[0]) + "/" + (dc ?? now[1]) + " (plugged in/battery)" + (ok ? "" : " FAILED"));
                     return ok;
                 }
                 catch (Exception ex) { Log.Warn("Windows power plan, " + i.Setting + ": " + ex.Message); return false; }
@@ -100,9 +115,40 @@ namespace RogControl.Services
             }
         }
 
+        // True once RogControl wrote the CPU cap or put it back in this session: the user's own values are known.
+        public static bool CapKnown { get { return _capKnown || Cap.Any(Changed); } }
+        static volatile bool _capKnown;
+
+        // The CPU cap in the active plan and, when given, in the overlay of the power mode. What Windows does not report is not
+        // changed, because it could not be put back.
+        public static void KeepCap(string overlay, int maxState, int preference)
+        {
+            _capKnown = true;
+            foreach (var scheme in overlay == null ? new string[] { null } : new[] { null, overlay })
+                for (int n = 0; n < Cap.Length; n++)
+                {
+                    int value = n == 0 ? maxState : preference;
+                    var now = PowerNative.Read(scheme ?? "SCHEME_CURRENT", Cap[n].Sub, Cap[n].Setting);
+                    if (now == null) { Log.Debug("Windows does not report " + Cap[n].Setting + (scheme != null ? " of " + scheme : "") + ", so it is not changed"); continue; }
+                    if (now[0] != value || now[1] != value) WriteTo(scheme, Cap[n], value, value);
+                }
+        }
+
+        // The user's own maximum processor state and energy preference, everywhere RogControl changed them.
+        public static bool RestoreCap()
+        {
+            bool ok = true;
+            foreach (var i in Cap) if (Changed(i)) { _capKnown = true; ok &= Restore(i); }
+            return ok;
+        }
+
         public static bool CpuChanged { get { return CpuItems.Any(Changed); } }
 
-        public static void RestoreCpu() { foreach (var i in CpuItems) if (Changed(i)) Restore(i); }
+        public static void RestoreCpu()
+        {
+            foreach (var i in CpuItems.Except(Cap)) if (Changed(i)) Restore(i);
+            RestoreCap();
+        }
 
         // Puts the user's own values back in every plan RogControl changed. Undoing its own write, so also in dry run.
         public static bool Restore(Item i)
@@ -119,6 +165,8 @@ namespace RogControl.Services
                         string plan = kv.Key.Split(' ')[0];
                         if (!Send(plan, i, kv.Value[0], kv.Value[1]))
                         {
+                            // An overlay is never in the list of plans; it is tried again later.
+                            if (IsOverlay(plan)) { ok = false; continue; }
                             // A plan deleted since then has nothing to put back.
                             if (plans == null && Proc.Run("powercfg", "/list", out plans) != 0) plans = "";
                             if (!ExtraRules.PlanGone(plans, plan)) { ok = false; continue; }
@@ -127,7 +175,7 @@ namespace RogControl.Services
                             continue;
                         }
                         d.Remove(kv.Key);
-                        Log.Info("Windows power plan, " + i.Setting + ": your values " + kv.Value[0] + "/" + kv.Value[1] + " are back");
+                        Log.Info("Windows " + (IsOverlay(plan) ? plan : "power plan") + ", " + i.Setting + ": your values " + kv.Value[0] + "/" + kv.Value[1] + " are back");
                     }
                     Save(d);
                     return ok;

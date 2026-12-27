@@ -91,7 +91,7 @@ namespace RogControl
             get
             {
                 int v;
-                _probe.FanSafetyTemp = int.TryParse((_w.tbSafety.Text ?? "").Trim(), out v) ? Math.Max(60, Math.Min(105, v)) : _w.Engine.Settings.FanSafetyTemp;
+                _probe.FanSafetyTemp = int.TryParse((_w.tbSafety.Text ?? "").Trim(), out v) ? Math.Max(60, Math.Min(95, v)) : _w.Engine.Settings.FanSafetyTemp;
                 return FanLinkService.SafetyTemp(_probe);
             }
         }

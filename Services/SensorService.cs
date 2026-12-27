@@ -43,6 +43,7 @@ namespace RogControl.Services
     }
 
     // NVIDIA's own management library: reading it does not start a process, unlike nvidia-smi.
+    // Only from System32, where the driver puts it: without a driver Windows would look in the folders of the user's PATH.
     static class Nvml
     {
         [StructLayout(LayoutKind.Sequential)]
@@ -52,19 +53,19 @@ namespace RogControl.Services
             public uint Memory;
         }
 
-        [DllImport("nvml.dll", EntryPoint = "nvmlInit_v2")]
+        [DllImport("nvml.dll", EntryPoint = "nvmlInit_v2"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         public static extern int Init();
-        [DllImport("nvml.dll", EntryPoint = "nvmlShutdown")]
+        [DllImport("nvml.dll", EntryPoint = "nvmlShutdown"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         public static extern int Shutdown();
-        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetHandleByIndex_v2")]
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetHandleByIndex_v2"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         public static extern int GetHandle(uint index, out IntPtr device);
-        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetUtilizationRates")]
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetUtilizationRates"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         public static extern int GetUtil(IntPtr device, out Util util);
-        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetTemperature")]
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetTemperature"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         public static extern int GetTemp(IntPtr device, int sensor, out uint temp);
-        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPowerUsage")]
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPowerUsage"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         public static extern int GetPower(IntPtr device, out uint milliwatts);
-        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetEnforcedPowerLimit")]
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetEnforcedPowerLimit"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         public static extern int GetPowerLimit(IntPtr device, out uint milliwatts);
     }
 

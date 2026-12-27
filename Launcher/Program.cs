@@ -109,14 +109,45 @@ namespace RogControl.Launcher
         static int Main(string[] args)
         {
             // One starter at a time: a second one (autostart and a click, or two clicks) ends at once, so winget never runs
-            // twice and the app is started once.
-            bool first;
-            using (var m = new Mutex(true, StarterInstance, out first))
+            // twice and the app is started once. Any program of the user can create or lock this name, so a taken name only
+            // ends this start when another starter really runs.
+            Mutex m = null;
+            bool first = false;
+            string why = "already exists";
+            try { m = new Mutex(true, StarterInstance, out first); }
+            // No access, or the name belongs to something that is not a mutex.
+            catch (Exception ex) { why = "cannot be opened (" + ex.GetType().Name + ": " + ex.Message + ")"; }
+            try
             {
-                if (!first) { Log("INFO", "Another starter is already running; this one ends"); return 0; }
-                try { return Run(args); }
-                finally { m.ReleaseMutex(); }
+                if (!first)
+                {
+                    if (OtherStarterRuns()) { Log("INFO", "Another starter is already running; this one ends"); return 0; }
+                    Log("WARN", "Mutex " + StarterInstance + " " + why + ", but no other starter runs: another program holds it. Starting anyway");
+                }
+                return Run(args);
             }
+            finally
+            {
+                if (first) m.ReleaseMutex();
+                if (m != null) m.Dispose();
+            }
+        }
+
+        // Another process of this very program file in this session (the mutex is per session). One that cannot be read is not
+        // counted: it is ending, or it is not this starter.
+        static bool OtherStarterRuns()
+        {
+            using (var me = Process.GetCurrentProcess())
+            {
+                string self = Path.GetFullPath(me.MainModule.FileName);
+                foreach (var p in Process.GetProcessesByName(me.ProcessName))
+                    using (p)
+                    {
+                        try { if (p.Id != me.Id && p.SessionId == me.SessionId && string.Equals(Path.GetFullPath(p.MainModule.FileName), self, StringComparison.OrdinalIgnoreCase)) return true; }
+                        catch (Exception ex) { Log("INFO", "Process " + p.Id + " with the starter's name could not be read: " + ex.Message); }
+                    }
+            }
+            return false;
         }
 
         static int Run(string[] args)

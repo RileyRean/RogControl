@@ -44,19 +44,16 @@ namespace RogControl.Services
 
         public static bool HasRecords { get { return File.Exists(FilePath); } }
 
+        // Throws when the file is there but cannot be read: it holds the user's own values, so it is never taken for empty
+        // (which would delete or replace it).
         static Dictionary<string, Entry> Load()
         {
-            try
-            {
-                if (!File.Exists(FilePath)) return new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
-                var d = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(FilePath));
-                return new Dictionary<string, Entry>(d ?? new Dictionary<string, Entry>(), StringComparer.OrdinalIgnoreCase);
-            }
-            catch (Exception ex)
-            {
-                Log.Warn("GPU preference: record not readable (" + ex.Message + "); nothing is restored from it");
-                return new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
-            }
+            if (!File.Exists(FilePath)) return new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, Entry> d;
+            try { d = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(FilePath)); }
+            catch (Exception ex) { throw new IOException("gpu-preference-original.json is not readable and was kept (" + ex.Message + ")", ex); }
+            if (d == null) throw new IOException("gpu-preference-original.json is empty and was kept");
+            return new Dictionary<string, Entry>(d, StringComparer.OrdinalIgnoreCase);
         }
 
         static void Save(Dictionary<string, Entry> d)
@@ -200,7 +197,15 @@ namespace RogControl.Services
         {
             lock (Gate)
             {
-                var rec = Load();
+                Dictionary<string, Entry> rec;
+                try { rec = Load(); }
+                catch (IOException ex)
+                {
+                    string bad = "GPU preferences for games: FAILED, " + ex.Message;
+                    Log.Warn(bad);
+                    Raise(bad + ".");
+                    return bad;
+                }
                 if (rec.Count == 0)
                 {
                     try { if (File.Exists(FilePath)) File.Delete(FilePath); } catch { }

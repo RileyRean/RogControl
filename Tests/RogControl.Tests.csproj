@@ -48,6 +48,7 @@
     <Compile Include="../Services/MakerGigabyte.cs" Link="Product/MakerGigabyte.cs" />
     <Compile Include="../Services/MakerAcer.cs" Link="Product/MakerAcer.cs" />
     <Compile Include="../Services/ProcessPattern.cs" Link="Product/ProcessPattern.cs" />
+    <Compile Include="../Services/PowerRules.cs" Link="Product/PowerRules.cs" />
     <Compile Include="../Services/PlFile.cs" Link="Product/PlFile.cs" />
     <Compile Include="../Services/PendingChanges.cs" Link="Product/PendingChanges.cs" />
     <Compile Include="../Services/SupportRules.cs" Link="Product/SupportRules.cs" />

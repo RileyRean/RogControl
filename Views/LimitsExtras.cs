@@ -459,6 +459,9 @@ namespace RogControl
             // One apply at a time: the 30 s timer may be sending right now.
             if (_busy) { status.Text = Loc.T("Already sending, try again in a moment."); return; }
             if (Changes().Count > 0) { status.Text = Loc.T("Press Apply at the bottom first; this button sends the limits in use."); return; }
+            if (!PowerLimitStore.Data.On(gpu)) { status.Text = Loc.T("Nothing was sent: the switch for these limits is off."); return; }
+            // A crash now would count against the processor value under test.
+            if (CoreTuner.Active) { status.Text = Loc.T("Nothing was sent: a processor test is running (Tuning, Core tests). Stop it first."); return; }
             _busy = true;
             try
             {
@@ -998,7 +1001,14 @@ namespace RogControl
             }
             // Armed before the first write: a crash during or right after it must be put down to these limits.
             bool before = TuningGuard.LimitsActive, maybeSent = false;
-            if (!dry) TuningGuard.LimitsSending(PlFile.Merge(TuningGuard.LimitsText, string.Join(", ", ticked.Select(r => r.Title + " " + Snap(r, snap.Entries[r.Key].Value) + " " + r.Unit)), snap.Cpu, snap.Gpu));
+            if (!dry && !TuningGuard.LimitsSending(PlFile.Merge(TuningGuard.LimitsText, string.Join(", ", ticked.Select(r => r.Title + " " + Snap(r, snap.Entries[r.Key].Value) + " " + r.Unit)), snap.Cpu, snap.Gpu)))
+            {
+                // Tried again at the next check.
+                _applied = false;
+                if (withNv) _nvSent = "";
+                foreach (bool gpu in ticked.Select(r => PlFile.IsGpu(r.Key)).Distinct()) (gpu ? gpuText : cpuText).Append("Nothing was sent: " + Loc.T(TuningGuard.NoMarker) + ".");
+                return;
+            }
             if (withNv && !dry) maybeSent |= SendNv(snap, gpuText);
             foreach (var r in ticked)
             {
