@@ -4,7 +4,7 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Next release
 
-Fixes from a full review of the functions and safeguards. None of them has been run on a real laptop yet.
+Fixes from a full review of the functions and safeguards, a memory cleaner that spares Windows' own files, and settings in better places. None of it has been run on a real laptop yet.
 
 **What RogControl puts back**
 - **Refresh rate:** Exit, **Hand control back to Windows** and switching the refresh rate row off bring back the rate from before RogControl's first change. Before, Exit set the highest rate. A rate you chose yourself in the meantime stays.
@@ -16,15 +16,16 @@ Fixes from a full review of the functions and safeguards. None of them has been 
 
 **Screen and GPU**
 - **Eco waits for the restart after a GPU mode change.** Until Windows was restarted, RogControl does not switch the NVIDIA GPU off, because the laptop screen can still hang on it.
-- **NVIDIA GPU left off by a crash in Silent** is switched on again when Silent ends. When the firmware refuses, RogControl keeps trying.
+- **NVIDIA GPU left off by a crash in Silent** is switched on again when Silent ends. When the firmware refuses, RogControl keeps trying. A GPU that another program switched off is left alone.
 - **NVIDIA wake fallback:** a second sleep shortly after a wake no longer spoils the check.
 - **Display colours** are applied at start again, and kept, without opening their page.
 - **Energy saver, 'Only in Silent':** it goes off before Silent ends, so Windows accepts the next power mode.
 
 **Tuning**
 - **Crash guard:** while it is on, nothing is sent when its note cannot be written to the disk. A note it cannot read counts as a suspected crash and asks you, instead of being ignored.
-- **Curve Optimizer test:** a start value from your settings is tested itself before lower ones, and the other cores wait at 0 until they passed. A core that failed even at its start value gets 0 with **Use these results**. Switching dry run, the risk box or the crash guard off stops the test during a step. When your values cannot be put back, every core goes to 0.
+- **Curve Optimizer test:** a start value from your settings is tested itself before lower ones, and the other cores wait at 0 until they passed. A core that failed even at its start value gets 0 with **Use these results**. Switching dry run on, or the risk box or the crash guard off, stops the test during a step. When your values cannot be put back, every core goes to 0.
 - **Going back to 0** works during the other core tests, and a profile without undervolt also takes back values sent before RogControl was restarted.
+- **Power and temperature limits of the ASUS firmware** are checked once more right before they are sent; a value outside the range of your laptop model is refused.
 - **Power limits, Send now** sends nothing while their switch is off or a processor test runs, and says so.
 - **Safety temperature of the fans:** the field takes 60 to 95 °C, the range that was already used. It accepted up to 105 before.
 
@@ -35,6 +36,10 @@ Fixes from a full review of the functions and safeguards. None of them has been 
 - **Starting RogControl:** another program that uses the starter's lock can no longer keep RogControl from starting, and a second copy from another folder is recognised.
 - **Security:** driver libraries are no longer looked for in the folders of the user's PATH.
 
+**Memory and places**
+- **Cleaning memory leaves Windows' own files alone** (Laptop, Memory). **Clean now** and the automatic clean-ups remove only what games and programs left, file by file, which frees less than before. If you want Windows' files cleaned too, a new switch, off by default, does it only while no game runs, after a time of its own (60 minutes without mouse or keyboard at first). Cleaning stops when a game starts, and the card says when Windows let go of little or another clean-up is still running. Not yet tried on real Windows.
+- **Some settings moved to where you look for them.** The CPU boost comparison is in Tuning, Core tests; what each choice does is a fold-out in Automation, What each mode does, and the switch for Turbo's settings in Silent is there too. Display colour has its own group. On a desktop, sleep and keyboard share one tab and Fans is the last tab of Tuning. Status lines stand next to the buttons they answer, and texts name the present places.
+
 ## 31.0.0 to 35.0.0
 
 These versions were released from 2026-12-22 to 2026-12-26; the notes are in one list.
@@ -42,7 +47,7 @@ These versions were released from 2026-12-22 to 2026-12-26; the notes are in one
 The first step towards other laptops: features follow the hardware. The ranges, commands and fan rules of the ASUS ROG G614PW are unchanged, and tests now keep them that way. Not yet run on a real laptop, neither the G614PW nor another one.
 
 - **The memory cleaner has its own folder in the source** (`StandbyCore`), so the separate app Memzerro can use the same code. Nothing changes in RogControl.
-- **The Memory tab is easier to read** (Laptop, Memory). It says in plain words what the memory is used for, what Windows keeps and can be cleaned, and whether cleaning makes sense now. Each switch has its explanation under it; the limits moved to a fold-out.
+- **The Memory tab is easier to read** (Laptop, Memory). It says in plain words what the memory is used for, what Windows keeps, and whether cleaning makes sense now. Each switch has its explanation under it; the limits moved to a fold-out.
 - **Cleaning memory leaves anti-cheat programs alone**, while you play and after a game: files of BattlEye, Easy Anti-Cheat, EA AntiCheat, Riot Vanguard, FACEIT and others are never opened for it, wherever they are.
 - **RogControl removes a game's files from memory 2 minutes after you close it.** Only that game's files; what other programs left stays. This is on by default and replaces the old switch, which removed everything and was off. You can choose 1 to 60 minutes or switch it off in Laptop, Memory. Not yet tried on real Windows.
 - **Every setting shows its current value.** Under a setting, or in a new **Now** column in Automation, a line says what Windows, the firmware, the processor or the graphics driver has now, whoever set it: the memory the AMD graphics really use, the charge limit, the power limits, the Curve Optimizer offset of each core, the sleep settings and more. What the hardware does not report says so, with the value RogControl last sent where there is one. Reading changes nothing and does not wake the NVIDIA GPU. The firmware and processor readings have not been compared with a real laptop yet.

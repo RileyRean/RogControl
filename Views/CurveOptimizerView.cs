@@ -185,6 +185,7 @@ namespace RogControl
 
             Child = Ui.Stack(
                 Ui.Title("Curve Optimizer", true, _now, _read),
+                _status,
                 Ui.Note("A negative offset lowers the CPU voltage at each clock: less heat and often more boost. Start small (for example -5), test stability for a while, then go lower in small steps."),
                 new TextBlock
                 {
@@ -202,8 +203,7 @@ namespace RogControl
                 Ui.Buttons(reset),
                 _limits,
                 Ui.Advanced(Ui.Note("RogControl sends the Curve Optimizer values straight to the CPU's System Management Unit through the PawnIO driver, with the same commands G-Helper and Universal x86 Tuning Utility use; no external tool is needed. Each core can take a different value; the best cores often take less."),
-                    "How it works"),
-                _status);
+                    "How it works"));
 
             _allNow.Text = Loc.F("Now: {0}", Loc.T("Checking..."));
             _readNow = Now.Watch(_allNow, UndervoltService.CoresNow, ShowNow, 60);

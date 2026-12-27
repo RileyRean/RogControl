@@ -230,7 +230,7 @@ namespace RogControl
                 int rpm = Math.Max(e.CpuFanRpm, e.GpuFanRpm);
                 _fans.Text = rpm < 0 ? "–" : NowText.Rpm(rpm);
                 var m = StandbyMemory.Read();
-                _memory.Text = Loc.F("Memory: {0} to clean", m.Ok ? MemoryMapRules.Size(m.StandbyMb << 20) : "–");
+                _memory.Text = Loc.F("Memory: {0} kept by Windows", m.Ok ? MemoryMapRules.Size(m.StandbyMb << 20) : "–");
                 _energy.IsChecked = s.UseEnergySaver;
                 _dry.IsChecked = s.DryRun;
                 _dryText.Text = Loc.T(NowText.DryRun(s.DryRun));

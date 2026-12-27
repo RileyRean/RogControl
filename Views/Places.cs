@@ -10,8 +10,8 @@ namespace RogControl
     // Builds the window's places and says which card is where:
     //   Home
     //   Automation
-    //   Tuning:   Fans, Processor, NVIDIA GPU, Core tests, Safety (by part of the laptop, not by kind of setting)
-    //   Laptop:   Screen and graphics, Battery and sleep, Keyboard, Memory, System
+    //   Tuning:   Fans (last on a desktop), Processor, NVIDIA GPU, Core tests, Safety (by part of the laptop, not by kind of setting)
+    //   Laptop:   Screen and graphics, Battery and sleep, Keyboard, Memory, System ("This PC" on a desktop, with one tab Sleep and keyboard)
     //   History:  Graphs, CPU cores
     //   Settings: App, Profiles, Updates, When something is wrong, Undo
     // Texts in other files name these places, so a renamed place or tab needs those texts and Services/LocSk.cs changed too.
@@ -40,27 +40,34 @@ namespace RogControl
             // One view for the limits of both sides: its cards are on two tabs.
             PowerLimitsView limits = null;
             Try("power limits", () => { limits = new PowerLimitsView(w); return limits; });
-            Shell.AddPlace(w, "Tuning", TuneIcon, "Tuning", null,
+            Shell.AddPlace(w, "Tuning", TuneIcon, "Tuning", null, new[] {
                 Page("Fans", () => Needs(FanCard(w), c => c.Asus), () => Needs(new FanResponseCard(w), c => c.Asus), () => Has(new MakerCard(w), c => c.Maker), () => Without("RogControl found no fan control it knows on this PC. It knows the ones of ASUS, Lenovo, HP, Dell, Alienware, MSI, Gigabyte and Acer laptops; not every model has one.", c => SupportRules.Any(c.Asus, c.Maker))),
                 Page("Processor", () => new SafetyLine(w, false), () => Needs(new CurveOptimizerCard(e), c => c.Undervolt), () => IntelCpu.IsIntel() ? Needs(new IntelUndervoltCard(e), c => c.VoltageOffset) : null, () => Without("RogControl cannot undervolt this processor. It supports AMD Ryzen and Intel Core processors whose commands are known (Settings, App shows what was found).", c => SupportRules.Any(c.Undervolt, c.VoltageOffset)), () => limits),
                 Page("NVIDIA GPU", () => Needs(new SafetyLine(w, true), c => c.Nvidia), () => limits == null ? null : Needs(limits.GpuCard, c => c.Nvidia), () => limits == null ? null : Needs(new GpuCurveCard(w, limits), c => c.Nvidia), () => Needs(new GpuTestCard(w), c => c.Nvidia), () => limits == null ? null : limits.MemoryCard),
                 Page("Core tests", () => cpu),
-                Page("Safety", () => new StartupSafetyCard(w)));
+                Page("Safety", () => new StartupSafetyCard(w))
+                // A desktop has no fans here that RogControl can set, so it opens on Processor. OrderBy keeps the order of the others.
+                }.OrderBy(p => PcInfo.Desktop && p.Key == "Fans").ToArray());
 
-            Shell.AddPlace(w, "Laptop", LaptopIcon, PcInfo.Words("Laptop", "This PC"), null,
+            // A desktop shows these four on one tab: sleep left, keys right. A battery (UPS) still appears left.
+            var battery = Column("Battery", () => Needs(Take(w.cardHealth), c => c.Battery), () => Needs(Take(w.cardCharge), c => c.Asus == Support.No ? Support.No : c.Battery), () => Has(new MakerBatteryCard(w), c => c.MakerBattery));
+            var sleep = Column("Sleep", () => new SleepLidCard(w));
+            var lighting = Column("Lighting", () => Needs(KeyboardCard(w), c => c.Lighting));
+            var keys = Column("Keys", () => Needs(new FnKeysCard(w), c => c.Asus), () => new SpecialKeysCard(w));
+            Shell.AddPlace(w, "Laptop", LaptopIcon, PcInfo.Words("Laptop", "This PC"), null, new[] {
                 Pair("Screen and graphics",
-                    Column("Screen", () => new VrrCard(w), () => Needs(new BacklightCard(w), c => SupportRules.Any(c.LocalDimming, c.Overdrive)), () => Needs(new FirmwareExtrasCard(w, FirmwareExtrasCard.Part.Screen), c => c.OptimalBrightness), () => new DisplayColorCard(w)),
-                    Column("Graphics", () => Needs(new GpuModeCard(w), c => c.Mux), () => Needs(new FirmwareExtrasCard(w, FirmwareExtrasCard.Part.Graphics), c => c.IgpuMemory))),
-                Pair(PcInfo.Words("Battery and sleep", "Sleep"),
-                    Column("Battery", () => Needs(Take(w.cardHealth), c => c.Battery), () => Needs(Take(w.cardCharge), c => c.Asus == Support.No ? Support.No : c.Battery), () => Has(new MakerBatteryCard(w), c => c.MakerBattery)),
-                    Column("Sleep", () => new SleepLidCard(w))),
-                Pair("Keyboard",
-                    Column("Lighting", () => Needs(KeyboardCard(w), c => c.Lighting)),
-                    Column("Keys", () => Needs(new FnKeysCard(w), c => c.Asus), () => new SpecialKeysCard(w))),
+                    Column("Screen", () => new VrrCard(w), () => Needs(new BacklightCard(w), c => SupportRules.Any(c.LocalDimming, c.Overdrive)), () => Needs(new FirmwareExtrasCard(w, FirmwareExtrasCard.Part.Screen), c => c.OptimalBrightness)),
+                    Column("Colour", () => new DisplayColorCard(w)),
+                    // Nothing third, so Graphics goes right as well: the two sides are about equally long.
+                    Column(""),
+                    Column("Graphics", () => Needs(new GpuModeCard(w), c => c.Mux), () => Needs(new FirmwareExtrasCard(w, FirmwareExtrasCard.Part.Graphics), c => c.IgpuMemory)))
+                }.Concat(PcInfo.Desktop ? new[] { Pair("Sleep and keyboard", battery, keys, sleep, lighting) }
+                    : new[] { Pair("Battery and sleep", battery, sleep), Pair("Keyboard", lighting, keys) }).Concat(new[] {
                 Page("Memory", () => new StandbyCard(w), () => new MemoryMapCard(w)),
                 Pair("System",
                     Column("Lights and sound", () => Needs(new FirmwareExtrasCard(w, FirmwareExtrasCard.Part.LightsAndSound), c => SupportRules.Any(c.StatusLed, c.BootSound))),
-                    Column("Services", () => Needs(new AsusServicesCard(w), c => c.Asus))));
+                    Column("Services", () => Needs(new AsusServicesCard(w), c => c.Asus)))
+                }).ToArray());
 
             Shell.AddPlace(w, "History", HistoryIcon, "History", null,
                 Page("Graphs", () => new StatsView(w), () => new FpsCard(w)),
