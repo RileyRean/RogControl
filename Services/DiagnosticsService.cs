@@ -86,6 +86,9 @@ namespace RogControl.Services
             var gc = e.GpuCurve;
             sb.AppendLine("NVIDIA GPU undervolt curve: " + (s.GpuCurveEnabled ? "on" : "off") + ", points " + (s.GpuCurve.Count == 0 ? "none" : string.Join(" ", s.GpuCurve.Select(p => p.Mv + "," + p.Mhz))) + ", in the driver: " + gc.Active
                 + "; stock clocks: " + (gc.Stock == null ? "not read yet" : gc.Stock.Gpu + ", driver " + gc.Stock.Driver + ", highest voltage under load " + (gc.Stock.LoadMv > 0 ? gc.Stock.LoadMv + " mV" : "not read yet") + ", " + string.Join(" ", gc.Stock.Points.Select(p => p.Mv + "," + p.StockMhz))) + "; " + gc.Status);
+            var gp = e.GpuPower;
+            sb.AppendLine("NVIDIA GPU power limit raise: " + gp.State + ", " + gp.RaiseW + " W, last kept " + gp.KeptW + " W, in the driver: " + TuningGuard.GpuPowerActive
+                + (gp.Factory == null ? "" : ", factory default " + gp.Factory.DefaultMw / 1000 + ", base " + gp.Factory.BaseMw / 1000 + ", maximum " + gp.Factory.MaxMw / 1000 + " W") + "; " + gp.Status + " " + gp.Reason);
             sb.AppendLine("Safety: start delay " + s.UvStartDelayMinutes + " min (counted " + TuningGuard.MinutesSinceStart.ToString("0") + " min so far), crash guard " + (s.UvCrashGuard ? "on" : "off") + (TuningGuard.SuspectedCrash ? ", CRASH SUSPECTED at " + TuningGuard.SuspectedAt.ToString("yyyy-MM-dd HH:mm") : ""));
             foreach (var h in TuningGuard.History.Take(5))
                 sb.AppendLine("  PC crash with values active " + h.AtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + ": " + h.Cause + (h.Bugcheck != 0 ? " 0x" + h.Bugcheck.ToString("X") : "") + (h.ProcessorError ? " WHEA" : "") + (h.Test ? " during a test" : "") + (h.Passed ? ", applied again" : "") + (h.Answer.Length > 0 ? ", answer: " + h.Answer : "") + "; " + h.Values);

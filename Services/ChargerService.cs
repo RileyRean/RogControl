@@ -10,6 +10,7 @@ namespace RogControl.Services
         public bool OnAc;
         public double Watts = double.NaN;
         public bool Weak;
+        public bool Discharging;    // the battery is being used, also while plugged in
         public bool UsbC;
         public int ChargerMode = -1;
         public bool IsLow;
@@ -126,6 +127,7 @@ namespace RogControl.Services
                 if (CallNtPowerInformation(5, IntPtr.Zero, 0, b, b.Length) != 0) { r.Text = "state unavailable"; return r; }
                 r.OnAc = b[0] != 0;
                 bool discharging = b[3] != 0;
+                r.Discharging = discharging;
                 if (!r.OnAc)
                 {
                     _dischargingSince = null;

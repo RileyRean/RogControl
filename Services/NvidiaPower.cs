@@ -46,6 +46,17 @@ namespace RogControl.Services
             catch (Exception ex) { Log.Debug("NVIDIA power limit: " + ex.Message); return null; }
         }
 
+        // The limits of the driver in mW, as it reports them; laptops answer too. For the check of a raised limit (GpuPowerService).
+        public static bool Limits(out uint minMw, out uint defaultMw, out uint maxMw)
+        {
+            uint min = 0, def = 0, max = 0;
+            bool ok = false;
+            try { ok = With(d => { int a = GetRange(d, out min, out max); return a != 0 ? a : GetDefault(d, out def); }) == 0 && max > 0; }
+            catch (Exception ex) { Log.Debug("NVIDIA power limits not read: " + ex.Message); }
+            minMw = min; defaultMw = def; maxMw = max;
+            return ok;
+        }
+
         // null = back to the card's own limit. Returns "accepted" or why not.
         public static string SetLimit(int? watts)
         {

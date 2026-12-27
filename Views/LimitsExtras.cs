@@ -147,6 +147,9 @@ namespace RogControl
 
         public static void ResetDraft() { Data.CopyTo(Draft); }
 
+        // A raised NVIDIA clock offset is in use.
+        public static bool OffsetRaised { get { return Data.On(true) && Data.Entries.Any(x => (x.Key == "NV_Core" || x.Key == "NV_Mem") && x.Value != null && x.Value.Use && x.Value.Value > 0); } }
+
         static string FilePath
         {
             get { return System.IO.Path.Combine(Log.Dir, "power-limits.json"); }
@@ -554,14 +557,16 @@ namespace RogControl
         bool Held(string key, PlEntry e)
         {
             var s = _w.Engine.Settings;
-            return e != null && e.Use && ExtraRules.ClockHeld(key, e.Value, s.GpuClockAck, s.UvCrashGuard);
+            return e != null && e.Use && (ExtraRules.ClockHeld(key, e.Value, s.GpuClockAck, s.UvCrashGuard) || (key == "NV_Core" || key == "NV_Mem") && e.Value > 0 && _w.Engine.GpuPower.HoldsTuning != null);
         }
 
         string HeldText
         {
             get
             {
-                return Loc.T(_w.Engine.Settings.GpuClockAck ? "Raised NVIDIA clock offsets need the crash guard: turn it on in Tuning, Safety."
+                var s = _w.Engine.Settings;
+                if (s.GpuClockAck && s.UvCrashGuard && _w.Engine.GpuPower.HoldsTuning != null) return _w.Engine.GpuPower.HoldsTuning;
+                return Loc.T(s.GpuClockAck ? "Raised NVIDIA clock offsets need the crash guard: turn it on in Tuning, Safety."
                     : "Raised NVIDIA clock offsets need the box about the risk: tick it in Tuning, NVIDIA GPU.");
             }
         }
@@ -611,6 +616,11 @@ namespace RogControl
         }
 
         int _gpuBoostMax = 25;
+        // Whether the maximum of the row 'GPU extra power' has been worked out. Until then the general range could be too high for
+        // this GPU, so the row is not sent (Snapshot) and Tick asks again while the GPU is on.
+        bool _gpuRowKnown;
+        DateTime _gpuRowNext = DateTime.MinValue;
+        const string GpuRowWaits = "NVIDIA GPU extra power is not sent yet: its highest value is known only when the NVIDIA GPU is on and tells its power limit.";
 
         // The ranges of this model where G-Helper knows lower ones.
         static PlRow Fit(PlRow r, AsusModelLimits.Limits lim)
@@ -648,7 +658,16 @@ namespace RogControl
         {
             PlRow r;
             lock (_shown) r = _shown.FirstOrDefault(x => x.Key == "98");
-            if (r == null || gpuMax <= 0 || baseW <= 0) return;
+            // While the power limit is raised, the driver's maximum is higher than the one this row was made for.
+            int factory = _w.Engine.GpuPower.FactoryMaxW;
+            if (factory > 0) gpuMax = Math.Min(gpuMax, factory);
+            if (r == null) return;
+            if (gpuMax <= 0 || baseW <= 0)
+            {
+                TextBlock waits;
+                if (_hints.TryGetValue("98", out waits)) Translated(waits, () => Loc.T(GpuRowWaits));
+                return;
+            }
             int max = Math.Max(0, gpuMax - baseW - _gpuBoostMax);
             r.Max = max;
             r.Def = Math.Min(r.Def, max);
@@ -660,6 +679,8 @@ namespace RogControl
             PlEntry e;
             if (PowerLimitStore.Draft.Entries.TryGetValue("98", out e) && e.Value > max) e.Value = max;
             if (PowerLimitStore.Data.Entries.TryGetValue("98", out e) && e.Value > max) { e.Value = max; PowerLimitStore.Save(); }
+            _gpuRowKnown = true;
+            _applied = false;
             foreach (var f in _rowRefresh) f();
         }
 
@@ -950,16 +971,17 @@ namespace RogControl
             // SMU limits are only sent when they are shown (no firmware CPU limits, or 'show anyway' is ticked).
             if (!SmuActive) rows = rows.Where(r => !Direct(r)).ToList();
             var entries = new Dictionary<string, PlEntry>();
-            string held = "";
+            string held = "", waits = "";
             foreach (var kv in PowerLimitStore.Data.Entries)
             {
                 if (kv.Value == null) continue;
                 if (!(PlFile.IsGpu(kv.Key) ? gpu : cpu)) continue;
                 bool hold = Held(kv.Key, kv.Value);
                 if (hold) held = HeldText + " ";
+                if (kv.Key == "98" && kv.Value.Use && !_gpuRowKnown && rows.Any(r => r.Key == "98")) { hold = true; waits = Loc.T(GpuRowWaits) + " "; }
                 entries[kv.Key] = new PlEntry { Use = kv.Value.Use && !hold, Value = kv.Value.Value };
             }
-            return new PlSnapshot { Rows = rows, Entries = entries, Held = held, Cpu = cpu, Gpu = gpu };
+            return new PlSnapshot { Rows = rows, Entries = entries, Held = held + waits, Cpu = cpu, Gpu = gpu };
         }
 
         // Runs off the UI thread. Reads only the snapshot taken on the UI thread.
@@ -1184,10 +1206,27 @@ namespace RogControl
             return sb.ToString();
         }
 
+        // The NVIDIA driver gave no answer at start (Eco, no driver yet): asked again while the GPU is on, at most every 5 minutes.
+        async Task FitGpuRowLater()
+        {
+            if (_gpuRowKnown || DateTime.UtcNow < _gpuRowNext || !_w.Engine.GpuOk || _w.Engine.Power.DgpuOff) return;
+            lock (_shown) if (_shown.All(x => x.Key != "98")) return;
+            _gpuRowNext = DateTime.UtcNow.AddMinutes(5);
+            _busy = true;
+            try
+            {
+                int max = -1, baseW = -1;
+                await Task.Run(() => { max = GpuMaxPowerW(); baseW = _w.Engine.Acpi.IsOpen ? _w.Engine.Acpi.DeviceGet(GpuBase) : -1; });
+                FitGpuRow(max, baseW);
+            }
+            finally { _busy = false; }
+        }
+
         async Task Tick()
         {
             var s = _w.Engine.Settings;
             if (_busy) return;
+            await FitGpuRowLater();
             bool cpu = PowerLimitStore.Data.On(false), gpu = PowerLimitStore.Data.On(true);
             if (_nvActive.Count > 0)
             {

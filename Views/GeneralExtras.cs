@@ -46,7 +46,7 @@ namespace RogControl
                 GeneralExtras.Warning("Resetting the power plans deletes custom power plans, also ones installed by the laptop maker."),
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("Restore Windows values switches off the power manager, energy saver, refresh rate, fan control, charge limit, Eco, VRR and the cleaning of standby memory, and puts back: CPU boost (the values saved at start, otherwise Enabled), energy saver off if RogControl turned it on and its threshold back to battery 20% / plugged in never, transparency and animations back to your values, maximum processor state 100%, power mode Balanced, refresh rate maximum, charge limit 100%, NVIDIA GPU on, fans back to firmware, and your own values for the settings in Sleep and lid."),
-                    Ui.Note("Automatic power limits are switched off (values already sent stay until a restart) and a Curve Optimizer undervolt is set back to 0 if you used it, and the NVIDIA GPU gets its stock curve back. The ASUS firmware performance mode and keyboard lighting are not touched. To use RogControl again, tick the settings in Automation."),
+                    Ui.Note("Automatic power limits are switched off (values already sent stay until a restart) and a Curve Optimizer undervolt is set back to 0 if you used it, and the NVIDIA GPU gets its stock curve back. RogControl's values for a raised GPU power limit are deleted; the driver keeps the raise until Windows restarts. The ASUS firmware performance mode and keyboard lighting are not touched. To use RogControl again, tick the settings in Automation."),
                     Ui.Note("Reset Windows power plans is Windows' own reset of all power plans.")), "What exactly is restored"),
                 _status);
         }
@@ -56,7 +56,7 @@ namespace RogControl
             var e = _w.Engine;
             var s = e.Settings;
             string warn = s.DryRun
-                ? "DRY RUN is on, so nothing will be changed, except that the GPU preferences RogControl set for games are put back. The other steps are only listed in the log."
+                ? "DRY RUN is on, so nothing will be changed, except that the GPU preferences RogControl set for games are put back and a raised GPU power limit is taken back. The other steps are only listed in the log."
                 : "RogControl stops managing power, refresh rate, fans, charge limit, Eco, VRR, power limits and undervolt, and puts the Windows values back.";
             if (MessageBox.Show(warn + Environment.NewLine + Environment.NewLine + "Continue?", "Hand control back to Windows", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             if (!s.DryRun)

@@ -26,16 +26,21 @@ namespace RogControl.Services
             string gpuPref;
             try { gpuPref = GpuPreference.Restore("hand control back to Windows"); }
             catch (Exception ex) { gpuPref = "GPU preferences for games: FAILED (" + ex.Message + ")"; }
+            // The same for a raised GPU power limit: deleting its records is always allowed.
+            string gpuPower = "";
+            if (e.GpuPower.Active) gpuPower = "Raised NVIDIA GPU power limit taken back: " + Mark(e.GpuPower.TakeBackNow(null));
+            if (gpuPower.Length > 0 && TuningGuard.GpuPowerActive) gpuPower += ". The driver keeps it until you restart Windows (Restart, not Shut down)";
             if (s.DryRun)
             {
                 Log.Info("[DRYRUN] Would hand control back to Windows: boost restored, energy saver off if RogControl turned it on, energy saver threshold 0/20, max CPU state 100%, power mode Balanced, refresh rate maximum, charge limit 100%, NVIDIA GPU on, fans to firmware");
-                return "Dry run is ON: nothing else was changed. Turn dry run off to do this for real." + Environment.NewLine + gpuPref;
+                return "Dry run is ON: nothing else was changed. Turn dry run off to do this for real." + Environment.NewLine + gpuPref + (gpuPower.Length > 0 ? Environment.NewLine + gpuPower : "");
             }
             var lines = new List<string>();
             // Every step below must succeed before the crash-guard marker may go.
             bool allOk = true;
             lines.Add(gpuPref);
             allOk &= !gpuPref.Contains("FAILED");
+            if (gpuPower.Length > 0) { lines.Add(gpuPower); allOk &= !gpuPower.Contains("FAILED"); }
             lines.Add(e.Power.EnergySaverOffIfOurs());
             lines.Add(e.Power.VisualEffectsRestore());
             lines.Add(BoostGuard.RestoreNow());

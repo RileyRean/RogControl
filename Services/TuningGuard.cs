@@ -41,6 +41,9 @@ namespace RogControl.Services
         static bool _curveAll, _limits, _windowsEnding;
         // The NVIDIA GPU curve in words ("" = none). It counts as a limit for the crash guard, but it can be taken back.
         static string _gpuCurve = "";
+        // The raised GPU power limit in words ("" = none). Like a power limit it stays until Windows restarts, unless the driver was
+        // seen to work with the factory limit again (Services/GpuPowerService.cs).
+        static string _gpuPower = "";
         static readonly Dictionary<uint, int> CurveCores = new Dictionary<uint, int>();
         static readonly HashSet<uint> ZeroCores = new HashSet<uint>();
         // The curve and the raised clock offsets in words, and since when they are as they are (Services/GpuDriverWatch.cs).
@@ -50,13 +53,15 @@ namespace RogControl.Services
         public static bool GpuTuned { get { return GpuTuning.Length > 0; } }
         public static DateTime GpuSinceUtc { get { Check(); lock (Gate) return _gpuSince; } }
         public static bool GpuCurveActive { get { Check(); lock (Gate) return _gpuCurve.Length > 0; } }
+        // The driver works with a raised power limit, or may do so.
+        public static bool GpuPowerActive { get { Check(); lock (Gate) return _gpuPower.Length > 0; } }
         // For the crash history: the values in words, since when the curve is as it is, and the Curve Optimizer test step.
         static string _allText = "", _limitsText = "", _test = "";
         static DateTime _curveSince = DateTime.UtcNow;
         // The marker text last written, without its times (null = no marker written by this process, or removed).
         static string _written;
 
-        static bool ActiveLocked { get { return _curveAll || CurveCores.Count > 0 || _limits || _gpuCurve.Length > 0; } }
+        static bool ActiveLocked { get { return _curveAll || CurveCores.Count > 0 || _limits || _gpuCurve.Length > 0 || _gpuPower.Length > 0; } }
         public static bool CurveActive { get { Check(); lock (Gate) return _curveAll || CurveCores.Count > 0; } }
         public static string LimitsText { get { Check(); lock (Gate) return _limitsText; } }
         public static bool LimitsActive { get { Check(); lock (Gate) return _limits; } }
@@ -129,17 +134,20 @@ namespace RogControl.Services
         {
             if (m.Closed.HasValue && PoweredOffSince(m.Closed.Value))
             {
-                Log.Info("Crash guard: the PC was off since RogControl closed, so the CPU has forgotten the values; marker removed");
-                DeleteMarker();
-                return;
+                Log.Info("Crash guard: the PC was off since RogControl closed, so the CPU has forgotten the values" + (m.GpuPower.Length > 0 ? "" : "; marker removed"));
+                // Fast Startup brings the graphics driver back as it was, so a raised GPU power limit is still there.
+                if (m.GpuPower.Length == 0) { DeleteMarker(); return; }
+                curve = limits = false;
+                m.CurveText = m.LimitsText = m.GpuCurve = "";
             }
             _curveAll = curve;
             _limits = limits;
             _allText = m.CurveText;
             _limitsText = m.LimitsText;
             _gpuCurve = m.GpuCurve;
-            // The marker's 'limits' may stand for the GPU curve alone.
-            if (_gpuCurve.Length > 0 && _limitsText.Length == 0) _limits = false;
+            _gpuPower = m.GpuPower;
+            // The marker's 'limits' may stand for the GPU's values alone.
+            if ((_gpuCurve.Length > 0 || _gpuPower.Length > 0) && _limitsText.Length == 0) _limits = false;
             _curveSince = m.Since ?? m.Armed;
             _gpuTuning = GpuTuningNow();
             _gpuSince = m.GpuSince ?? m.Armed;
@@ -171,12 +179,12 @@ namespace RogControl.Services
             var c = new CrashRecord
             {
                 AtUtc = v.AtUtc, Cause = v.Cause, Bugcheck = v.Bugcheck, ProcessorError = v.ProcessorError, Test = m.Test.Length > 0,
-                Values = string.Join("; ", new[] { curve ? (m.CurveText.StartsWith("voltage", StringComparison.Ordinal) ? "" : "Curve Optimizer ") + m.CurveText : "", limits && (m.LimitsText.Length > 0 || m.GpuCurve.Length == 0) ? "power limits " + m.LimitsText : "", m.GpuCurve, m.Test.Length > 0 ? "test of " + m.Test : "" }.Select(x => x.Trim()).Where(x => x.Length > 0))
+                Values = string.Join("; ", new[] { curve ? (m.CurveText.StartsWith("voltage", StringComparison.Ordinal) ? "" : "Curve Optimizer ") + m.CurveText : "", limits && (m.LimitsText.Length > 0 || m.GpuCurve.Length + m.GpuPower.Length == 0) ? "power limits " + m.LimitsText : "", m.GpuCurve, m.GpuPower, m.Test.Length > 0 ? "test of " + m.Test : "" }.Select(x => x.Trim()).Where(x => x.Length > 0))
             };
             string what = "Crash guard: the PC went down around " + c.AtUtc.ToLocalTime().ToString("yyyy-MM-dd HH:mm") + " with " + c.Values + " active. Cause: " + c.Cause
                 + (c.Bugcheck != 0 ? ", blue screen 0x" + c.Bugcheck.ToString("X") : "") + (c.ProcessorError ? ", processor hardware error in the Windows log" : "") + (v.LogRead ? "" : ", the Windows log did not help") + ". ";
             var history = ReadHistory();
-            c.Passed = CrashRules.FreePass(v, c.Test, history, limits && (m.GpuCurve.Length > 0 || ExtraRules.GpuClockRaised(m.LimitsText)));
+            c.Passed = CrashRules.FreePass(v, c.Test, history, m.GpuPower.Length > 0 || limits && (m.GpuCurve.Length > 0 || ExtraRules.GpuClockRaised(m.LimitsText)));
             bool saved = AddHistory(history ?? new List<CrashRecord>(), c); // an unreadable file starts again, without a free pass
             // Without a record the next crash would get a free pass too.
             if (c.Passed && saved)
@@ -320,10 +328,17 @@ namespace RogControl.Services
         }
 
         // Kernel-Boot 27 is written at every start, also after Fast Startup and hibernation, where the uptime keeps counting.
-        static bool PoweredOffSince(DateTime utc)
+        public static bool PoweredOffSince(DateTime utc)
         {
             var l = Query("Provider[@Name='Microsoft-Windows-Kernel-Boot'] and EventID=27", utc, null, 1);
             return l != null && l.Count > 0;
+        }
+
+        // Whether Windows recorded that the PC went down (blue screen, freeze, lost power) after utc. Null when the log could not be read.
+        public static bool? CrashSince(DateTime utc)
+        {
+            var l = ReadEvents(utc);
+            return l == null ? (bool?)null : l.Any(CrashRules.IsCrash);
         }
 
         // True when a note written at writtenUtc, with the BootUtc of that moment, belongs to an earlier Windows start.
@@ -335,13 +350,13 @@ namespace RogControl.Services
         // ---------- marker ----------
 
         // Marker format: the write time, then one line each: "boot <BootUtc>", "active [curve] [limits]" (what is still on the
-        // CPU), "since <time>", "curve <text>", "limits <text>", "gpucurve <text>", "gpusince <time>", "test <text>" and "exited <time>" or "ending <time>".
+        // CPU), "since <time>", "curve <text>", "limits <text>", "gpucurve <text>", "gpupower <text>", "gpusince <time>", "test <text>" and "exited <time>" or "ending <time>".
         sealed class Marker
         {
             public DateTime Armed;
             public DateTime? Boot, Since, GpuSince, Closed;
             public bool Ending;
-            public string Active, CurveText = "", LimitsText = "", GpuCurve = "", Test = "";
+            public string Active, CurveText = "", LimitsText = "", GpuCurve = "", GpuPower = "", Test = "";
         }
 
         static DateTime? Time(string s)
@@ -367,6 +382,7 @@ namespace RogControl.Services
                     case "curve": m.CurveText = rest; break;
                     case "limits": m.LimitsText = rest; break;
                     case "gpucurve": m.GpuCurve = rest; break;
+                    case "gpupower": m.GpuPower = rest; break;
                     case "gpusince": m.GpuSince = Time(rest); break;
                     case "test": m.Test = rest; break;
                     case "exited":
@@ -480,6 +496,27 @@ namespace RogControl.Services
             lock (Gate) { _gpuCurve = values; Update(); }
         }
 
+        // The driver has, or may have, a raised GPU power limit (in words). "" only when it was seen to be gone: taking the records
+        // out of the registry does not take it back before Windows restarts. False when the marker did not reach the disk: a crash
+        // would then not be noticed, so the raise has to go.
+        public static bool GpuPower(string values)
+        {
+            Check();
+            lock (Gate) { _gpuPower = values; Update(); return !ActiveLocked || _written == Body(); }
+        }
+
+        // Whether the marker can be written now, asked before anything is prepared for the next Windows start.
+        public static bool MarkerWorks()
+        {
+            Check();
+            lock (Gate)
+            {
+                bool ok = WriteMarker(null);
+                if (!ActiveLocked) DeleteMarker();
+                return ok;
+            }
+        }
+
         // The NVIDIA clock offsets are back at 0.
         public static void ClocksReset()
         {
@@ -494,7 +531,7 @@ namespace RogControl.Services
             lock (Gate) { _gpuSince = DateTime.UtcNow; Update(); }
         }
 
-        static string GpuTuningNow() { return string.Join(", ", new[] { _gpuCurve, _limits ? ExtraRules.RaisedClocks(_limitsText) : "" }.Where(x => x.Length > 0)); }
+        static string GpuTuningNow() { return string.Join(", ", new[] { _gpuCurve, _limits ? ExtraRules.RaisedClocks(_limitsText) : "", _gpuPower }.Where(x => x.Length > 0)); }
 
         // A Curve Optimizer test step begins (what it tests) or the test ended (""): a crash meanwhile never gets a free pass.
         public static void Testing(string what)
@@ -513,6 +550,7 @@ namespace RogControl.Services
             if (_curveAll || CurveCores.Count > 0) l.Add("an undervolt");
             if (_limits) l.Add("power limits");
             if (_gpuCurve.Length > 0) l.Add("a GPU undervolt curve");
+            if (_gpuPower.Length > 0) l.Add("a raised GPU power limit");
             return l.Count == 0 ? "nothing" : string.Join(" and ", l);
         }
 
@@ -529,10 +567,11 @@ namespace RogControl.Services
         static string Body()
         {
             bool curve = _curveAll || CurveCores.Count > 0;
-            var l = new List<string> { ActiveLine(curve, _limits || _gpuCurve.Length > 0), "since " + _curveSince.ToString("o", CultureInfo.InvariantCulture) };
+            var l = new List<string> { ActiveLine(curve, _limits || _gpuCurve.Length > 0 || _gpuPower.Length > 0), "since " + _curveSince.ToString("o", CultureInfo.InvariantCulture) };
             if (curve) l.Add("curve " + CurveText());
             if (_limits) l.Add("limits " + _limitsText);
             if (_gpuCurve.Length > 0) l.Add("gpucurve " + _gpuCurve);
+            if (_gpuPower.Length > 0) l.Add("gpupower " + _gpuPower);
             if (_gpuTuning.Length > 0) l.Add("gpusince " + _gpuSince.ToString("o", CultureInfo.InvariantCulture));
             if (_test.Length > 0) l.Add("test " + _test);
             return string.Join(Environment.NewLine, l);
@@ -547,8 +586,8 @@ namespace RogControl.Services
             if (_written != Body()) WriteMarker(null);
         }
 
-        // Under Gate.
-        static void WriteMarker(string closing)
+        // Under Gate. False when it did not reach the disk.
+        static bool WriteMarker(string closing)
         {
             // Also for a write while Windows shuts down (a test putting values back, a timer re-apply).
             if (_windowsEnding) closing = "ending";
@@ -561,8 +600,9 @@ namespace RogControl.Services
                     + line
                     + (closing != null ? Environment.NewLine + closing + " " + DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) : ""));
                 _written = line;
+                return true;
             }
-            catch (Exception ex) { Log.Debug("Crash guard marker not written: " + ex.Message); }
+            catch (Exception ex) { Log.Debug("Crash guard marker not written: " + ex.Message); return false; }
         }
 
         // Under Gate.

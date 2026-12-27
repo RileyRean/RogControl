@@ -16,6 +16,8 @@ namespace RogControl
             base.OnStartup(e);
             // The load of the GPU test, started by GpuTest: no window, no settings, no driver writes.
             if (e.Args.Length == 1 && e.Args[0] == GpuLoad.Argument) { GpuLoad.Run(); System.Environment.Exit(0); }
+            // The uninstaller: deletes the records of a raised GPU power limit, without a window.
+            if (e.Args.Length == 1 && e.Args[0] == GpuPowerService.UninstallArgument) System.Environment.Exit(GpuPowerService.RemoveForUninstall() ? 0 : 1);
             if (!SingleInstance()) { Shutdown(); return; }
             if (!PawnIoCheck.Confirm()) { Shutdown(); return; }
             ShutdownMode = ShutdownMode.OnExplicitShutdown;

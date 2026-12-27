@@ -176,7 +176,7 @@ namespace RogControl.Services
             return v;
         }
 
-        static bool IsCrash(SystemEvent e)
+        public static bool IsCrash(SystemEvent e)
         {
             return (e.Provider == KernelPower && e.Id == 41) || (e.Provider == EventLogSource && e.Id == 6008) || (e.Provider == BlueScreen && e.Id == 1001);
         }

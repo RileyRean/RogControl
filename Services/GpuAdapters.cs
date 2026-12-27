@@ -66,6 +66,22 @@ namespace RogControl.Services
             return found;
         }
 
+        // Which adapters drive a screen now: the NVIDIA GPU, another one. Does not wake the GPU.
+        public static void Screens(out bool nvidia, out bool other)
+        {
+            const int AttachedToDesktop = 1;
+            nvidia = other = false;
+            for (uint i = 0; i < 32; i++)
+            {
+                var dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf(typeof(DISPLAY_DEVICE)) };
+                if (!EnumDisplayDevices(null, i, ref dd, 0)) break;
+                if ((dd.StateFlags & AttachedToDesktop) == 0) continue;
+                string id = dd.DeviceID ?? "";
+                if (id.IndexOf("VEN_10DE", StringComparison.OrdinalIgnoreCase) >= 0) nvidia = true;
+                else if (id.IndexOf("VEN_1002", StringComparison.OrdinalIgnoreCase) >= 0 || id.IndexOf("VEN_8086", StringComparison.OrdinalIgnoreCase) >= 0) other = true;
+            }
+        }
+
         void Read()
         {
             using (var pci = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\PCI"))

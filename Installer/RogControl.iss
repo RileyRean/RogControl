@@ -65,6 +65,8 @@ en.FixedFolder=RogControl can only be installed to %1.
 sk.FixedFolder=RogControl sa dá nainštalovať iba do %1.
 en.DeleteData=Also delete RogControl's settings, profiles, recordings and logs?%n%n%1%n%nChoose No to keep them for a later installation.
 sk.DeleteData=Odstrániť aj nastavenia, profily, záznamy a logy RogControl?%n%n%1%n%nAk ich chcete ponechať pre neskoršiu inštaláciu, zvoľte Nie.
+en.GpuPowerLeft=The values RogControl wrote for the raised GPU power limit could not be removed. Reinstall RogControl and use "Back to factory" in Tuning, NVIDIA GPU, or the raise stays after the next restart.
+sk.GpuPowerLeft=Hodnoty, ktoré RogControl zapísal pre zvýšený limit výkonu GPU, sa nepodarilo odstrániť. Nainštalujte RogControl znova a vráťte výrobné nastavenie v časti pre grafickú kartu NVIDIA, inak zvýšenie zostane aj po ďalšom reštarte.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -177,11 +179,30 @@ begin
   end;
 end;
 
+{ A raised GPU power limit is kept in the graphics driver's registry key. The app knows which values are its own, so it deletes them
+  itself, before its files go. The state file is there only when a raise was ever chosen. }
+procedure RemoveGpuPower;
+var
+  App: String;
+  Code: Integer;
+begin
+  App := ExpandConstant('{app}\RogControl.App.exe');
+  if not FileExists(ExpandConstant('{commonappdata}\RogControl\gpu-power-override.json')) then Exit;
+  if FileExists(App) and Exec(App, '--remove-gpu-power', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
+    Log('GPU power limit: nothing of RogControl is left in the registry')
+  else
+    SuppressibleMsgBox(CustomMessage('GpuPowerLeft'), mbError, MB_OK, IDOK);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Data: String;
 begin
-  if CurUninstallStep = usUninstall then DeleteTask;
+  if CurUninstallStep = usUninstall then
+  begin
+    DeleteTask;
+    RemoveGpuPower;
+  end;
   if CurUninstallStep = usPostUninstall then
   begin
     Data := ExpandConstant('{commonappdata}\RogControl');

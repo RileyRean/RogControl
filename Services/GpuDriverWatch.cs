@@ -3,8 +3,8 @@ using System.Threading.Tasks;
 
 namespace RogControl.Services
 {
-    // Looks every minute in the Windows log whether the NVIDIA driver was restarted while RogControl's undervolt curve or a raised
-    // clock offset was active. That is what a bit too much of either does, long before the PC goes down: Windows resets the driver
+    // Looks every minute in the Windows log whether the NVIDIA driver was restarted while RogControl's undervolt curve, a raised
+    // clock offset or a raised power limit was active. That is what a bit too much of either does, long before the PC goes down: Windows resets the driver
     // and the game closes. The crash guard does not see it, because Windows keeps running. The curve and the raised offsets are then
     // switched off, so they are not sent again after the next sleep or start.
     public static class GpuDriverWatch
@@ -48,13 +48,15 @@ namespace RogControl.Services
         {
             if (_found)
             {
+                bool power = TuningGuard.GpuPowerActive;
                 try { var h = Restarted; if (h != null) h(); }
                 catch (Exception ex) { Log.Error("Switching the GPU tuning off failed: " + ex); }
                 // The same event does not count against the next values.
                 TuningGuard.GpuTuningAnswered();
                 bool test = _byTest;
                 _found = _byTest = false;
-                TrayService.Notify(Loc.T("NVIDIA GPU tuning switched off"), Loc.T(test ? "The GPU test found an error while the undervolt curve or a raised clock offset was active. Lower the values a little before you switch them on again." : "Windows restarted the NVIDIA graphics driver while the undervolt curve or a raised clock offset was active. Lower the values a little before you switch them on again."));
+                TrayService.Notify(Loc.T("NVIDIA GPU tuning switched off"), Loc.T(power ? (test ? "The GPU test found an error while the raised power limit was active. The raise is taken back; restart Windows to finish, because the driver keeps it until then." : "Windows restarted the NVIDIA graphics driver while the raised power limit was active. The raise is taken back; restart Windows to finish, because the driver keeps it until then.")
+                    : test ? "The GPU test found an error while the undervolt curve or a raised clock offset was active. Lower the values a little before you switch them on again." : "Windows restarted the NVIDIA graphics driver while the undervolt curve or a raised clock offset was active. Lower the values a little before you switch them on again."));
                 return;
             }
             if (_busy || DateTime.UtcNow < _next || !TuningGuard.GpuTuned) return;

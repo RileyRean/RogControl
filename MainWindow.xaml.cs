@@ -419,6 +419,7 @@ namespace RogControl
                 + "The settings for power, display, display colour, charge limit, fans, keyboard lighting, undervolt and startup go back to their defaults, and the power limits are switched off "
                 + "(limits already sent stay until the next restart). "
                 + (uvOn ? "The Curve Optimizer offsets RogControl applied are set back to 0 now. " : "")
+                + (Engine.GpuPower.Active ? "The raised GPU power limit is taken back; the driver keeps it until Windows restarts. " : "")
                 + "Saved profiles and self-test results are kept. Dry run is turned back on.", "Reset to defaults", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (answer != MessageBoxResult.Yes) return;
             var s = Engine.Settings;
@@ -430,6 +431,8 @@ namespace RogControl
                 var own = new AppSettings();
                 Task.Run(() => Log.Info("Reset to defaults, Curve Optimizer back to 0: " + uv.Reset(own, false)));
             }
+            // Deletes RogControl's own records, so also in dry run. The driver keeps a raised limit until Windows restarts.
+            if (Engine.GpuPower.Active) { var gp = Engine.GpuPower; Task.Run(() => Log.Info("Reset to defaults, raised GPU power limit taken back: " + gp.TakeBackNow(null))); }
             bool hadStart = s.StartWithWindows;
             var def = new AppSettings();
             // SettingsVersion is kept: its default (0) would run the one-time settings upgrade again at the next start.

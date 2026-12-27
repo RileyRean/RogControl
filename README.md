@@ -94,7 +94,7 @@ flowchart LR
 3. **Not too nervous.** Turbo starts about 12 seconds after a game or load begins; the way back waits 2 minutes, so a loading screen does not switch the laptop back and forth. Both times can be changed. Unplugging the charger or picking a mode by hand counts at once.
 4. **How it reaches the hardware.** Windows settings go through Windows. Fans, charge limit and GPU mode go through the ASUS driver that ASUS' own software uses. CPU temperature, undervolt and AMD power limits go through PawnIO, a signed driver.
 
-**Safety, in short:** when RogControl drives the fans, they go to 100% at the safety temperature whatever the curve says; fan writes stay locked until a self-test passes; an undervolt is never positive and waits 5 minutes after a start; the GPU undervolt curve never gives a clock more voltage than from the factory; and if the PC goes down with one active, the crash guard stops applying it until you say so (a graphics driver blue screen gets one free pass).
+**Safety, in short:** when RogControl drives the fans, they go to 100% at the safety temperature whatever the curve says; fan writes stay locked until a self-test passes; an undervolt is never positive and waits 5 minutes after a start; the GPU undervolt curve never gives a clock more voltage than from the factory; and if the PC goes down with one active, the crash guard stops applying it until you say so (a graphics driver blue screen gets one free pass, except with raised GPU clocks, a GPU curve or a raised GPU power limit).
 
 The parts of the program and how they connect are under [How it fits together](#how-it-fits-together).
 
@@ -217,7 +217,7 @@ The menu on the left has six places. Each setting is in one place only.
 |---|---|
 | **Home** | The running mode, why it runs and what comes next, the mode buttons, temperatures of the last 30 minutes, CPU, GPU, fans, battery and screen |
 | **Automation** | What the laptop does in each situation, what each mode does, how a situation is recognised, what games get |
-| **Tuning** | Fans, Processor (undervolt and power limits), NVIDIA GPU (power, clocks and undervolt curve), Core tests, Safety (start delay and crash guard) |
+| **Tuning** | Fans, Processor (undervolt and power limits), NVIDIA GPU (power, clocks, undervolt curve and, on RTX 50 laptops, a raised power limit), Core tests, Safety (start delay and crash guard) |
 | **Laptop** | Screen and graphics, Battery and sleep, Keyboard, Memory (cleaning), System (lights and sound, ASUS services) |
 | **History** | Graphs and recordings, CPU cores |
 | **Settings** | App, Profiles, Updates, When something is wrong, Undo |
@@ -299,7 +299,7 @@ One line at the top says whether the start delay is still running and whether th
 ### NVIDIA GPU
 Only shown with an NVIDIA GPU.
 
-- **GPU power and temperature** (ASUS ACPI interface, like G-Helper): the GPU's extra TGP (the range is worked out like G-Helper: the NVIDIA maximum minus the base TGP minus 25 W), Dynamic Boost (5–25 W) and the temperature target (75–87 °C). Its switch counts for the clock settings below too.
+- **GPU power and temperature** (ASUS ACPI interface, like G-Helper): the GPU's extra TGP (the range is worked out like G-Helper: the NVIDIA maximum minus the base TGP minus 25 W; until the driver has told that maximum, for example in Eco, the value waits), Dynamic Boost (5–25 W) and the temperature target (75–87 °C). Its switch counts for the clock settings below too.
 - **Power limit of a desktop card** (experimental, like Universal x86 Tuning Utility): inside the range the card's driver reports. Switched off, the card gets its own limit back. Not shown on laptops.
 - **GPU core clock:** one choice, because the driver can only follow one: **Stock**, **Clock offset** or **Undervolt curve**. The core clock limit works with all three.
 - **NVIDIA clocks** (as in G-Helper, through NVIDIA's driver): core clock limit (400–2995 MHz), core clock offset and memory clock offset. The upper ends depend on the GPU: +400 / +1000 MHz on an RTX 5080 or 5090, +300 / +500 on a 5070 Ti, 4080 or 4090, +250 / +500 on others; the lower ends are -250 / -500. Only clock speeds are sent, never a voltage. They are sent once, again after sleep and after Eco, and not every 5 minutes, because each write wakes a sleeping GPU. Switching one off sets it back to the default. A raised offset is only sent after you tick the box about its risk and while the crash guard is on. A graphics driver blue screen while an offset is raised counts as caused by it.
@@ -309,6 +309,16 @@ Only shown with an NVIDIA GPU.
   3. Choose **Undervolt curve** and press Apply. Dry run must be off.
 
   Only clock offsets are written, never a voltage. A point below the stock curve changes nothing, so no clock ever needs more voltage than from the factory, and a step more than 400 MHz above stock is refused. The curve waits for the start delay and is not sent while the crash guard is off or a processor test runs. It is sent again after sleep and Eco, and switched off with a notice when it has disappeared from the driver, because that usually means the graphics driver restarted. Do not use MSI Afterburner at the same time. NVIDIA does not document these driver calls, so a driver update can stop them from working.
+
+- **GPU power limit above factory** (experimental, RTX 50 laptops only): raises the highest power the NVIDIA driver allows, by 5 to 25 W. **It has never run on a real laptop.** More power means more heat and more load on the power circuits; it can damage the laptop and may void the warranty.
+  1. Tick the box about the risk and press **Check this laptop**. RogControl reads the graphics BIOS from the driver and says whether it has the layout RogControl knows. Every other GPU is refused, also RTX 40 and older.
+  2. Choose a raise and press **Prepare**. The first raise is at most 10 W, each further one 5 W more than the last one you kept. RogControl shows what still has to be right first: charger, crash guard, **Start with Windows**, Standard instead of Ultimate, no undervolt curve or raised clock offset, and so on.
+  3. **Restart** Windows (not Shut down, which does not load the driver again). The raise is now on trial.
+  4. After 10 minutes at 80 % GPU load or more you can press **Keep**. If you do not, the next restart is back at factory.
+
+  Nothing is flashed: RogControl writes three values (`romOverride00` to `romOverride02`) into the driver's registry key, and the driver applies them to its own copy of the BIOS when it starts. They are bound to the exact BIOS version. During the trial they are already deleted again, so a crash or freeze ends at factory by itself. A raise that was kept is checked at every start and taken back after a crash, a restart of the graphics driver, 90 °C for 30 seconds, a battery that drains on the charger, another BIOS version or a change by another program. **Back to factory** always works, also in dry run; the driver keeps the raise until Windows restarts.
+
+  A raised limit does not promise more power in games: Dynamic Boost and the laptop maker's BIOS set the limit the GPU runs with. If Windows does not start any more, start it in safe mode and press **Back to factory** there, or delete the three values by hand in `HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}`, in the numbered key of the NVIDIA GPU.
 
 - **GPU test** (experimental, not yet run on a real laptop): loads the NVIDIA GPU and checks every number it calculates, because a too low voltage often gives wrong numbers before it crashes anything. It tests what is active: stock, a clock offset or the curve. The load changes between full and light, so more than one point of a curve is used.
   - **Quick test** (3 minutes) and **Long test** (20 minutes) run on their own and also show clock, voltage, power and temperature flat out, compared with your last test at stock.

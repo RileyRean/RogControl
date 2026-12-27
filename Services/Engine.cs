@@ -28,6 +28,7 @@ namespace RogControl.Services
         public event Action ModeReset;
 
         public readonly GpuCurveService GpuCurve;
+        public readonly GpuPowerService GpuPower;
         public int GpuUtil;
         public bool GpuOk;
         public double GpuTemp = double.NaN, CpuTemp = double.NaN;
@@ -110,6 +111,7 @@ namespace RogControl.Services
             if (Acpi.IsOpen && Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) != 1) NvidiaServices.StartAgainSoon();
             SystemEvents.PowerModeChanged += OnPowerMode;
             _pmLast = Settings.PowerManagerEnabled;
+            GpuPower = new GpuPowerService(this);
             GpuCurve = new GpuCurveService(this);
             Log.Info("RogControl started. Dry run: " + Settings.DryRun);
         }
@@ -332,6 +334,9 @@ namespace RogControl.Services
             }
             catch (Exception ex) { StageFailed("games on one CCD and FPS counter", ex); }
             GpuDriverWatch.Tick();
+            // After the watch, whose finding it acts on, and before the curve, which waits while a raise is on trial.
+            try { GpuPower.Tick(); }
+            catch (Exception ex) { StageFailed("GPU power limit", ex); }
             try { GpuCurve.Tick(); }
             catch (Exception ex) { StageFailed("GPU undervolt curve", ex); }
             // RogControl's own CPU tests count as heavy work: Turbo, no energy saver, no CPU cap.

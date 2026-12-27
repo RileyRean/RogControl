@@ -133,6 +133,10 @@ namespace RogControl.Models
         // The risk box for raised NVIDIA clock offsets (Tuning, NVIDIA GPU). Never taken from a profile.
         public bool GpuClockAck { get; set; } = false;
 
+        // The risk box for the raised power limit of an RTX 50 laptop GPU (Services/GpuPowerService.cs). Never taken from a profile;
+        // the watts are kept in gpu-power-override.json and not here.
+        public bool GpuPowerAck { get; set; } = false;
+
         // Updates from GitHub Releases. UpdateMode is "off" or "timer"; UpdateUnit is hours, days, weeks or months.
         public string UpdateMode { get; set; } = "off";
         public int UpdateEvery { get; set; } = 1;
