@@ -325,7 +325,17 @@ namespace RogControl
                 }
                 if (eco.Was) { ecoOff = true; e.Power.DgpuOff = false; Log.Info("Eco mode turned off before the switch to Ultimate (answer " + eco.Answer + ")"); }
             }
-            int r = acpi.DeviceSet(AsusAcpi.DEV_GPU_MUX, mux);
+            // Off the UI thread: it waits for an Eco check that is running.
+            int r;
+            _buttons.IsEnabled = false;
+            try { r = await Task.Run(() => MuxSwitch.Set(acpi, mux)); }
+            catch (Exception ex) { _note.Text = "The GPU mode was not changed: " + ex.Message; return; }
+            finally { _buttons.IsEnabled = true; }
+            if (r == MuxSwitch.EcoIsOn)
+            {
+                _note.Text = "Eco switched the NVIDIA GPU off again meanwhile, so Ultimate was not set. Try again.";
+                return;
+            }
             Log.Info("GPU mode (MUX) set to " + what + ": firmware answered " + r);
             if (r != 1)
             {

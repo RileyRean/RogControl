@@ -113,6 +113,31 @@ namespace RogControl.Services
         // At 0 there is nothing to check: that is the factory setting.
         public static bool NeedsCheck(CoreTune c) { return c.Done && c.Final.HasValue && c.Final.Value < 0 && !c.Checked; }
 
+        // The value to test next. A start value from the user's settings has not passed anything yet, so it is tested itself
+        // before lower ones are tried or a result is built on it.
+        public static int NextValue(TuneSession t, CoreTune c)
+        {
+            if (c.Stable <= t.Floor) return t.Floor;
+            if (!c.PassedAt.HasValue && c.Stable < 0) return c.Stable;
+            return Math.Max(t.Floor, c.Stable - Math.Max(1, c.Step));
+        }
+
+        // What a core runs at while another one is tested: a value that passed, else 0 (checking the start values: those).
+        public static int Resting(TuneSession t, CoreTune c)
+        {
+            if (c.Done) return c.Final ?? 0;
+            return c.PassedAt.HasValue || t.Mode == "verify" ? c.Stable : 0;
+        }
+
+        // The value 'Use these results' takes: 0 for a core that failed without a result, the last passed value plus the safety
+        // margin for one that is not finished, null (keep the setting) for one that has not been tested yet.
+        public static int? Usable(TuneSession t, CoreTune c)
+        {
+            if (c.Done) return c.Final ?? 0;
+            if (!c.PassedAt.HasValue && c.Stable < 0) return null;
+            return Math.Min(0, c.Stable + t.Margin);
+        }
+
         // Marks a failed step: refine with single steps, or finish the core with the safety margin.
         public static void Fail(TuneSession t, CoreTune c, int value, string why)
         {

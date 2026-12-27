@@ -228,6 +228,8 @@ namespace RogControl.Services
         public double TrialMinutes { get { return _f.State == GpuPowerState.Trial ? _load / 60 : 0; } }
         // The factory maximum in watts while the driver may report a raised one, else 0. For the row 'GPU extra power'.
         public int FactoryMaxW { get { var f = _f; return f.Factory != null && (On(f) || TuningGuard.GpuPowerActive) ? (int)(f.Factory.MaxMw / 1000) : 0; } }
+        // Whether FactoryMaxW says anything yet.
+        public bool Known { get { return _loaded; } }
         public bool Busy { get { return _busy; } }
         // Something of ours is, or may be, in the registry.
         public bool Active { get { return On(_f) || _f.Deleting; } }
@@ -614,7 +616,8 @@ namespace RogControl.Services
                 return Foreign(r.Key, new GpuPowerFile()) ? Loc.T("Refused:") + " " + Loc.T(ForeignText) + "." : Loc.T("Already working, try again in a moment.");
             }
             string words = "raise of " + raiseW + " W in HKLM\\" + r.Key + ": " + string.Join(", ", records.Select((b, i) => GpuPowerRules.Name(i) + " = " + Convert.ToHexString(b)));
-            if (dry) { Log.Info("[DRYRUN] Would write the GPU power limit " + words); return Loc.F("Dry run: nothing was written. The maximum would be {0} W after a restart instead of {1} W.", factory.MaxMw / 1000 + raiseW, factory.MaxMw / 1000); }
+            string instead = Loc.F("Dry run: nothing was written. The maximum would be {0} W after a restart instead of {1} W.", factory.MaxMw / 1000 + raiseW, factory.MaxMw / 1000);
+            if (dry) { Log.Info("[DRYRUN] Would write the GPU power limit " + words); return instead; }
 
             // Without the crash guard's marker a crash after the restart would not be noticed.
             if (!TuningGuard.MarkerWorks()) return Loc.T(MarkerFails);
@@ -627,6 +630,8 @@ namespace RogControl.Services
             lock (_out)
             {
                 if (Stale(old) || asked != Volatile.Read(ref _takenBack)) return Loc.T(Factory0);
+                // Switched on meanwhile.
+                if (_e.Settings.DryRun) return instead;
                 if (!Save(f)) return Loc.T("The state could not be saved, so nothing was changed.");
                 bool found;
                 string error = kept ? NvidiaBios.Delete(r.Key, f.Bytes(true), out found) : null;
@@ -668,6 +673,7 @@ namespace RogControl.Services
             lock (_out)
             {
                 if (Stale(old) || asked != Volatile.Read(ref _takenBack)) return Status;
+                if (_e.Settings.DryRun) return Loc.T("Dry run is on, so the raise cannot be kept.");
                 if (NvidiaBios.Overrides(old.Key).Count > 0) { Remove(Changed, false); return Status; }
                 if (!TuningGuard.GpuPower(Words(old.RaiseW))) return Loc.T(MarkerFails);
                 if (!Save(f)) return Loc.T("The state could not be saved, so nothing was changed.");

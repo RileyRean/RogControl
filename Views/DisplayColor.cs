@@ -90,6 +90,23 @@ namespace RogControl
             catch (Exception ex) { Log.Warn("Display colour settings could not be read: " + ex.Message); }
         }
 
+        // Once, from MainWindow's constructor: before any card or the profile comparison reads Values, and whether or not the
+        // colour page is ever opened. Applies the saved colours, keeps them applied and puts the normal ones back at exit.
+        public static void Start(Engine e)
+        {
+            try
+            {
+                Load();
+                if (Values.Enabled) Log.Info(e.Settings.DryRun ? "[DRYRUN] Would apply the display colour at startup" : "Display colour at startup: " + Apply(Values));
+                // A game or a calibration loader can reset the ramp. Not logged: it runs every 30 s.
+                var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+                timer.Tick += (s, a) => { if (Values.Enabled && !e.Settings.DryRun) Apply(Values); };
+                timer.Start();
+                System.Windows.Application.Current.Exit += (s, a) => { if (Applied) ResetFor("exit", e.Settings.DryRun); };
+            }
+            catch (Exception ex) { Log.Error("Starting the display colour failed: " + ex); }
+        }
+
         public static void Save()
         {
             try { ConfigService.WriteAtomic(FilePath, JsonSerializer.Serialize(Values, new JsonSerializerOptions { WriteIndented = true })); }
@@ -159,7 +176,7 @@ namespace RogControl
         }
     }
 
-    // Laptop, Screen and graphics: the display colours; keeps the colours applied.
+    // Laptop, Screen and graphics: the display colours (kept applied by DisplayColorService.Start).
     public class DisplayColorCard : Border
     {
         readonly MainWindow _w;

@@ -6,6 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading;
 
 namespace RogControl.Services
 {
@@ -60,6 +61,11 @@ namespace RogControl.Services
         static DateTime _curveSince = DateTime.UtcNow;
         // The marker text last written, without its times (null = no marker written by this process, or removed).
         static string _written;
+        // The marker of an earlier start is still there but could not be read or judged: evidence, not to be overwritten.
+        static bool _unread;
+        // Whether the crash guard is on (set by CoreTuner.Init). While it is, nothing is sent without a marker on the disk.
+        public static Func<bool> GuardOn = () => true;
+        public const string NoMarker = "the crash guard could not write its marker file (Tuning, Safety)";
 
         static bool ActiveLocked { get { return _curveAll || CurveCores.Count > 0 || _limits || _gpuCurve.Length > 0 || _gpuPower.Length > 0; } }
         public static bool CurveActive { get { Check(); lock (Gate) return _curveAll || CurveCores.Count > 0; } }
@@ -110,10 +116,11 @@ namespace RogControl.Services
             {
                 if (_checked) return;
                 _checked = true;
+                // A crash found in an earlier session that the user has not answered yet.
+                try { if (File.Exists(CrashPath)) ReadSuspect(); }
+                catch (Exception ex) { SuspectUnread(CrashPath, ex); }
                 try
                 {
-                    // A crash found in an earlier session that the user has not answered yet.
-                    if (File.Exists(CrashPath)) ReadSuspect();
                     if (!File.Exists(MarkerPath)) return;
                     var m = ReadMarker(MarkerPath);
                     // Written during an earlier Windows start? Markers of very old versions have no boot time and are judged by
@@ -124,7 +131,27 @@ namespace RogControl.Services
                     if (down) Judge(m, curve, limits);
                     else Resume(m, curve, limits);
                 }
-                catch (Exception ex) { Log.Warn("Crash guard check failed: " + ex.Message); }
+                catch (Exception ex) { _unread = true; SuspectUnread(MarkerPath, ex); }
+            }
+        }
+
+        // What was active or what happened cannot be told: taken for a crash, so the user is asked. The file stays as it is.
+        static void SuspectUnread(string path, Exception ex)
+        {
+            _suspectCurve = _suspectLimits = true;
+            if (_suspect == null) _suspect = new CrashRecord { AtUtc = WrittenAt(path), Cause = CrashCause.Unclear };
+            Log.Warn("Crash guard check failed (" + Path.GetFileName(path) + "): " + ex.Message + ". Taken for a crash: undervolt and power limits are not applied automatically until you answer in Tuning, Safety.");
+        }
+
+        static DateTime WrittenAt(string path) { try { return File.GetLastWriteTimeUtc(path); } catch { return DateTime.UtcNow; } }
+
+        // An antivirus or backup program may hold the file for a moment.
+        static string[] ReadLines(string path)
+        {
+            for (int i = 1; ; i++)
+            {
+                try { return File.ReadAllLines(path); }
+                catch (Exception ex) when (i < 5 && (ex is IOException || ex is UnauthorizedAccessException)) { Thread.Sleep(100 * i); }
             }
         }
 
@@ -213,7 +240,7 @@ namespace RogControl.Services
         static void ReadSuspect()
         {
             _suspectCurve = _suspectLimits = true;
-            string[] lines = File.ReadAllLines(CrashPath);
+            string[] lines = ReadLines(CrashPath);
             _suspect = new CrashRecord { AtUtc = lines.Length > 0 ? Time(lines[0]) ?? File.GetLastWriteTimeUtc(CrashPath) : File.GetLastWriteTimeUtc(CrashPath) };
             string active = lines.FirstOrDefault(l => l.StartsWith("active", StringComparison.Ordinal)), record = lines.FirstOrDefault(l => l.StartsWith("record ", StringComparison.Ordinal));
             if (active != null && (active.Contains("curve") || active.Contains("limits"))) { _suspectCurve = active.Contains("curve"); _suspectLimits = active.Contains("limits"); }
@@ -368,7 +395,7 @@ namespace RogControl.Services
         static Marker ReadMarker(string path)
         {
             var m = new Marker();
-            string[] lines = File.ReadAllLines(path);
+            string[] lines = ReadLines(path);
             foreach (string l in lines)
             {
                 string x = l.Trim();
@@ -400,20 +427,32 @@ namespace RogControl.Services
             return DelayPassed(delayMinutes);
         }
 
-        // Writes the marker before a write that may make values active. Callers that know what they send use CurveSending or
-        // LimitsSending, which also record it.
-        public static void Arm()
+        // Notes what is about to be sent. False when the marker could not be written while the crash guard is on: then nothing
+        // may be sent, and the notes are as before. Every ...Sending method returns this.
+        static bool Note(Action change)
         {
             Check();
-            lock (Gate) WriteMarker(null);
+            lock (Gate)
+            {
+                var old = (_curveAll, _limits, _allText, _limitsText, _gpuCurve, _gpuPower, _curveSince, _gpuTuning, _gpuSince);
+                var cores = CurveCores.ToList();
+                var zeros = ZeroCores.ToList();
+                change();
+                if (Update() || !GuardOn()) return true;
+                (_curveAll, _limits, _allText, _limitsText, _gpuCurve, _gpuPower, _curveSince, _gpuTuning, _gpuSince) = old;
+                CurveCores.Clear();
+                foreach (var c in cores) CurveCores[c.Key] = c.Value;
+                ZeroCores.Clear();
+                ZeroCores.UnionWith(zeros);
+                return false;
+            }
         }
 
         // Before a Curve Optimizer value goes to the SMU (RyzenSmu.SetCurveAll / SetCurveCore). key: AllCores or the core mask.
-        public static void CurveSending(uint key, int counts)
+        public static bool CurveSending(uint key, int counts)
         {
-            if (counts >= 0) return;
-            Check();
-            lock (Gate)
+            if (counts >= 0) return true;
+            return Note(() =>
             {
                 string before = CurveText();
                 int old;
@@ -421,24 +460,21 @@ namespace RogControl.Services
                 if (key == AllCores) { _curveAll = true; _allText = "all cores " + counts.ToString(CultureInfo.InvariantCulture); CurveCores.Clear(); ZeroCores.Clear(); }
                 else { CurveCores[key] = counts; ZeroCores.Remove(key); AllReplaced(); }
                 if (key == AllCores ? before != CurveText() : !same) _curveSince = DateTime.UtcNow;
-                Update();
-            }
+            });
         }
 
         // Before a voltage offset goes to an Intel processor (Services/IntelCpu.cs), in words. It is taken back with
         // CurveSent(AllCores, 0, true).
-        public static void VoltageSending(string text)
+        public static bool VoltageSending(string text)
         {
-            Check();
-            lock (Gate)
+            return Note(() =>
             {
                 if (!_curveAll || _allText != text) _curveSince = DateTime.UtcNow;
                 _curveAll = true;
                 _allText = text;
                 CurveCores.Clear();
                 ZeroCores.Clear();
-                Update();
-            }
+            });
         }
 
         // After a Curve Optimizer value was sent: a 0 the SMU accepted takes that core (or every core) off the active list.
@@ -466,15 +502,13 @@ namespace RogControl.Services
 
         // Before a power limit goes to the SMU or the ASUS firmware: active until Windows restarts.
         // values: the limits in words, for the crash history (null = keep the last text).
-        public static void LimitsSending(string values = null)
+        public static bool LimitsSending(string values = null)
         {
-            Check();
-            lock (Gate)
+            return Note(() =>
             {
                 _limits = true;
                 if (values != null) _limitsText = values;
-                Update();
-            }
+            });
         }
 
         // No limit of the first send in this Windows start arrived: there is nothing to watch.
@@ -490,19 +524,22 @@ namespace RogControl.Services
         }
 
         // Before the NVIDIA GPU curve is written (in words), or "" once it is back to stock or the GPU has lost it.
-        public static void GpuCurve(string values)
+        public static bool GpuCurve(string values)
         {
+            if (values.Length > 0) return Note(() => _gpuCurve = values);
             Check();
-            lock (Gate) { _gpuCurve = values; Update(); }
+            lock (Gate) { _gpuCurve = ""; Update(); }
+            return true;
         }
 
         // The driver has, or may have, a raised GPU power limit (in words). "" only when it was seen to be gone: taking the records
         // out of the registry does not take it back before Windows restarts. False when the marker did not reach the disk: a crash
-        // would then not be noticed, so the raise has to go.
+        // would then not be noticed, so the raise has to go. Not through Note: that would forget the raise when it returns false, but
+        // the driver has it already, and it would let it stay without a marker while the crash guard is off.
         public static bool GpuPower(string values)
         {
             Check();
-            lock (Gate) { _gpuPower = values; Update(); return !ActiveLocked || _written == Body(); }
+            lock (Gate) { _gpuPower = values; return Update(); }
         }
 
         // Whether the marker can be written now, asked before anything is prepared for the next Windows start.
@@ -578,36 +615,56 @@ namespace RogControl.Services
         }
 
         // Under Gate: the marker follows the active values (written when they change, removed when nothing is active).
-        static void Update()
+        // False when it could not be written.
+        static bool Update()
         {
             string gpu = GpuTuningNow();
             if (gpu != _gpuTuning) { _gpuTuning = gpu; _gpuSince = DateTime.UtcNow; }
-            if (!ActiveLocked) { if (_written != null) { DeleteMarker(); Log.Info("Crash guard: nothing RogControl sent is active any more; marker removed"); } return; }
-            if (_written != Body()) WriteMarker(null);
+            if (!ActiveLocked) { if (_written != null) { DeleteMarker(); Log.Info("Crash guard: nothing RogControl sent is active any more; marker removed"); } return true; }
+            return _written == Body() || WriteMarker(null);
         }
 
-        // Under Gate. False when it did not reach the disk.
+        // Under Gate. False when it could not be written.
         static bool WriteMarker(string closing)
         {
             // Also for a write while Windows shuts down (a test putting values back, a timer re-apply).
             if (_windowsEnding) closing = "ending";
-            try
+            for (int i = 1; ; i++)
             {
-                // Written through to the disk, so it is there even when the PC goes down right after the write.
-                string line = Body();
-                ConfigService.WriteAtomic(MarkerPath, DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) + Environment.NewLine
-                    + "boot " + BootUtc.ToString("o", CultureInfo.InvariantCulture) + Environment.NewLine
-                    + line
-                    + (closing != null ? Environment.NewLine + closing + " " + DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) : ""));
-                _written = line;
-                return true;
+                try
+                {
+                    KeepUnread();
+                    // Written through to the disk, so it is there even when the PC goes down right after the write.
+                    string line = Body();
+                    ConfigService.WriteAtomic(MarkerPath, DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) + Environment.NewLine
+                        + "boot " + BootUtc.ToString("o", CultureInfo.InvariantCulture) + Environment.NewLine
+                        + line
+                        + (closing != null ? Environment.NewLine + closing + " " + DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) : ""));
+                    _written = line;
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    if (i == 4) { Log.Warn("Crash guard marker not written: " + ex.Message); return false; }
+                    // Often only locked for a moment.
+                    Thread.Sleep(50 * i);
+                }
             }
-            catch (Exception ex) { Log.Debug("Crash guard marker not written: " + ex.Message); return false; }
+        }
+
+        // A marker nobody could read makes way for a new one only once the suspicion itself is on the disk.
+        static void KeepUnread()
+        {
+            if (!_unread) return;
+            if (!File.Exists(CrashPath)) WriteSuspect();
+            if (File.Exists(MarkerPath)) File.Move(MarkerPath, MarkerPath + ".unread", true);
+            _unread = false;
         }
 
         // Under Gate.
         static void DeleteMarker()
         {
+            if (_unread) return;
             try { if (File.Exists(MarkerPath)) File.Delete(MarkerPath); }
             catch (Exception ex) { Log.Debug("Crash guard marker not removed: " + ex.Message); }
             _written = null;
@@ -667,6 +724,7 @@ namespace RogControl.Services
                 if (c != null) { c.Answer = answer; SaveHistory(h); }
                 _suspect = null;
                 _suspectCurve = _suspectLimits = false;
+                _unread = false;
                 if (!ActiveLocked) DeleteMarker();
                 try { if (File.Exists(CrashPath)) File.Delete(CrashPath); } catch (Exception ex) { Log.Warn("Crash guard record not removed: " + ex.Message); }
             }

@@ -13,6 +13,7 @@ namespace RogControl
 
         protected override void OnStartup(StartupEventArgs e)
         {
+            ResetPath();
             base.OnStartup(e);
             // The load of the GPU test, started by GpuTest: no window, no settings, no driver writes.
             if (e.Args.Length == 1 && e.Args[0] == GpuLoad.Argument) { GpuLoad.Run(); System.Environment.Exit(0); }
@@ -92,30 +93,76 @@ namespace RogControl
             return true;
         }
 
+        // A process with the app's name in this session that runs as administrator, as every real RogControl does. Its folder
+        // does not matter: two copies in different folders must not control the hardware at the same time.
         static bool OtherInstanceRuns()
         {
-            int me = System.Environment.ProcessId;
-            string self = System.IO.Path.GetFileNameWithoutExtension(System.Environment.ProcessPath ?? "RogControl.App");
             bool found = false;
-            foreach (var p in System.Diagnostics.Process.GetProcessesByName(self))
-            {
-                try { if (p.Id != me) found = true; }
-                finally { p.Dispose(); }
-            }
+            using (var me = System.Diagnostics.Process.GetCurrentProcess())
+                foreach (var p in System.Diagnostics.Process.GetProcessesByName(me.ProcessName))
+                    using (p)
+                    {
+                        try { if (p.Id != me.Id && p.SessionId == me.SessionId && Elevated(p.Id)) found = true; }
+                        catch (System.InvalidOperationException) { } // it has just ended
+                    }
             return found;
+        }
+
+        // Counts as elevated when Windows does not say: rather one start too few than two copies at once.
+        static bool Elevated(int pid)
+        {
+            System.IntPtr process = OpenProcess(0x1000, false, pid), token = System.IntPtr.Zero; // PROCESS_QUERY_LIMITED_INFORMATION
+            try
+            {
+                int elevated, size;
+                if (process == System.IntPtr.Zero || !OpenProcessToken(process, 8, out token)) return true; // TOKEN_QUERY
+                return !GetTokenInformation(token, 20, out elevated, 4, out size) || elevated != 0; // TokenElevation
+            }
+            finally
+            {
+                if (token != System.IntPtr.Zero) CloseHandle(token);
+                if (process != System.IntPtr.Zero) CloseHandle(process);
+            }
+        }
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        static extern System.IntPtr OpenProcess(int access, bool inherit, int pid);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        static extern bool CloseHandle(System.IntPtr handle);
+        [System.Runtime.InteropServices.DllImport("advapi32.dll")]
+        static extern bool OpenProcessToken(System.IntPtr process, int access, out System.IntPtr token);
+        [System.Runtime.InteropServices.DllImport("advapi32.dll")]
+        static extern bool GetTokenInformation(System.IntPtr token, int kind, out int value, int size, out int needed);
+
+        // Libraries such as LibreHardwareMonitor and NvAPIWrapper load driver files (nvml.dll, nvapi64.dll, atiadlxx.dll) by bare
+        // name. Without that driver Windows would go on to the folders of the user's PATH, where any program of the user can
+        // put a file with that name, and load it as administrator. RogControl and what it starts need only the Windows folders
+        // (PowerShell for installers that winget starts); only administrators can write to them.
+        static void ResetPath()
+        {
+            string sys = System.Environment.SystemDirectory;
+            string win = System.Environment.GetFolderPath(System.Environment.SpecialFolder.Windows);
+            System.Environment.SetEnvironmentVariable("PATH", sys + ";" + win + ";" + sys + @"\Wbem;" + sys + @"\WindowsPowerShell\v1.0");
         }
 
         protected override void OnExit(ExitEventArgs e)
         {
-            if (Updater != null) Updater.Dispose();
-            PrerequisiteService.Stop();
-            SystemCheck.Stop();
-            CoreTuner.Shutdown();
-            GpuTest.Shutdown();
-            Recorder.Shutdown();
-            if (_tray != null) _tray.Dispose();
-            if (_win != null) _win.Engine.Shutdown();
+            // Each step by itself: Engine.Shutdown puts back what RogControl changed, so nothing before it may keep it from running.
+            Step("updater", () => { if (Updater != null) Updater.Dispose(); });
+            Step("prerequisites", PrerequisiteService.Stop);
+            Step("hardware check", SystemCheck.Stop);
+            Step("core tests", CoreTuner.Shutdown);
+            Step("GPU test", GpuTest.Shutdown);
+            Step("recorder", Recorder.Shutdown);
+            Step("tray icon", () => { if (_tray != null) _tray.Dispose(); });
+            Step("putting back what RogControl changed", () => { if (_win != null) _win.Engine.Shutdown(); });
             base.OnExit(e);
+        }
+
+        static void Step(string what, System.Action a)
+        {
+            try { a(); }
+            catch (System.Exception ex) { Log.Warn("At exit, " + what + ": " + ex); }
         }
     }
 }

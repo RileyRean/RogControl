@@ -8,14 +8,14 @@ namespace RogControl.Services
     // restart. Laptops are left out: there the firmware's limits count, and the drivers refuse this call.
     public static class NvidiaPower
     {
-        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPowerManagementLimitConstraints")]
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPowerManagementLimitConstraints"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         static extern int GetRange(IntPtr device, out uint minMw, out uint maxMw);
-        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPowerManagementDefaultLimit")]
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPowerManagementDefaultLimit"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         static extern int GetDefault(IntPtr device, out uint mw);
-        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceSetPowerManagementLimit")]
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceSetPowerManagementLimit"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         static extern int Set(IntPtr device, uint mw);
 
-        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPowerManagementLimit")]
+        [DllImport("nvml.dll", EntryPoint = "nvmlDeviceGetPowerManagementLimit"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         static extern int GetNow(IntPtr device, out uint mw);
 
         // The limit the card has now in watts, null when the driver does not say.

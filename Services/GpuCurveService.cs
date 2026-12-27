@@ -273,7 +273,7 @@ namespace RogControl.Services
             string words = ExtraRules.GpuCurveName + " up to " + top + " MHz at " + curve[curve.Count - 1].Mv + " mV" + (most == null ? "" : ", at most " + most.OffsetMhz + " MHz above stock");
 
             // Armed before the first write: a crash during or right after it is put down to the curve.
-            TuningGuard.GpuCurve(words);
+            if (!TuningGuard.GpuCurve(words)) return Loc.T(TuningGuard.NoMarker);
             // The steps drift apart a little with the temperature; without the limit the GPU would use the highest voltage for the
             // few MHz more there (GpuCurveLab).
             string limit;

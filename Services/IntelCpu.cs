@@ -195,7 +195,7 @@ namespace RogControl.Services
             maybeSent = false;
             if (!CanLimits) return Error.Length > 0 ? Error : "not available on this processor";
             // Recorded before the write, like every other limit.
-            TuningGuard.LimitsSending();
+            if (!TuningGuard.LimitsSending()) return "not sent, " + TuningGuard.NoMarker;
             try
             {
                 Locked(() => { _registers.WriteLimits(pl1, pl2, _highest); return 0; });
@@ -265,7 +265,9 @@ namespace RogControl.Services
         string Send(int coreMv, int cacheMv)
         {
             bool before = TuningGuard.CurveActive, changed = false;
-            if (coreMv < 0 || cacheMv < 0) TuningGuard.VoltageSending("voltage offset cores " + coreMv + " mV, cache " + cacheMv + " mV");
+            // Back to the maker's own values is always allowed.
+            bool undo = coreMv == _coreBefore && cacheMv == _cacheBefore;
+            if ((coreMv < 0 || cacheMv < 0) && !TuningGuard.VoltageSending("voltage offset cores " + coreMv + " mV, cache " + cacheMv + " mV") && !undo) return "not sent, " + TuningGuard.NoMarker;
             try
             {
                 // Both planes hang on the same rail on most models, so one alone often changes nothing.

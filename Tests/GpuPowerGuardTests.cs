@@ -44,7 +44,7 @@ namespace RogControl.Tests
         public void TheRiskBox_IsOffAndNeverComesFromAProfile()
         {
             Assert.False(new AppSettings().GpuPowerAck);
-            foreach (var file in new[] { "Views/ProfilesView.cs", "Services/SecureFolder.cs" }) Assert.Contains("\"GpuPowerAck\"", Source(file));
+            foreach (var file in new[] { "Services/ProfileRules.cs", "Services/SecureFolder.cs" }) Assert.Contains("\"GpuPowerAck\"", Source(file));
         }
 
         [Fact]
@@ -115,7 +115,7 @@ namespace RogControl.Tests
         {
             string s = Source("Views/LimitsExtras.cs");
             Order(s, "PlSnapshot Snapshot(", "kv.Key == \"98\" && kv.Value.Use && !_gpuRowKnown", "hold = true;", "Use = kv.Value.Use && !hold");
-            Order(s, "void FitGpuRow(", "Math.Min(gpuMax, factory)", "gpuMax <= 0 || baseW <= 0", "return;", "_gpuRowKnown = true;");
+            Order(s, "void FitGpuRow(", "GpuPower.Known) gpuMax = -1;", "gpuMax <= 0 || baseW <= 0", "return;", "GpuPower.FactoryMaxW", "AsusLimitRules.GpuExtra(gpuMax, baseW, boost, factory)", "_gpuExtra = max;", "_gpuRowKnown = true;");
             Assert.Single(Regex.Matches(s, "_gpuRowKnown = true"));
         }
 

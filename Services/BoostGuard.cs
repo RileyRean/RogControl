@@ -17,6 +17,8 @@ namespace RogControl.Services
         static readonly object Gate = new object();
         // The file already says Written in this session.
         static bool _marked;
+        // Restores that did not finish since RogControl's last write; Undo stops after PowerRules.BoostTries of them.
+        static int _tries;
 
         static string FilePath { get { return System.IO.Path.Combine(Log.Dir, "boost-original.json"); } }
 
@@ -116,6 +118,7 @@ namespace RogControl.Services
         {
             lock (Gate)
             {
+                _tries = 0;
                 if (_marked) return;
                 try
                 {
@@ -139,11 +142,14 @@ namespace RogControl.Services
                 bool legacy;
                 var snap = Load(out legacy);
                 if (snap == null) return null;
+                _tries++;
                 int ok = 0, fail = 0;
                 foreach (var kv in snap.Values)
                 {
                     if (kv.Value == null || kv.Value.Length < 2) continue;
-                    if (Write(kv.Key, kv.Value[0], kv.Value[1])) ok++; else fail++;
+                    // Some schemes refuse every write; with the saved value in place nothing is owed.
+                    bool written = Write(kv.Key, kv.Value[0], kv.Value[1]);
+                    if (PowerRules.BoostBack(written, kv.Value, written ? null : Read(kv.Key))) ok++; else fail++;
                 }
                 string o;
                 Proc.Run("powercfg", "/setactive SCHEME_CURRENT", out o);
@@ -152,21 +158,42 @@ namespace RogControl.Services
                     if (deleteFile) File.Delete(FilePath);
                     else { snap.Written = false; Save(snap); }
                     _marked = false;
+                    _tries = 0;
                 }
                 return ok + " ok, " + fail + " failed";
             }
         }
 
-        // Also in dry run: appliedAnything is only true when boost may really have been written in this session.
+        // Also in dry run: appliedAnything is only true when boost may really have been written in this session. _tries: an
+        // earlier restore did not finish.
         public static void RestoreOnExit(bool appliedAnything)
         {
-            if (!appliedAnything) return;
+            if (!appliedAnything && _tries == 0) return;
             try
             {
                 string r = RestoreCore(true);
                 if (r != null) Log.Info("Original Windows boost values restored at exit (" + r + ")");
             }
             catch (Exception ex) { Log.Warn("Boost restore at exit failed: " + ex.Message); }
+        }
+
+        // The power mode leaves boost alone (or dry run is on) and RogControl wrote it earlier: the saved values go back. Not
+        // during the boost comparison, which puts its own values back; the power mode is applied again after it.
+        public static void Undo()
+        {
+            lock (Gate)
+            {
+                try
+                {
+                    if (File.Exists(TestPath)) return;
+                    bool legacy;
+                    var snap = Load(out legacy);
+                    if (snap == null || !snap.Written || _tries >= PowerRules.BoostTries) return;
+                    Log.Info("CPU boost is not set by this power mode (or dry run is on): your own Windows values are put back (" + RestoreCore(false) + ")");
+                    if (_tries >= PowerRules.BoostTries) Log.Warn("Windows does not take all of your boost values back; the next try is when RogControl ends");
+                }
+                catch (Exception ex) { Log.Warn("Boost values not put back: " + ex.Message); }
+            }
         }
 
         // Used when the power manager is switched off: restores the saved values and keeps them for the exit.

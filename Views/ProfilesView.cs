@@ -21,23 +21,10 @@ namespace RogControl
     }
 
     // Profiles are files in %ProgramData%\RogControl\profiles (Log.Dir). Loading one copies its values over the current settings,
-    // except the values below, which belong to this PC or are safety switches and never come from a profile.
+    // except ProfileRules.Kept, which belong to this PC or are safety switches and never come from a profile.
     public static class ProfileStore
     {
         public static event Action Changed;
-
-        static readonly HashSet<string> Kept = new HashSet<string>(StringComparer.Ordinal)
-        {
-            "SettingsVersion", "DryRun", "UvAck", "UvExtendedRange", "ChargeBypassTest", "StartWithWindows",
-            "UpdateMode", "UpdateEvery", "UpdateUnit", "UpdateAutoInstall", "UpdateRepo", "UpdateToken", "UpdateLastCheck",
-            "LastCalibration", "ActiveProfile", "PrereqAutoUpdate",
-            // Programs the elevated app starts and the firmware device the charge limit is written to: never from a profile.
-            "YCruncherExe", "CpuTuneLoad", "AsusBatteryLimitDeviceId", "SteamPath", "ExtraGameFolders",
-            // Start-up safety for undervolt and power limits: a profile can never switch off the crash guard or the delay.
-            "UvCrashGuard", "UvStartDelayMinutes", "GpuCurveAck", "GpuClockAck", "GpuPowerAck", "Language", "IgpuMemory",
-            // Laptops of other makers: the tick that anything may be sent, and what the battery limit is set to.
-            "MakerControl", "MakerBatteryLimit"
-        };
 
         static string Dir { get { return System.IO.Path.Combine(Log.Dir, "profiles"); } }
 
@@ -126,11 +113,7 @@ namespace RogControl
 
             var e = w.Engine;
             var s = e.Settings;
-            foreach (var p in typeof(AppSettings).GetProperties())
-            {
-                if (!p.CanWrite || !p.CanRead || Kept.Contains(p.Name)) continue;
-                p.SetValue(s, p.GetValue(d.Settings));
-            }
+            ProfileRules.Copy(d.Settings, s);
             s.ActiveProfile = name;
             s.Normalize();
 
@@ -186,7 +169,7 @@ namespace RogControl
         // while you use the app and would mark every profile as changed.
         static bool NotCompared(string n)
         {
-            return Kept.Contains(n) || n == "UpdateToken" || n == "DashThreadsByCore" || n.StartsWith("Stats", StringComparison.Ordinal) || n.StartsWith("Fps", StringComparison.Ordinal) || n == "YCruncherExe" || n.StartsWith("CpuScan", StringComparison.Ordinal)
+            return ProfileRules.Kept.Contains(n) || n == "UpdateToken" || n == "DashThreadsByCore" || n.StartsWith("Stats", StringComparison.Ordinal) || n.StartsWith("Fps", StringComparison.Ordinal) || n == "YCruncherExe" || n.StartsWith("CpuScan", StringComparison.Ordinal)
                 || n.StartsWith("CpuAllCore", StringComparison.Ordinal) || n.StartsWith("CpuTune", StringComparison.Ordinal);
         }
 
