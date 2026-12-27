@@ -15,7 +15,7 @@ namespace RogControl.Services
     // Notices that every core stays slow while a game or other work needs them.
     public sealed class SlowClockRules
     {
-        public const double SlowMhz = 1500, HotC = 95;
+        public const double SlowMhz = 2000, HotC = 95;
         const int LowPercent = 65;
         const int Polls = 2;                // one reading can fall into a loading screen
         static readonly TimeSpan Quiet = TimeSpan.FromMinutes(1);
