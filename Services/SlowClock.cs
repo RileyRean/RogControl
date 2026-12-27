@@ -3,7 +3,7 @@ using System.Linq;
 
 namespace RogControl.Services
 {
-    // Writes to the log when the processor stays below 1.5 GHz during a game or other work, with everything that could limit it.
+    // Writes to the log when the processor stays below 2 GHz during a game or other work, with everything that could limit it.
     // Only reads.
     public static class SlowClock
     {

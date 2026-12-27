@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using RogControl.Services;
 using Xunit;
 
@@ -8,6 +9,16 @@ namespace RogControl.Tests
     public class SlowClockRulesTests
     {
         static readonly DateTime T = new DateTime(2026, 12, 27, 12, 0, 0, DateTimeKind.Utc);
+
+        // Fastest core in Riley's recording of 2026-12-27, from 13:59:43: the drop is noticed at the second slow reading.
+        [Fact]
+        public void The_recorded_drop_is_noticed_at_once()
+        {
+            var r = new SlowClockRules();
+            var seen = new[] { 5216.0, 3065, 1699, 1385, 1806, 1704 }.Select((mhz, i) => r.Next(mhz, true, T.AddSeconds(i * 3))).ToArray();
+            Assert.Equal(3, System.Array.IndexOf(seen, SlowClockRules.Change.Started));
+            Assert.DoesNotContain(SlowClockRules.Change.Ended, seen);
+        }
 
         [Fact]
         public void One_line_when_it_starts_and_one_when_it_ends()

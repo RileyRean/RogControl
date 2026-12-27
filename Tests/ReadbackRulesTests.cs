@@ -51,5 +51,17 @@ namespace RogControl.Tests
             Assert.False(ReadbackRules.ModeChangedSince(2, 1, null));
             Assert.Equal(0, ReadbackRules.ModeBack(2, null));   // a crash right after the write
         }
+
+        // Mode 3 slowed the G614PW down to 1 GHz. RogControl asks only for 0 to 2, so no way back may end in 3 either.
+        [Fact]
+        public void Mode_3_is_never_written_back()
+        {
+            foreach (int read in new[] { int.MinValue, -1, 0, 1, 2, 3, 4, 5 })
+            {
+                foreach (int after in new[] { int.MinValue, -1, 0, 1, 2, 3, 4 })
+                    for (int asked = -1; asked <= 2; asked++) Assert.NotEqual(3, ReadbackRules.ModeToKeep(read, asked, after));
+                foreach (bool? follows in new bool?[] { null, false, true }) Assert.InRange(ReadbackRules.ModeBack(read, follows), 0, 2);
+            }
+        }
     }
 }
