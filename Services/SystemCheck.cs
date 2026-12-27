@@ -45,16 +45,24 @@ namespace RogControl.Services
         static readonly object Gate = new object();
         static Engine _e;
         static int _displayEvents;
+        static volatile bool _stopped;
 
         // Off the UI thread, so the check never delays the start.
         public static void Start(Engine e)
         {
             _e = e;
             SystemEvents.DisplaySettingsChanged += OnDisplayChanged;
-            Task.Run(() => Run("at start"));
+            Task.Run(async () =>
+            {
+                Run("at start");
+                // A laptop of another maker whose interface did not answer everything, for example WMI right after logon: once more.
+                if (!e.Maker.Incomplete) return;
+                await Task.Delay(30000).ConfigureAwait(false);
+                if (!_stopped) Run("once more, because the laptop did not answer every call");
+            });
         }
 
-        public static void Stop() { SystemEvents.DisplaySettingsChanged -= OnDisplayChanged; }
+        public static void Stop() { _stopped = true; SystemEvents.DisplaySettingsChanged -= OnDisplayChanged; }
 
         // Another screen, resolution or refresh rate. Windows raises this several times in a row: only the last one counts.
         static async void OnDisplayChanged(object sender, EventArgs a)
@@ -118,6 +126,7 @@ namespace RogControl.Services
             });
             Part("other makers", () =>
             {
+                // Failed calls count as No (a card would have nothing to show) and are logged; Start and 'Check again' look again.
                 // These interfaces belong to laptops; the same makers also sell desktops and main boards.
                 if (Asus == Support.No && !PcInfo.Desktop) e.Maker.Open(PcInfo.Ids, new MakerFirmware());
                 var l = e.Maker.Laptop;

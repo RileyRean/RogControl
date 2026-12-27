@@ -14,7 +14,12 @@ namespace RogControl.Services
         readonly Func<DateTime> _now;
 
         // Null: an ASUS laptop, a maker RogControl does not know, or a model without the maker's interface.
-        public MakerLaptop Laptop { get; private set; }
+        public MakerLaptop Laptop { get { return _laptop; } private set { _laptop = value; } }
+        volatile MakerLaptop _laptop;
+        // The maker is known, but some call failed the last time RogControl looked; looking again may find more.
+        public bool Incomplete { get; private set; }
+        // What the card says about the end: the earlier mode comes back, or Balanced is set because the earlier one is not known.
+        public bool EarlierComesBack { get; private set; }
         public MakerFans Fans = new MakerFans();
         // What the last command came to, for the card. English; the card translates it.
         public string ModeStatus = "", FanStatus = "", BatteryStatus = "";
@@ -24,26 +29,36 @@ namespace RogControl.Services
         const int RetryMinutes = 5;
         const int None = -1;
         int _sentMode = None, _firstMode = None, _dryMode = None, _dryLimit = None, _sentLimit = None;
-        bool _modeTouched, _fansAgain;
+        // What the laptop said right after the last mode was sent, -1 = it does not say.
+        int _afterMode = None;
+        bool _modeTouched, _fansAgain, _keepStatus;
         DateTime _modeAt, _modeRetry, _fansAt, _limitRetry;
 
         public MakerControl() : this(() => DateTime.UtcNow) { }
         public MakerControl(Func<DateTime> now) { _now = now; }
 
-        // Looks for the maker's interface. Only reads. Asked again by 'Check again'; what was sent stays known.
+        // Looks for the maker's interface. Only reads. Asked again by 'Check again' and once after a start with failed
+        // calls: a new look replaces the old one, but not while something RogControl sent still has to be taken back.
         public void Open(PcIds pc, IMakerFirmware fw)
         {
             lock (_gate)
             {
-                if (Laptop != null) return;
+                if (_modeTouched || FullFansOn) return;
                 var l = MakerLaptop.Detect(pc, fw);
-                if (l == null || !l.Open()) return;
+                if (l == null) return;
+                bool found = l.Open();
+                Incomplete = fw.Failed.Length > 0;
+                if (Incomplete) Log.Warn(l.Brand + " laptop (" + pc.Model + "): some calls failed, so parts of it may be missing here: " + fw.Failed + ". 'Check again' in Settings, App repeats this.");
+                if (!found || Incomplete && Laptop != null && Parts(l) < Parts(Laptop)) return;
+                EarlierComesBack = l.HasModes && l.CanRestore(l.ReadMode());
                 Laptop = l;
                 var msi = l as MakerMsi;
                 Log.Info(l.Brand + " laptop (" + pc.Model + (msi != null ? ", embedded controller " + msi.Version : pc.Board.Length > 0 ? ", board " + pc.Board : "") + "): fan speeds " + Yes(l.HasFans)
                     + ", power modes " + Yes(l.HasModes) + ", full fan speed " + Yes(l.HasFullFans) + ", battery limit " + Yes(l.BatteryLimits.Length > 0));
             }
         }
+
+        static int Parts(MakerLaptop l) { return (l.HasFans ? 1 : 0) + (l.HasModes ? 1 : 0) + (l.HasFullFans ? 1 : 0) + (l.BatteryLimits.Length > 0 ? 1 : 0); }
 
         static string Yes(bool v) { return v ? "yes" : "no"; }
 
@@ -59,6 +74,7 @@ namespace RogControl.Services
             {
                 if (Laptop == null || !Laptop.HasModes) return null;
                 int now = Laptop.ReadMode();
+                if (!_modeTouched) EarlierComesBack = Laptop.CanRestore(now);
                 if (now < 0) return null;
                 foreach (var m in new[] { MakerMode.Quiet, MakerMode.Balanced, MakerMode.Turbo }) if (Laptop.ModeFor(m) == now) return m;
                 return null;
@@ -99,6 +115,7 @@ namespace RogControl.Services
         void Mode(MakerMode want, bool onAc, bool dry)
         {
             want = Allowed(want, onAc);
+            _keepStatus = false;
             int mode = Laptop.ModeFor(want);
             if (mode < 0) return;
             string name = want == MakerMode.Quiet ? "quiet" : want == MakerMode.Turbo ? "performance" : "balanced";
@@ -114,8 +131,9 @@ namespace RogControl.Services
             bool repeat = again > 0 && (_now() - _modeAt).TotalSeconds >= again;
             if (_sentMode == mode && !repeat) return;
             if (_sentMode != mode && _now() < _modeRetry) return;
-            if (!_modeTouched) { _firstMode = Laptop.ReadMode(); _modeTouched = true; }
+            if (!_modeTouched) { _firstMode = Laptop.ReadMode(); _modeTouched = true; EarlierComesBack = Laptop.CanRestore(_firstMode); }
             bool ok = Laptop.WriteMode(mode);
+            _afterMode = Laptop.ReadMode();
             _modeAt = _now();
             if (_sentMode != mode) Log.Info(Laptop.Brand + " power mode " + name + (ok ? " set" : " was not accepted by the laptop"));
             _sentMode = ok ? mode : None;
@@ -128,14 +146,31 @@ namespace RogControl.Services
         {
             _sentMode = None;
             _modeRetry = DateTime.MinValue;
+            if (!_modeTouched)
+            {
+                if (!_keepStatus) ModeStatus = "";
+                return true;
+            }
             ModeStatus = "";
-            if (!_modeTouched) return true;
             _modeTouched = false;
-            // Back to the mode found first if it is one of the three, otherwise Balanced.
-            bool known = new[] { MakerMode.Quiet, MakerMode.Balanced, MakerMode.Turbo }.Any(m => Laptop.ModeFor(m) == _firstMode) && _firstMode >= 0;
+            // Changed since with the laptop's key or the maker's own app: that choice stays.
+            int now = Laptop.ReadMode();
+            if (now >= 0 && _afterMode >= 0 && now != _afterMode)
+            {
+                Log.Info(Laptop.Brand + " power mode was changed outside RogControl since, so it stays as it is");
+                return true;
+            }
+            // Back to exactly the mode found first if the laptop takes it, otherwise Balanced.
+            bool known = Laptop.CanRestore(_firstMode);
             bool ok = Laptop.WriteMode(known ? _firstMode : Laptop.ModeFor(MakerMode.Balanced));
-            Log.Info(Laptop.Brand + " power mode put back to " + (known ? "the one before" : "balanced") + (ok ? "" : ": not accepted by the laptop"));
-            return ok;
+            Log.Info(Laptop.Brand + " power mode put back to " + (known ? "the one before (" + _firstMode + ")" : "balanced") + (ok ? "" : ": not accepted by the laptop"));
+            if (ok) return true;
+            // Some modes are refused on battery, for example.
+            bool balanced = known && Laptop.WriteMode(Laptop.ModeFor(MakerMode.Balanced));
+            if (balanced) Log.Info(Laptop.Brand + " power mode set to balanced instead");
+            ModeStatus = balanced ? "The laptop did not take its earlier mode back, so its balanced mode is set." : "The laptop did not accept the power mode.";
+            _keepStatus = true;
+            return false;
         }
 
         // The button 'Fans at full speed'. Not a saved setting, so it never comes on by itself.

@@ -20,6 +20,10 @@ namespace RogControl.Services
         // Calls a method and returns its results by name, or null when the call failed. A MakerObject is passed as an embedded
         // object and comes back as a dictionary of its own.
         IDictionary<string, object> Call(string cls, string method, params (string Name, object Value)[] args);
+        // The first instance of a data class whose property 'key' has this value, as results by name. Null: none, or it failed.
+        IDictionary<string, object> Find(string cls, string key, uint value);
+        // The names of the calls that failed, "" = none. A class, method or driver that does not exist is an answer, not a failure.
+        string Failed { get; }
         // Lenovo's energy driver (battery charge mode). Null: no driver, or it refused.
         uint? Energy(uint value);
         void Wait(int ms);
@@ -58,6 +62,8 @@ namespace RogControl.Services
         public bool HasFans, HasModes, HasFullFans;
         // Battery limits to choose from, in percent; 100 = no limit. Empty: no limit known.
         public int[] BatteryLimits = new int[0];
+        // Something can be sent at all; false: readings only.
+        public bool CanControl { get { return HasModes || HasFullFans || BatteryLimits.Length > 0; } }
         // Lenovo has one fixed limit that the laptop calls conservation mode.
         public virtual bool FixedLimit { get { return false; } }
 
@@ -69,6 +75,11 @@ namespace RogControl.Services
         public virtual int ReadMode() { return -1; }
         public virtual int ModeFor(MakerMode m) { return -1; }
         public virtual bool WriteMode(int mode) { return false; }
+        // Whether WriteMode can set this mode that ReadMode found. Otherwise Balanced is set when RogControl gives the laptop back.
+        public virtual bool CanRestore(int mode)
+        {
+            return mode >= 0 && (mode == ModeFor(MakerMode.Quiet) || mode == ModeFor(MakerMode.Balanced) || mode == ModeFor(MakerMode.Turbo));
+        }
         // Some firmware falls back to its own mode after a while: then the mode is sent again this often. 0 = never.
         public virtual int ModeAgainSeconds(int mode) { return 0; }
 

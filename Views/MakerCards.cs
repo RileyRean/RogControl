@@ -19,7 +19,11 @@ namespace RogControl
         readonly TextBlock _now = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 6) };
         readonly CheckBox _allow = Ui.Check("Let RogControl control this laptop");
         readonly CheckBox _follow = Ui.Check("The laptop's own power mode follows Silent, Balanced and Turbo", 24);
-        readonly TextBlock _followNote = Ui.Note("Sent only when the mode changes, so the laptop's own key keeps working. On battery, Turbo uses the laptop's balanced mode. The laptop's earlier mode comes back when you switch this off or close RogControl.");
+        readonly TextBlock _intro = Ui.Note("The commands come from open-source projects for this brand. Nobody has confirmed them with RogControl on a real laptop yet, so nothing is sent until you allow it. Close the maker's own app first, or both change the same settings.");
+        readonly TextBlock _followNote = Ui.Note("Sent only when the mode changes, so the laptop's own key keeps working. On battery, Turbo uses the laptop's balanced mode.");
+        // The end depends on whether this laptop tells its mode and takes it back (MakerControl.EarlierComesBack).
+        readonly TextBlock _earlierNote = Ui.Note("When you switch this off or close RogControl, the laptop's earlier mode comes back. A mode you picked on the laptop since then stays.");
+        readonly TextBlock _balancedNote = Ui.Note("When you switch this off or close RogControl, the laptop's balanced mode is set, because RogControl cannot set its earlier mode again. If the laptop reports its mode, a mode you picked on it since then stays.");
         readonly Button _full = new Button { Content = "Fans at full speed" };
         readonly StackPanel _fullRow;
         readonly TextBlock _modeNow;
@@ -38,8 +42,7 @@ namespace RogControl
             _modeNow = Now.Line(() => _w.Engine.Maker.ModeNow(), v => v == null ? null : Loc.T(v == MakerMode.Quiet ? "Silent" : v == MakerMode.Balanced ? "Balanced" : "Turbo"), 5, 74);
             Child = Ui.Stack(
                 Ui.Title("Power mode and fans of this laptop", true),
-                Ui.Note("The commands come from open-source projects for this brand. Nobody has confirmed them with RogControl on a real laptop yet, so nothing is sent until you allow it. Close the maker's own app first, or both change the same settings."),
-                _name, _now, _allow, _follow, _modeNow, _followNote, _fullRow, _status);
+                _intro, _name, _now, _allow, _follow, _modeNow, _followNote, _earlierNote, _balancedNote, _fullRow, _status);
             _allow.Click += (s, a) => Enable();
             SettingsEvents.Collecting += s => { s.MakerControl = _allow.IsChecked == true; s.MakerModeFollow = _follow.IsChecked == true; };
             SettingsEvents.Reloading += Load;
@@ -76,7 +79,11 @@ namespace RogControl
             if (f.Gpu >= 0) parts.Add(Loc.F("GPU fan {0} rpm", NowText.Rpm(f.Gpu)));
             if (f.Mid >= 0) parts.Add(Loc.F("Mid fan {0} rpm", NowText.Rpm(f.Mid)));
             _now.Text = parts.Count > 0 ? string.Join(", ", parts) : Loc.T("This laptop does not report its fan speeds.");
-            _allow.Visibility = l.HasModes || l.HasFullFans || l.BatteryLimits.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            // Every row only when this laptop has the part; without any part to control there is nothing to allow either.
+            _now.Visibility = l.HasFans ? Visibility.Visible : Visibility.Collapsed;
+            _allow.Visibility = _intro.Visibility = l.CanControl ? Visibility.Visible : Visibility.Collapsed;
+            _earlierNote.Visibility = l.HasModes && m.EarlierComesBack ? Visibility.Visible : Visibility.Collapsed;
+            _balancedNote.Visibility = l.HasModes && !m.EarlierComesBack ? Visibility.Visible : Visibility.Collapsed;
             _follow.Visibility = _followNote.Visibility = _modeNow.Visibility = l.HasModes ? Visibility.Visible : Visibility.Collapsed;
             _fullRow.Visibility = l.HasFullFans ? Visibility.Visible : Visibility.Collapsed;
             // The tick counts once it is applied; full speed can always be ended.
@@ -121,18 +128,24 @@ namespace RogControl
                 _hint, _status);
             SettingsEvents.Collecting += s => { if (_limit.SelectedIndex >= 0 && _values.Length > 1) s.MakerBatteryLimit = _values[_limit.SelectedIndex]; };
             SettingsEvents.Reloading += Load;
-            SystemCheck.Changed += () => Dispatcher.BeginInvoke(new Action(Load));
+            // A check that found the same limits leaves a choice that is not applied yet alone.
+            SystemCheck.Changed += () => Dispatcher.BeginInvoke(new Action(() => { if (Limits().SequenceEqual(_values)) Show(); else Load(); }));
             _timer.Tick += (s, a) => { if (Shell.OnScreen(this)) Show(); };
             _timer.Start();
             Shell.WhenShown(this, Show);
             Load();
         }
 
+        int[] Limits()
+        {
+            var l = _w.Engine.Maker.Laptop;
+            return new[] { 0 }.Concat(l == null ? new int[0] : l.BatteryLimits).ToArray();
+        }
+
         void Load()
         {
             var l = _w.Engine.Maker.Laptop;
-            var limits = l == null ? new int[0] : l.BatteryLimits;
-            var values = new[] { 0 }.Concat(limits).ToArray();
+            var values = Limits();
             if (!values.SequenceEqual(_values) || _limit.Items.Count == 0)
             {
                 _values = values;
