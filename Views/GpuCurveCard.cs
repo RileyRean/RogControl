@@ -97,11 +97,11 @@ namespace RogControl
 
             Child = Ui.Stack(
                 Ui.Title("GPU core clock", true, _now),
+                _status,
                 picks,
                 limits.CoreOffset,
                 _curvePanel,
-                limits.ClockLimit,
-                _status);
+                limits.ClockLimit);
 
 
             _ack.Click += (s, a) =>

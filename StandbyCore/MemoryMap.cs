@@ -27,7 +27,7 @@ namespace StandbyCore
     // (NtQuerySystemInformation, Superfetch class), and its FileInfo driver knows the names of the files. Only reads, also in dry
     // run; no driver of its own. The calls follow MemInfo by Pavel Yosifovich and Alex Ionescu (github.com/zodiacon/WindowsInternals,
     // MIT). They are not documented by Microsoft, so every step may fail on a new Windows version and then says so.
-    // Runs when the user asks, and before a clean-up during a game: it takes a few seconds and up to a few hundred MB for a moment.
+    // Runs when the user asks, and before a clean-up that drops single files: it takes a few seconds and up to a few hundred MB for a moment.
     public static class MemoryMap
     {
         const int SystemSuperfetchInformation = 79, PfnQuery = 6, SourceQuery = 8, RangesQuery = 17;

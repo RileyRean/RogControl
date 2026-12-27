@@ -38,6 +38,6 @@ namespace RogControl.Services
         }
 
         // Takes a moment, so not the UI thread.
-        public static void CleanNow(Engine e, string why, bool dry) { StandbyMemory.CleanNow(new Games(e), why, dry); }
+        public static void CleanNow(Engine e, string why, bool dry) { StandbyMemory.CleanNow(new Games(e), why, dry, e.Settings); }
     }
 }

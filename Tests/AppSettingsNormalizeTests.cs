@@ -98,11 +98,35 @@ namespace RogControl.Tests
             var s = new AppSettings();
             Assert.True(s.StandbyClosedGame);
             Assert.False(s.StandbyIdle || s.StandbyInGame);
+            Assert.Equal(60, s.StandbyWindowsMinutes);
             s.StandbyAfterGameMinutes = -1;
             s.StandbyLeastMb = 0;
+            s.StandbyWindowsMinutes = 100000;
             s.Normalize();
             Assert.Equal(1, s.StandbyAfterGameMinutes);
             Assert.Equal(256, s.StandbyLeastMb);
+            Assert.Equal(480, s.StandbyWindowsMinutes);
+        }
+
+        // The cleaner reads the app's own choice, not the default of its interface.
+        [Fact]
+        public void WindowsOwnFiles_AreNeverCleaned_UnlessTheOwnerWants()
+        {
+            var s = new AppSettings();
+            StandbyCore.IStandbySettings i = s;
+            Assert.False(s.StandbyWindowsToo);
+            Assert.Equal(StandbyCore.StandbyWindowsFiles.Never, i.StandbyWindows);
+            s.Normalize();
+            Assert.False(s.StandbyWindowsToo);
+            s.StandbyWindowsToo = true;
+            s.StandbyWindowsMinutes = 90;
+            s.Normalize();
+            Assert.Equal(StandbyCore.StandbyWindowsFiles.OwnTime, i.StandbyWindows);
+            Assert.Equal(90, i.StandbyWindowsMinutes);
+            string json = JsonSerializer.Serialize(s);
+            Assert.Contains("\"StandbyWindowsToo\":true", json);
+            Assert.DoesNotContain("\"StandbyWindows\"", json);
+            Assert.True(JsonSerializer.Deserialize<AppSettings>(json).StandbyWindowsToo);
         }
 
         [Fact]

@@ -397,7 +397,7 @@ namespace RogControl.Services
             try
             {
                 bool onBattery = Battery.Present && !Battery.OnAc;
-                await Task.Run(() => { OptimalBrightness.Tick(s.OptimalBrightness, onBattery, Acpi, dry); Clamshell.Tick(s.ClamshellMode, !onBattery, dry); });
+                await Task.Run(() => { OptimalBrightness.Tick(s.OptimalBrightness, onBattery, Acpi, dry); Clamshell.Tick(s.ClamshellMode && PcInfo.Lid && !PcInfo.Desktop, !onBattery, dry); });
             }
             catch (Exception ex) { StageFailed("optimal brightness and lid", ex); }
 
@@ -423,7 +423,7 @@ namespace RogControl.Services
                     var ad = GpuAdapters.Now;
                     double gpuForFans = FanGpu.Temp(ad.Nvidia, Power.DgpuOff, GpuTemp, CpuTemp, ad.Others);
                     FanStatus = Fans.Tick(CpuTemp, gpuForFans, s, Acpi, dry || fanLocked);
-                    if (fanLocked && s.FanWritesEnabled && !dry) FanStatus += " [LOCKED: pass the fan self-test to enable writes]";
+                    if (fanLocked && s.FanWritesEnabled && !dry) FanStatus += " [LOCKED: pass the fan self-test (Settings, When something is wrong) to enable writes]";
                 }
             }
             catch (Exception ex) { StageFailed("fan control", ex); }

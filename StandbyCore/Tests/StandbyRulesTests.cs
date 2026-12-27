@@ -19,9 +19,16 @@ namespace StandbyCore.Tests
             public bool GameDetectionEnabled { get; set; } = true;
         }
 
-        static StandbyNow At(double minutes, bool game = false, bool busy = false, double idle = 0, long standby = 8000, long free = 300)
+        // An app that offers the choice for Windows' own files. Settings above stands for one that does not (Memzerro).
+        class WindowsSettings : Settings, IStandbySettings
         {
-            return new StandbyNow { At = TimeSpan.FromMinutes(minutes), Game = game, Busy = busy, IdleSeconds = idle * 60, StandbyMb = standby, FreeMb = free };
+            public int StandbyWindows { get; set; }
+            public int StandbyWindowsMinutes { get; set; } = 60;
+        }
+
+        static StandbyNow At(double minutes, bool game = false, bool busy = false, double idle = 0, long standby = 8000, long free = 300, bool cleaning = false)
+        {
+            return new StandbyNow { At = TimeSpan.FromMinutes(minutes), Game = game, Busy = busy, IdleSeconds = idle * 60, StandbyMb = standby, FreeMb = free, Cleaning = cleaning };
         }
 
         static Settings All() { return new Settings { StandbyClosedGame = true, StandbyIdle = true, StandbyInGame = true }; }
@@ -124,6 +131,163 @@ namespace StandbyCore.Tests
             // Switched off while the game still runs: RogControl no longer sees it.
             s.GameDetectionEnabled = false;
             for (double m = 1; m < 90; m++) Assert.Equal(StandbyClean.None, r.Decide(s, At(m)));
+        }
+
+        [Fact]
+        public void WindowsFiles_WithTheRest_IsAsBefore()
+        {
+            var s = new WindowsSettings { StandbyIdle = true };
+            var r = new StandbyRules();
+            Assert.Equal(StandbyClean.All, r.Decide(s, At(0, idle: 10)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(60, idle: 70)));
+            Assert.False(StandbyRules.AnyOn(new WindowsSettings()));
+        }
+
+        [Fact]
+        public void WindowsFiles_Never_StayOutOfTheIdleRule()
+        {
+            var s = new WindowsSettings { StandbyWindows = StandbyWindowsFiles.Never, StandbyIdle = true };
+            var r = new StandbyRules();
+            Assert.Equal(StandbyClean.NotWindows, r.Decide(s, At(0, idle: 10)));
+            for (double m = 1; m < 600; m++) Assert.Equal(StandbyClean.None, r.Decide(s, At(m, idle: 10 + m)));
+            Assert.False(StandbyRules.AnyOn(new WindowsSettings { StandbyWindows = StandbyWindowsFiles.Never }));
+        }
+
+        [Fact]
+        public void WindowsFiles_OwnTime_OncePerBreak_AlsoWithoutTheIdleRule()
+        {
+            var s = new WindowsSettings { StandbyWindows = StandbyWindowsFiles.OwnTime };
+            Assert.True(StandbyRules.AnyOn(s));
+            var r = new StandbyRules();
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(0, idle: 59)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(1, idle: 60, busy: true)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(2, idle: 61, free: 4000)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(3, idle: 62, standby: 500)));
+            Assert.Equal(StandbyClean.All, r.Decide(s, At(4, idle: 63)));
+            Assert.Equal("PC not in use, Windows' files too", r.Why);
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(100, idle: 159)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(101, idle: 0)));
+            Assert.Equal(StandbyClean.All, r.Decide(s, At(161, idle: 60)));
+        }
+
+        [Fact]
+        public void WindowsFiles_OwnTime_BothRulesInOneBreak()
+        {
+            var s = new WindowsSettings { StandbyWindows = StandbyWindowsFiles.OwnTime, StandbyIdle = true };
+            var r = new StandbyRules();
+            Assert.Equal(StandbyClean.NotWindows, r.Decide(s, At(10, idle: 10)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(11, idle: 11)));
+            Assert.Equal(StandbyClean.All, r.Decide(s, At(60, idle: 60)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(61, idle: 61)));
+            // Both held back by other work and due together: one clean-up, of everything.
+            r = new StandbyRules();
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(70, idle: 70, busy: true)));
+            Assert.Equal(StandbyClean.All, r.Decide(s, At(71, idle: 71)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(72, idle: 72)));
+        }
+
+        [Fact]
+        public void WindowsFiles_OwnTimeShorterThanTheIdleRule_OneCleanUpPerBreak()
+        {
+            var s = new WindowsSettings { StandbyWindows = StandbyWindowsFiles.OwnTime, StandbyWindowsMinutes = 5, StandbyIdle = true };
+            var r = new StandbyRules();
+            Assert.Equal(StandbyClean.All, r.Decide(s, At(5, idle: 5)));
+            for (double m = 6; m < 100; m++) Assert.Equal(StandbyClean.None, r.Decide(s, At(m, idle: m)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(100, idle: 0)));
+            Assert.Equal(StandbyClean.All, r.Decide(s, At(105, idle: 5)));
+        }
+
+        [Fact]
+        public void WhileAnotherCleanUpWorks_EveryRuleKeepsItsTurn()
+        {
+            var s = new WindowsSettings { StandbyWindows = StandbyWindowsFiles.OwnTime, StandbyClosedGame = true, StandbyIdle = true, StandbyInGame = true };
+            var r = new StandbyRules();
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(0, game: true, cleaning: true)));
+            Assert.Equal(StandbyClean.NotTheGame, r.Decide(s, At(1, game: true)));
+            // The game ends while the clean-up works, and that is not missed.
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(2, cleaning: true)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(5, cleaning: true)));
+            Assert.Equal(StandbyClean.ClosedGame, r.Decide(s, At(6)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(20, idle: 10, cleaning: true)));
+            Assert.Equal(StandbyClean.NotWindows, r.Decide(s, At(21, idle: 11)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(70, idle: 60, cleaning: true)));
+            Assert.Equal(StandbyClean.All, r.Decide(s, At(71, idle: 61)));
+        }
+
+        [Fact]
+        public void CleanNow_KeepsTheGameFirst_ThenWindows()
+        {
+            Assert.Equal(StandbyClean.NotTheGame, StandbyRules.Asked(true, true));
+            Assert.Equal(StandbyClean.NotTheGame, StandbyRules.Asked(true, false));
+            Assert.Equal(StandbyClean.NotWindows, StandbyRules.Asked(false, true));
+            Assert.Equal(StandbyClean.All, StandbyRules.Asked(false, false));
+        }
+
+        [Theory]
+        // It worked: nothing more.
+        [InlineData(true, true, false, false, StandbyClean.None)]
+        [InlineData(true, true, false, true, StandbyClean.None)]
+        // Windows kept most of the files, or did not list them.
+        [InlineData(true, true, true, false, StandbyClean.All)]
+        [InlineData(true, true, true, true, StandbyClean.None)]
+        [InlineData(true, false, false, false, StandbyClean.All)]
+        [InlineData(true, false, false, true, StandbyClean.None)]
+        // The game's folder is not known.
+        [InlineData(false, false, false, false, StandbyClean.All)]
+        [InlineData(false, false, false, true, StandbyClean.NotWindows)]
+        public void AfterAClosedGame_WhatFollows(bool folderKnown, bool listRead, bool refused, bool windowsKept, StandbyClean next)
+        {
+            Assert.Equal(next, StandbyRules.AfterClosedGame(folderKnown, listRead, refused, false, windowsKept, false));
+            // Never while something else works or a game runs.
+            Assert.Equal(StandbyClean.None, StandbyRules.AfterClosedGame(folderKnown, listRead, refused, true, windowsKept, false));
+            Assert.Equal(StandbyClean.None, StandbyRules.AfterClosedGame(folderKnown, listRead, refused, false, windowsKept, true));
+        }
+
+        [Fact]
+        public void WindowsFiles_AreNeverCleanedDuringAGame()
+        {
+            foreach (int mode in new[] { StandbyWindowsFiles.OwnTime, StandbyWindowsFiles.Never })
+            {
+                var s = new WindowsSettings { StandbyWindows = mode, StandbyClosedGame = true, StandbyIdle = true, StandbyInGame = true };
+                var r = new StandbyRules();
+                for (double m = 0; m < 120; m++)
+                    Assert.Contains(r.Decide(s, At(m, game: true, idle: 600)), new[] { StandbyClean.None, StandbyClean.NotTheGame });
+            }
+        }
+
+        [Fact]
+        public void WindowsFiles_GameDetectionOff_StillWaitsForOtherWork()
+        {
+            var s = new WindowsSettings { StandbyWindows = StandbyWindowsFiles.OwnTime, GameDetectionEnabled = false };
+            var r = new StandbyRules();
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(0, idle: 90, busy: true)));
+            Assert.Equal(StandbyClean.All, r.Decide(s, At(1, idle: 91)));
+        }
+
+        [Fact]
+        public void WindowsFiles_SettingsWithoutTheChoice_WorkAsBefore()
+        {
+            IStandbySettings s = new Settings { StandbyIdle = true };
+            StandbyLimits.Apply(s);
+            Assert.Equal(StandbyWindowsFiles.WithTheRest, s.StandbyWindows);
+            Assert.Equal(60, s.StandbyWindowsMinutes);
+            Assert.False(StandbyWindowsFiles.Kept(s));
+            Assert.False(StandbyWindowsFiles.Kept(null));
+            Assert.Equal(StandbyClean.All, new StandbyRules().Decide(s, At(0, idle: 10)));
+        }
+
+        [Theory]
+        [InlineData(-1, 0, 0, 1)]
+        [InlineData(0, 1, 0, 1)]
+        [InlineData(1, 480, 1, 480)]
+        [InlineData(2, 481, 2, 480)]
+        [InlineData(3, 60, 0, 60)]
+        public void WindowsFiles_SettingsStayInRange(int mode, int minutes, int modeAfter, int minutesAfter)
+        {
+            var s = new WindowsSettings { StandbyWindows = mode, StandbyWindowsMinutes = minutes };
+            StandbyLimits.Apply(s);
+            Assert.Equal(modeAfter, s.StandbyWindows);
+            Assert.Equal(minutesAfter, s.StandbyWindowsMinutes);
         }
 
         [Fact]

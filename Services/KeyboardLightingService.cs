@@ -159,7 +159,7 @@ namespace RogControl.Services
         {
             try
             {
-                if (With(ReportType.Feature, AuraId).Count == 0) return "FAIL: no Aura HID device found - run Test lighting";
+                if (With(ReportType.Feature, AuraId).Count == 0) return "FAIL: no Aura HID device found - press 'Test the keyboard' in Laptop, Keyboard";
                 if (!_init) { SendFeature(Init1); SendFeature(Init2); _init = true; }
 
                 byte mode = (byte)(s.KeyboardLightingMode == "breathing" ? 1 : s.KeyboardLightingMode == "cycle" ? 2 : s.KeyboardLightingMode == "rainbow" ? 3 : s.KeyboardLightingMode == "strobe" ? 10 : 0);

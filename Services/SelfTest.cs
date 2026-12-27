@@ -229,7 +229,7 @@ namespace RogControl.Services
             l.Add(Check(PWR, "Windows power mode", () =>
             {
                 string pm = PowerNative.PowerModeName();
-                return pm != null ? P("In effect: " + pm) : W("Windows did not report the power mode", "Turn off 'Switch the Windows power mode' in Automation");
+                return pm != null ? P("In effect: " + pm) : W("Windows did not report the power mode", "Turn off 'Windows power mode' in Automation, What each mode does");
             }));
             l.Add(Check(PWR, "Energy saver control", () =>
             {
