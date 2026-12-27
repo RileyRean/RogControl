@@ -35,7 +35,7 @@ namespace RogControl.Services
         static string BoostStop()
         {
             if (_e.Settings.DryRun) return "Dry run was switched on.";
-            if (_e.Battery.Present && !_e.Battery.OnAc) return "The laptop runs on battery. Plug in the charger first.";
+            if (_e.Battery.Present && !_e.Battery.OnAc) return PcInfo.Words("The laptop runs on battery. Plug in the charger first.", "The PC runs on battery. Wait until it has mains power again.");
             if (_e.Game != null) return "A game is running. Close it first.";
             return null;
         }
@@ -53,10 +53,11 @@ namespace RogControl.Services
                     Say(BoostJob + ": waiting for the power mode", false);
                     WaitForPowerMode(token);
                     var mode = _e.Power.Current;
+                    int stopAt = StopAt();
                     Func<string> check = () =>
                     {
                         var r = _e.Cpu;
-                        if (r != null && !double.IsNaN(r.MaxTemp) && r.MaxTemp >= 100) return "the CPU reached " + r.MaxTemp.ToString("0") + " °C";
+                        if (r != null && !double.IsNaN(r.MaxTemp) && r.MaxTemp >= stopAt) return "the CPU reached " + r.MaxTemp.ToString("0") + " °C";
                         return BoostStop() ?? (_e.Power.Current != mode ? "the power mode changed, so the results could not be compared" : null);
                     };
                     if (!BoostGuard.BeginTest()) throw new Exception("Windows did not give its boost values, so they could not be put back afterwards");

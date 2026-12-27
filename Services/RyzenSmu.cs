@@ -76,7 +76,7 @@ namespace RogControl.Services
         bool Am4 { get { return Family == SmuFamily.Matisse || Family == SmuFamily.Vermeer; } }
         // A desktop processor: other limits and other ranges (DesktopCeilings).
         public bool Desktop { get { return DesktopCeilings.IsDesktop(CodeName, CpuName); } }
-        public bool CanLimits { get { return Ready && Family != SmuFamily.Unknown && Family != SmuFamily.Renoir; } }
+        public bool CanLimits { get { return Ready && Family != SmuFamily.Unknown; } }
 
         // One shared instance, opened on first use. Callers use it off the UI thread, so a slow or missing driver cannot freeze the window.
         // After Close it stays closed: a late caller (a timer or task still running at exit) gets an instance that is not Ready.
@@ -510,7 +510,7 @@ namespace RogControl.Services
         }
 
         // The highest power limits for this processor (SmuCeilings), raised once to what it already ran with when RogControl
-        // first looked, before RogControl sent any limit. G614PW: 125, 125, 145 W.
+        // first looked, before RogControl sent any limit (FactoryLimits remembers that). G614PW: 125, 125, 145 W.
         SmuCeiling? _ceiling;
         public SmuCeiling Ceiling
         {
@@ -523,7 +523,10 @@ namespace RogControl.Services
                     if (Family != SmuFamily.Raphael && CanLimits)
                     {
                         var pm = ReadPmLimits();
-                        if (pm != null) c = SmuCeilings.WithFactory(c, pm.Stapm, pm.Slow, pm.Fast);
+                        var before = FactoryLimits.Keep(CpuName, 3, pm == null ? null : new[] { pm.Stapm, pm.Slow, pm.Fast }, TuningGuard.LimitsActive);
+                        var preset = c;
+                        if (pm != null) c = SmuCeilings.WithFactory(preset, pm.Stapm, pm.Slow, pm.Fast);
+                        if (before != null) c = SmuCeilings.Higher(c, SmuCeilings.WithFactory(preset, before[0], before[1], before[2]));
                     }
                     _ceiling = c;
                     return c;
@@ -619,6 +622,8 @@ namespace RogControl.Services
             bool raphael = Family == SmuFamily.Raphael;
             // Recorded (and the crash-guard marker written) before the write: the SMU keeps the limit until Windows restarts.
             TuningGuard.LimitsSending();
+            // 0x14, 0x15, 0x16 and 0x19 are the same on Renoir, Lucienne and Cezanne (UXTU Socket_FP6_AM4, G-Helper SetStapm, SetFast,
+            // SetSlow and SetThm).
             switch (l)
             {
                 case SmuLimit.Stapm: return Mailbox(true, raphael ? 0x4Fu : 0x14u, milli, out r);

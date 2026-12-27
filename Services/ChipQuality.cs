@@ -41,6 +41,8 @@ namespace RogControl.Services
         public static List<string> Fused = new List<string>();
         public static string Note = "Not read yet.";
         public static DateTime ReadAt;
+        // The processor has no such register (Ryzen 1000 and 2000 for example), as it says itself. Not after any other failure.
+        public static bool NotOffered;
         public static double NominalMhz = double.NaN;
 
         static bool Execute(SafeFileHandle h, string fn, ulong[] input, ulong[] output)
@@ -117,6 +119,13 @@ namespace RogControl.Services
             foreach (var q in read) q.EstMaxMhz = NominalMhz * BoostPerf.Of(family, model, CpuTopology.Cores[q.Core].Kind, q.Highest, all) / q.Nominal;
         }
 
+        // CPUID 0x80000008, EBX bit 27: the CPPC registers are there (Linux X86_FEATURE_CPPC).
+        static bool HasRegister()
+        {
+            if (!X86Base.IsSupported || (uint)X86Base.CpuId(unchecked((int)0x80000000), 0).Eax < 0x80000008) return true;
+            return (X86Base.CpuId(unchecked((int)0x80000008), 0).Ebx & (1 << 27)) != 0;
+        }
+
         // Reads everything; runs off the UI thread (it starts one short thread per core).
         public static void Read()
         {
@@ -159,6 +168,7 @@ namespace RogControl.Services
                                     else q.Error = "MSR not readable";
                                     list.Add(q);
                                 }
+                                NotOffered = list.All(x => x.Error != null) && !HasRegister();
                                 if (list.All(x => x.Error != null)) note = "The CPPC capability register could not be read (the PawnIO module may not allow it).";
                             }
                         }

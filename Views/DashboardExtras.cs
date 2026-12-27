@@ -306,7 +306,7 @@ namespace RogControl
                     var threads = ThreadsOf(i, n, perCore);
                     int ccd = CcdIndex(i, n);
                     var inner = new StackPanel();
-                    inner.Children.Add(new TextBlock { Text = "Core " + c.Cores[i].Index + (ccd >= 0 ? "  ·  " + CcdName(ccd) : ""), FontWeight = FontWeights.SemiBold, Margin = new Thickness(3, 0, 0, 2) });
+                    inner.Children.Add(new TextBlock { Text = CpuTopology.CoreName(c.Cores[i].Index, KindOf(i, n)) + (ccd >= 0 ? "  ·  " + CcdName(ccd) : ""), FontWeight = FontWeights.SemiBold, Margin = new Thickness(3, 0, 0, 2) });
                     var row = new UniformGrid { Columns = perCore, Margin = new Thickness(-3, 0, -3, 0) };
                     for (int k = 0; k < perCore; k++)
                     {
@@ -336,7 +336,7 @@ namespace RogControl
                     {
                         Bar bar;
                         int cpu = k < threads.Count ? threads[k] : i * perCore + k;
-                        var tile = MakeThreadTile(cpu, "Core " + c.Cores[i].Index + (perCore > 1 ? " · thread " + (k + 1) : ""), CcdBrush(ccd), out bar);
+                        var tile = MakeThreadTile(cpu, CpuTopology.CoreName(c.Cores[i].Index, KindOf(i, n)) + (perCore > 1 ? " · thread " + (k + 1) : ""), CcdBrush(ccd), out bar);
                         Hover(tile, i);
                         _threadBoxes[i].Add(tile);
                         tiles.Add(new KeyValuePair<int, Border>(cpu, tile));

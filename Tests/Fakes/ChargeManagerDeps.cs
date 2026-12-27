@@ -27,7 +27,11 @@ namespace RogControl.Services
     public static class ConfigService
     {
         public static void Save(AppSettings s) { }
+        public static void WriteAtomic(string path, string text) { }
     }
+
+    // For FactoryLimits, whose tests use only the part without the file.
+    public static class PcInfo { public const string BiosVersion = "1"; }
 
     public static class SelfTestGate
     {
