@@ -36,16 +36,29 @@ namespace RogControl
             GeneralExtras.Style(this);
             var check = new Button { Content = "Check again" };
             check.Click += (s, a) => { Probe(); _note.Text = ""; };
+            // Titled after what is there; a part that could not be checked counts as there.
+            Func<SystemCheck, bool> dimming = c => c.LocalDimming != Support.No, both = c => dimming(c) && c.Overdrive != Support.No;
+            var head = new DockPanel();
+            DockPanel.SetDock(check, Dock.Right);
+            check.VerticalAlignment = VerticalAlignment.Top;
+            check.Margin = new Thickness(8, 0, 0, 0);
+            head.Children.Add(check);
+            head.Children.Add(Ui.Stack(
+                Parts.When(Ui.Title("Local dimming and overdrive"), both),
+                Parts.When(Ui.Title("Local dimming"), c => dimming(c) && !both(c)),
+                Parts.When(Ui.Title("Panel overdrive"), c => !dimming(c))));
             Child = Ui.Stack(
-                Ui.Title("Local dimming and overdrive", check),
-                Ui.Note("Mini-LED local dimming and panel overdrive, switched in the ASUS firmware like G-Helper does. While Windows HDR is on, the panel ignores the dimming switch."),
+                head,
+                Parts.When(Ui.Note("Mini-LED local dimming and panel overdrive, switched in the ASUS firmware like G-Helper does. While Windows HDR is on, the panel ignores the dimming switch."), both),
+                Parts.When(Ui.Note("Mini-LED local dimming, switched in the ASUS firmware like G-Helper does. While Windows HDR is on, the panel ignores the dimming switch."), c => dimming(c) && !both(c)),
+                Parts.When(Ui.Note("Makes the pixels switch faster (less blur, sometimes a little overshoot), switched in the ASUS firmware like G-Helper does."), c => !dimming(c)),
                 _state,
                 _buttons,
                 _odState,
                 _odButtons,
                 Ui.Advanced(Ui.Stack(
                     _panel,
-                    Ui.Note("A laptop without a Mini-LED panel does not answer the firmware's local dimming controls, so 'no local dimming' here means the panel has no dimming zones. While Windows HDR is on, the panel decides the dimming itself. Overdrive makes pixels switch faster (less blur, sometimes a little overshoot).")), "Screen details"),
+                    Parts.When(Ui.Note("A laptop without a Mini-LED panel does not answer the firmware's local dimming controls, so 'no local dimming' here means the panel has no dimming zones. While Windows HDR is on, the panel decides the dimming itself. Overdrive makes pixels switch faster (less blur, sometimes a little overshoot)."), dimming)), "Screen details"),
                 _note);
 
             Probe();
@@ -186,9 +199,12 @@ namespace RogControl
         readonly TextBlock _state = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
         readonly WrapPanel _buttons = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
         readonly TextBlock _note = Ui.Status();
-        readonly CheckBox _guard = Ui.Check("If the NVIDIA GPU does not wake up from sleep in Ultimate mode, switch to Standard so the AMD graphics drive the screen");
-        readonly CheckBox _guardRestart = Ui.Check("Then restart Windows at once (otherwise the AMD graphics take over at the next restart)", 22);
+        readonly CheckBox _guard = Ui.Check(Igpu("If the NVIDIA GPU does not wake up from sleep in Ultimate mode, switch to Standard so the AMD graphics drive the screen"));
+        readonly CheckBox _guardRestart = Ui.Check(Igpu("Then restart Windows at once (otherwise the AMD graphics take over at the next restart)"), 22);
         readonly TextBlock _guardState = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap };
+
+        // The graphics in the processor are Intel's on a laptop with an Intel processor.
+        static string Igpu(string amd) { return IntelCpu.IsIntel() ? amd.Replace("Adaptive-Sync / FreeSync is then set in AMD Software", "Adaptive-Sync is then set in Intel's graphics software").Replace("AMD graphics", "built-in graphics") : amd; }
 
         public GpuModeCard(MainWindow w)
         {
@@ -196,7 +212,7 @@ namespace RogControl
             GeneralExtras.Style(this);
             Child = Ui.Stack(
                 Ui.Title("GPU mode and G-Sync (MUX switch)"),
-                Ui.Note("Ultimate connects the laptop screen to the NVIDIA GPU (needed for G-Sync on it); Standard (Optimus) uses the AMD graphics."),
+                Ui.Note(Igpu("Ultimate connects the laptop screen to the NVIDIA GPU (needed for G-Sync on it); Standard (Optimus) uses the AMD graphics.")),
                 _state,
                 _buttons,
                 GeneralExtras.Warning("A GPU mode change needs a Windows restart."),
@@ -206,11 +222,11 @@ namespace RogControl
                 _guardRestart,
                 _guardState,
                 Ui.Advanced(Ui.Stack(
-                    Ui.Note("In Ultimate mode the laptop screen hangs on the NVIDIA GPU. If its driver does not come back after sleep, the screen stays black and Windows restarts. The screen cannot be moved to the AMD graphics while Windows runs, but the GPU mode set now is used at the next start."),
-                    Ui.Note("After every wake in Ultimate mode RogControl watches the NVIDIA GPU for 90 seconds: the NVIDIA driver must answer and drive the main screen. If it does not recover within about a minute, the GPU mode is set to Standard, so the restart that follows comes up on the AMD graphics. At start RogControl also looks in the Windows log for an unexpected shutdown shortly after a wake with NVIDIA display driver errors, and then sets Standard for the next start."),
+                    Ui.Note(Igpu("In Ultimate mode the laptop screen hangs on the NVIDIA GPU. If its driver does not come back after sleep, the screen stays black and Windows restarts. The screen cannot be moved to the AMD graphics while Windows runs, but the GPU mode set now is used at the next start.")),
+                    Ui.Note(Igpu("After every wake in Ultimate mode RogControl watches the NVIDIA GPU for 90 seconds: the NVIDIA driver must answer and drive the main screen. If it does not recover within about a minute, the GPU mode is set to Standard, so the restart that follows comes up on the AMD graphics. At start RogControl also looks in the Windows log for an unexpected shutdown shortly after a wake with NVIDIA display driver errors, and then sets Standard for the next start.")),
                     Ui.Note("Standard (Optimus) still uses the NVIDIA GPU for games; only G-Sync on the laptop screen needs Ultimate. Switch back with the button above. Nothing is changed while dry run is on.")), "How the wake fallback works"),
                 Ui.Advanced(Ui.Stack(
-                    Ui.Note("G-Sync on the laptop screen needs Ultimate mode, because only then is the panel connected to the NVIDIA GPU; turn it on afterwards in the NVIDIA Control Panel (Display > Set up G-SYNC). In Standard mode the AMD graphics drive the screen; Adaptive-Sync / FreeSync is then set in AMD Software."),
+                    Ui.Note(Igpu("G-Sync on the laptop screen needs Ultimate mode, because only then is the panel connected to the NVIDIA GPU; turn it on afterwards in the NVIDIA Control Panel (Display > Set up G-SYNC). In Standard mode the AMD graphics drive the screen; Adaptive-Sync / FreeSync is then set in AMD Software.")),
                     Ui.Note("Ultimate uses more power on battery, and Eco mode (NVIDIA off in Silent, in Automation) is not possible in Ultimate. External monitors on ports wired to the NVIDIA GPU keep G-Sync in both modes.")), "About G-Sync and the GPU modes"),
                 _note);
             Probe();
@@ -270,7 +286,7 @@ namespace RogControl
             }
             else
             {
-                _state.Text = (eco == 1 ? "Eco: the NVIDIA GPU is off" : "Standard (Optimus)") + ": the AMD graphics drive the laptop screen. G-Sync on the laptop screen is not available in this mode.";
+                _state.Text = (eco == 1 ? "Eco: the NVIDIA GPU is off" : "Standard (Optimus)") + Igpu(": the AMD graphics drive the laptop screen. G-Sync on the laptop screen is not available in this mode.");
                 var b = new Button { Content = "Switch to Ultimate (G-Sync) - restart needed" };
                 b.Click += (s, a) => Switch(0);
                 _buttons.Children.Add(b);
@@ -369,7 +385,9 @@ namespace RogControl
                 _vrr,
                 Now.Line(() => _w.Engine.Vrr.Read(), v => Loc.T(v == null ? "never set in Windows" : v == true ? "on" : "off"), 5, 50),
                 Ui.Buttons(gfx, disp),
-                Ui.Advanced(Ui.Note("The driver setting itself is G-Sync in the NVIDIA Control Panel or FreeSync / Adaptive-Sync in AMD Software; RogControl cannot change those because that needs vendor interfaces that are not verified here. On the laptop screen G-Sync needs Ultimate GPU mode (Laptop, Screen and graphics)."), "About G-Sync and FreeSync"),
+                Ui.Advanced(Ui.Stack(
+                    Parts.When(Ui.Note("The driver setting itself is G-Sync in the NVIDIA Control Panel or FreeSync / Adaptive-Sync in AMD Software; RogControl cannot change those because that needs vendor interfaces that are not verified here. On the laptop screen G-Sync needs Ultimate GPU mode (Laptop, Screen and graphics)."), c => c.Mux != Support.No),
+                    Parts.When(Ui.Note("The driver setting itself is G-Sync in the NVIDIA Control Panel or FreeSync / Adaptive-Sync in AMD Software; RogControl cannot change those because that needs vendor interfaces that are not verified here."), c => c.Mux == Support.No)), "About G-Sync and FreeSync"),
                 _status);
 
             _vrr.Click += (s, a) => Save();

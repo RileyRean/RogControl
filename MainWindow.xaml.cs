@@ -157,7 +157,7 @@ namespace RogControl
         void ApplyKeyboardLater(string why)
         {
             var s = Engine.Settings;
-            if (!s.KeyboardLightingEnabled || !s.KeyboardApplyOnStart) return;
+            if (!s.KeyboardLightingEnabled || !s.KeyboardApplyOnStart || SystemCheck.NoAsus) return;
             var t = new DispatcherTimer { Interval = TimeSpan.FromSeconds(6) };
             t.Tick += async (a, b) =>
             {
@@ -178,7 +178,9 @@ namespace RogControl
         void Refresh()
         {
             var e = Engine; var b = e.Battery;
-            txEnforce.Text = "Last applied: power settings " + At(e.Power.AppliedAt) + ", charge limit " + At(e.Charge.AppliedAt)
+            // The charge limit and the calibration belong to the ASUS card, which other PCs do not show.
+            bool asus = SystemCheck.Now.Asus != Support.No;
+            txEnforce.Text = "Last applied: power settings " + At(e.Power.AppliedAt) + (asus ? ", charge limit " + At(e.Charge.AppliedAt) : "")
                 + (e.Settings.EnforceMinutes > 0 ? "   (re-check every " + e.Settings.EnforceMinutes + " min)" : "   (re-check off)");
             // Without a design capacity the health cannot be worked out (HealthPercent is then 0).
             txHealth.Text = "Battery health: " + (b.DesignMwh > 0 ? b.HealthPercent.ToString("0.0") + "%" : "n/a (design capacity not reported)");
@@ -187,7 +189,7 @@ namespace RogControl
             txCycles.Text = "Cycle count: " + (b.CycleCount >= 0 ? b.CycleCount.ToString() : "not reported");
             var last = e.Settings.LastCalibration;
             double days = last == DateTime.MinValue ? double.MaxValue : (DateTime.Now - last).TotalDays;
-            txCalib.Text = days > e.Settings.CalibrationReminderDays
+            txCalib.Text = asus && days > e.Settings.CalibrationReminderDays
                 ? "Calibration due (" + (last == DateTime.MinValue ? "never done" : (int)days + " days ago") + "). Optional: it recalibrates the gauge, it does not restore capacity."
                 : "";
             txFanLive.Text = e.FanStatus;
@@ -416,10 +418,10 @@ namespace RogControl
             // TuningGuard also knows offsets sent before an app restart in the same Windows start (UserVector is empty then).
             bool uvOn = (Engine.Undervolt.AppliedAt != DateTime.MinValue && sent != null && sent.Any(v => v != 0)) || TuningGuard.CurveActive;
             var answer = System.Windows.MessageBox.Show("Reset ALL settings to defaults?\n\n"
-                + "The settings for power, display, display colour, charge limit, fans, keyboard lighting, undervolt and startup go back to their defaults, and the power limits are switched off "
+                + (SystemCheck.Now.Asus == Support.No ? "The settings for power, display, display colour, undervolt and startup" : "The settings for power, display, display colour, charge limit, fans, keyboard lighting, undervolt and startup") + " go back to their defaults, and the power limits are switched off "
                 + "(limits already sent stay until the next restart). "
                 + (uvOn ? "The Curve Optimizer offsets RogControl applied are set back to 0 now. " : "")
-                + "Saved profiles and self-test results are kept. Dry run is turned back on.", "Reset to defaults", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                + (SystemCheck.Now.Asus == Support.No ? "Saved profiles" : "Saved profiles and self-test results") + " are kept. Dry run is turned back on.", "Reset to defaults", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             if (answer != MessageBoxResult.Yes) return;
             var s = Engine.Settings;
             if (uvOn)
@@ -464,7 +466,7 @@ namespace RogControl
         public static bool ConfirmDryRunOff()
         {
             return MessageBox.Show(Loc.T("Turn dry run off?") + Environment.NewLine + Environment.NewLine
-                + Loc.T(PcInfo.Words("RogControl will then write to the laptop: power settings, fans, charge limit, display, keyboard and the other settings you chose.", "RogControl will then write to the PC: power settings, display and the other settings you chose.")),
+                + Loc.T(PcInfo.Desktop || SystemCheck.Now.Asus == Support.No ? "RogControl will then write to the PC: power settings, display and the other settings you chose." : "RogControl will then write to the laptop: power settings, fans, charge limit, display, keyboard and the other settings you chose."),
                 Loc.T("RogControl - dry run"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) == MessageBoxResult.Yes;
         }
 
@@ -476,7 +478,7 @@ namespace RogControl
             Engine.Display.Reset();
             Log.Info("Dry run " + (Engine.Settings.DryRun ? "ON" : "OFF"));
             // The saved keyboard colour was held back during dry run; send it now.
-            if (!Engine.Settings.DryRun && Engine.Settings.KeyboardLightingEnabled)
+            if (!Engine.Settings.DryRun && Engine.Settings.KeyboardLightingEnabled && !SystemCheck.NoAsus)
             {
                 var cur = Engine.Settings;
                 System.Threading.Tasks.Task.Run(() => _kb.Apply(cur)).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>

@@ -46,7 +46,7 @@ namespace RogControl
             };
             _pad.Click += async (s, a) => await SetPad();
             Child = Ui.Stack(
-                Ui.Title("Special keys and touch pad"),
+                Ui.Title(PcInfo.Words("Special keys and touch pad", "Special keys")),
                 Ui.AtOnce(),
                 Ui.Note("Only what this PC has is shown."),
                 Ui.Row("Win key", _win),
