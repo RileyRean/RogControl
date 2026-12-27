@@ -60,7 +60,7 @@ Power, temperature, clocks and an undervolt curve you can drag or type.
 
 **Tray panel:** a left click on the tray icon.
 
-<img src="docs/screenshots/tray-panel.png" alt="The tray panel with the mode, temperatures, profile and dry run" width="360">
+<img src="docs/screenshots/tray-panel.png" alt="The tray panel with the mode, temperatures and profile" width="360">
 
 </details>
 
@@ -237,7 +237,7 @@ Some values cannot be read. The keyboard does not report its colour, and the NVI
 The panel at the top has the colour of the running mode: Silent blue, Balanced green, Turbo orange. The graph shows the CPU and GPU temperature with the mode that ran as a band underneath; point at it for the values. When the PC went down with an undervolt or power limits on, a warning here leads to Tuning, Safety.
 
 ### Tray icon
-A left click opens a small panel with the mode, temperatures, fans, profile, function keys, memory kept by Windows with **Clean now**, energy saver and dry run. A double click opens the window. A right click opens the menu: Open, the four modes, Profile, Function keys, Energy saver, Dry run, **Tools** (Re-apply settings, Reset CPU boost, Run diagnostics) and Exit.
+A left click opens a small panel with the mode, temperatures, fans, profile, function keys, memory kept by Windows with **Clean now**, and energy saver. A double click opens the window. A right click opens the menu: Open, the four modes, Profile, Function keys, Energy saver, Dry run, **Tools** (Re-apply settings, Reset CPU boost, Run diagnostics) and Exit.
 
 ### Profiles
 Save all settings (power, fans, battery, display, keyboard, undervolt, power limits, display colour) as a named profile in Settings, Profiles, and switch profiles there, at the top of the window or from the tray. A profile is loaded (after a confirmation) only when you close the list on another profile, or press Enter; moving through it with the arrow keys loads nothing. **Delete a profile** lists every saved profile. When the current settings differ from the active profile, the window and the tray menu say so and name what changed (for example fans or power limits); **Save changes** writes them into the profile. Dry run, the undervolt risk box, the crash guard and its start-up delay, start with Windows, the Steam folder, the extra game folders, the language and the update settings are never changed by a profile, and the update token is not stored in profile files. A profile remembers the PC it was saved on: on another PC, fan curves, undervolt, clocks, power limits and the charge limit are left out, with a message. Profiles saved before this was added count as saved on the PC you load them on, so save them again before you copy them.
