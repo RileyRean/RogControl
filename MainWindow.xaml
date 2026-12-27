@@ -78,7 +78,7 @@
                             <TextBlock x:Name='txCalib' Foreground='#F0C064' Margin='0,6,0,0' TextWrapping='Wrap'/>
                         </StackPanel></Border>
                 <Border x:Name='cardCharge' Style='{StaticResource SectionCard}'><StackPanel>
-                            <TextBlock Text='Charge limit' Style='{StaticResource SectionCardTitle}'/>
+                            <TextBlock Text='Charge limit and calibration' Style='{StaticResource SectionCardTitle}'/>
                             <CheckBox x:Name='chkLimit' Content='Enable charge limit' Margin='0,4,0,4'/>
                             <StackPanel Orientation='Horizontal'>
                                 <Slider x:Name='slLimit' Minimum='60' Maximum='80' Width='300' TickFrequency='5' IsSnapToTickEnabled='True' TickPlacement='BottomRight' ValueChanged='SlLimit_Changed'/>

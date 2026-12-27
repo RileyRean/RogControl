@@ -278,7 +278,7 @@ namespace RogControl
         readonly bool _intel = IntelCpu.IsIntel();
         readonly MainWindow _w;
         readonly CheckBox _on = Ui.Check("Use these limits (sent after the start delay, after sleep and every 5 minutes)");
-        readonly CheckBox _gpuOn = Ui.Check("Use these limits and the clock settings below (sent after the start delay and after sleep)");
+        readonly CheckBox _gpuOn = Ui.Check("Use these limits, the clock limit and the clock offsets, but not the undervolt curve (sent after the start delay and after sleep)");
         readonly StackPanel _acpiPanel = new StackPanel();
         readonly StackPanel _gpuPanel = new StackPanel();
         readonly StackPanel _smuPanel = new StackPanel();

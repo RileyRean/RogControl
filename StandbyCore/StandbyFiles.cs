@@ -5,7 +5,7 @@ using System.Linq;
 
 namespace StandbyCore
 {
-    // Which cached files are a closed game's, and which may be dropped while a game runs: big ones that belong to something else. What the game could want
+    // Which cached files are a closed game's, which are Windows' own, and which may be dropped while a game runs: big ones that belong to something else. What the game could want
     // stays: its own folder, Windows, drivers, the data and settings of programs (games keep saves, shaders and mods there) and
     // Steam's workshop and shader folders. A wrong guess costs one more read from the drive, nothing else. Pure, so StandbyCore/Tests/StandbyFilesTests.cs can run it.
     public static class StandbyFiles
@@ -23,6 +23,10 @@ namespace StandbyCore
         static readonly string[] SharedPrograms = { "Common Files", "WindowsApps", "ModifiableWindowsApps", "NVIDIA Corporation", "NVIDIA", "AMD", "Intel" };
         // Parts of the folder and file names of anti-cheat programs, without spaces, - and _. Too many matches only keep more.
         static readonly string[] AntiCheats = { "anticheat", "battleye", "beservice", "beclient", "bedaisy", "punkbuster", "gameguard", "nprotect", "xigncode", "riotvanguard", "faceit", "equ8", "blackcipher", "hoyokprotect", "mhyprot" };
+        // In the top folder of a drive.
+        static readonly string[] WindowsFolders = { "Windows", "Windows.old", "System Volume Information", "Recovery" };
+        // How the names of Windows' and Microsoft's Store apps start.
+        static readonly string[] WindowsPackages = { "Microsoft.", "MicrosoftWindows.", "windows." };
         static readonly string[] Code = { ".exe", ".dll", ".sys" };
 
         // The folder of a game, with a backslash at the end. For a place it does not know it takes the wider folder, which keeps
@@ -51,13 +55,41 @@ namespace StandbyCore
             return files.Where(f => f.Bytes >= LeastBytes && MayGo(f.Path, roots, folders)).OrderByDescending(f => f.Bytes).Take(Most).ToList();
         }
 
-        // A game that was closed: every file below its folder except its anti-cheat's, down to 1 MB. roots come from Root.
+        // A game that was closed: every file below its folder except its anti-cheat's, down to 1 MB. roots come from Root and can be
+        // wide (all Store apps, all of a user's AppData), so keepWindows leaves Windows' own files out.
         public const long LeastClosedBytes = 1024 * 1024;
-        public static List<MapFile> OfGames(IEnumerable<MapFile> files, ICollection<string> roots)
+        public static List<MapFile> OfGames(IEnumerable<MapFile> files, ICollection<string> roots, bool keepWindows = false)
         {
             // A program of Windows that the user listed as a game does not take Windows along.
             var own = roots.Where(r => !Is(NameOf(r), "Windows")).ToList();
-            return files.Where(f => f.Bytes >= LeastClosedBytes && own.Any(r => f.Path.StartsWith(r, StringComparison.OrdinalIgnoreCase)) && !AntiCheat(f.Path)).OrderByDescending(f => f.Bytes).Take(Most).ToList();
+            return files.Where(f => f.Bytes >= LeastClosedBytes && own.Any(r => f.Path.StartsWith(r, StringComparison.OrdinalIgnoreCase)) && !AntiCheat(f.Path) && !(keepWindows && WindowsOwn(f.Path))).OrderByDescending(f => f.Bytes).Take(Most).ToList();
+        }
+
+        // Everything but Windows' own files, down to 1 MB. Program code stays too: opening the file does not drop it.
+        public static List<MapFile> NotWindows(IEnumerable<MapFile> files)
+        {
+            return files.Where(f => f.Bytes >= LeastClosedBytes && Full(f.Path) && !WindowsOwn(f.Path) && !AntiCheat(f.Path) && !Any(Code, Path.GetExtension(f.Path))).OrderByDescending(f => f.Bytes).Take(Most).ToList();
+        }
+
+        // A file of Windows itself. A path that is not a full one counts as one, so it stays.
+        public static bool WindowsOwn(string path)
+        {
+            if (!Full(path)) return true;
+            var p = path.Split('\\');
+            // In the top folder of a drive: the page file, for one. $ folders are the file system's and the recycle bin.
+            if (p.Length < 3 || p[1].StartsWith("$", StringComparison.Ordinal) || Any(WindowsFolders, p[1])) return true;
+            // From here on only folders count, never the file itself.
+            if (Is(p[1], "ProgramData")) return p.Length > 3 && Is(p[2], "Microsoft");
+            if (ProgramFiles(p[1]))
+            {
+                // Store apps: only Microsoft's, because games are there too.
+                if (Is(p[2], "WindowsApps")) return p.Length > 4 && WindowsPackages.Any(x => Starts(p[3], x));
+                return p.Length > 3 && Starts(p[2], "Windows");
+            }
+            if (!Is(p[1], "Users")) return false;
+            if (p.Length == 4) return Starts(p[3], "ntuser");
+            if (p.Length < 8 || !Is(p[3], "AppData") || !Is(p[4], "Local")) return false;
+            return Is(p[5], "Packages") ? WindowsPackages.Any(x => Starts(p[6], x)) : Is(p[5], "Microsoft") && Is(p[6], "Windows");
         }
 
         // "ELDEN RING" for D:\SteamLibrary\steamapps\common\ELDEN RING\
@@ -74,10 +106,8 @@ namespace StandbyCore
         public static bool MayGo(string path, ICollection<string> roots, IEnumerable<string> gameFolders)
         {
             if (!Full(path) || roots.Any(r => path.StartsWith(r, StringComparison.OrdinalIgnoreCase))) return false;
-            if (AntiCheat(path)) return false;
+            if (AntiCheat(path) || WindowsOwn(path)) return false;
             var p = path.Split('\\');
-            // A file in the top folder of a drive: the page file, for one.
-            if (p.Length < 3 || p[1].StartsWith("$", StringComparison.Ordinal)) return false;
             // The same game can have a folder in a second library.
             var names = roots.Select(NameOf).ToList();
             if (p.Skip(1).Take(p.Length - 2).Any(x => Any(names, x) || Any(Personal, x))) return false;
@@ -86,7 +116,6 @@ namespace StandbyCore
 
             if (InGameFolders(path, gameFolders) != null) return true;
             if (p.Any(x => Is(x, "steamapps"))) { int i = Store(p); return i > 0 && i < p.Length - 1 && !Is(p[i], "Steamworks Shared"); }
-            if (Is(p[1], "Windows") || Is(p[1], "System Volume Information") || Is(p[1], "Recovery")) return false;
             if (ProgramFiles(p[1])) return p.Length > 3 && !Any(SharedPrograms, p[2]);
             if (Is(p[1], "Users")) return p.Length > 4 && Any(MediaFolders, p[3]);
             return !Any(SharedPrograms, p[1]);
@@ -119,6 +148,7 @@ namespace StandbyCore
         static bool Full(string path) { return path != null && path.Length > 3 && char.IsAsciiLetter(path[0]) && path[1] == ':' && path[2] == '\\'; }
         static bool ProgramFiles(string name) { return Is(name, "Program Files") || Is(name, "Program Files (x86)"); }
         static bool Any(IEnumerable<string> list, string name) { return list.Any(x => Is(x, name)); }
+        static bool Starts(string name, string with) { return name.StartsWith(with, StringComparison.OrdinalIgnoreCase); }
         static bool Is(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
     }
 }

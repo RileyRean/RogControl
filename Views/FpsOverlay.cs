@@ -142,7 +142,7 @@ namespace RogControl
                 Ui.Note("Average and 1% low (the slowest 1% of the frames of the last 30 seconds). They also go into the graphs above and into recordings, so you can compare an undervolt or a power limit in the same scene."),
                 Ui.AtOnce(),
                 _on, _show, _sensors, _cornerRow, _status,
-                Ui.Note("The numbers come from Windows; nothing is put into the game. Over the game they show in borderless and windowed mode, not in exclusive full screen. Only games RogControl detects are counted (Automation, Games)."));
+                Ui.Note("The numbers come from Windows; nothing is put into the game. Over the game they show in borderless and windowed mode, not in exclusive full screen. Only games RogControl detects are counted (Automation, Which programs are games)."));
             SettingsEvents.Replaced += Load;
             _timer.Tick += (s, a) => { if (Shell.OnScreen(this)) ShowState(); };
             _timer.Start();

@@ -423,7 +423,7 @@ namespace RogControl.Services
                     var ad = GpuAdapters.Now;
                     double gpuForFans = FanGpu.Temp(ad.Nvidia, Power.DgpuOff, GpuTemp, CpuTemp, ad.Others);
                     FanStatus = Fans.Tick(CpuTemp, gpuForFans, s, Acpi, dry || fanLocked);
-                    if (fanLocked && s.FanWritesEnabled && !dry) FanStatus += " [LOCKED: pass the fan self-test to enable writes]";
+                    if (fanLocked && s.FanWritesEnabled && !dry) FanStatus += " [LOCKED: pass the fan self-test (Settings, When something is wrong) to enable writes]";
                 }
             }
             catch (Exception ex) { StageFailed("fan control", ex); }
