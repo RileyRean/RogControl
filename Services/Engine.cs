@@ -31,6 +31,8 @@ namespace RogControl.Services
         public int GpuUtil;
         public bool GpuOk;
         public double GpuTemp = double.NaN, CpuTemp = double.NaN;
+        // The graphics reported a temperature since the start; most built-in ones never do.
+        public bool GpuTempSeen;
         // Drop impossible values and one-off spikes before anything (fans, Auto, statistics) uses them.
         readonly TempFilter _cpuFilter = new TempFilter("CPU"), _gpuFilter = new TempFilter("GPU");
         public double GpuPowerW = double.NaN, GpuLimitW = double.NaN;
@@ -301,6 +303,7 @@ namespace RogControl.Services
                 StageFailed("sensor read", ex);
             }
             GpuOk = gpu.Ok; GpuUtil = gpu.Ok ? gpu.Util : 0; GpuTemp = _gpuFilter.Accept(gpu.Ok ? gpu.Temp : double.NaN);
+            if (!double.IsNaN(GpuTemp)) GpuTempSeen = true;
             GpuPowerW = gpu.Ok ? gpu.PowerW : double.NaN; GpuLimitW = gpu.Ok ? gpu.LimitW : double.NaN;
 
             try { Battery = await Task.Run(() => Batt.Read()); }
@@ -321,7 +324,9 @@ namespace RogControl.Services
             // Windows graphics preference 'High performance' for detected games (or put back when the setting is off).
             try
             {
-                var paths = s.GameDetectionEnabled && Game != null ? Games.GamePaths : null;
+                // Nothing is written on a PC where the setting is hidden, because it has only one GPU.
+                var ad = GpuAdapters.Now;
+                var paths = s.GameDetectionEnabled && Game != null && GpuRules.CanChoose(PcInfo.Desktop, ad.Nvidia, ad.Others) ? Games.GamePaths : null;
                 await Task.Run(() => GpuPreference.Tick(s, paths, dry));
             }
             catch (Exception ex) { StageFailed("GPU preference", ex); }

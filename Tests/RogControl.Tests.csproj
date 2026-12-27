@@ -50,6 +50,7 @@
     <Compile Include="../Services/ProcessPattern.cs" Link="Product/ProcessPattern.cs" />
     <Compile Include="../Services/PlFile.cs" Link="Product/PlFile.cs" />
     <Compile Include="../Services/PendingChanges.cs" Link="Product/PendingChanges.cs" />
+    <Compile Include="../Services/PcRules.cs" Link="Product/PcRules.cs" />
     <Compile Include="../Services/SupportRules.cs" Link="Product/SupportRules.cs" />
     <Compile Include="../Services/TuneRules.cs" Link="Product/TuneRules.cs" />
     <Compile Include="../Services/TempFilter.cs" Link="Product/TempFilter.cs" />

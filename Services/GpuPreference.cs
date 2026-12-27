@@ -11,7 +11,7 @@ namespace RogControl.Services
     // Windows per-app graphics preference for the games RogControl detects (setting GameGpuPreference).
     // Windows keeps it in HKCU\Software\Microsoft\DirectX\UserGpuPreferences: value name = full path of the exe, data =
     // options separated by ';', where GpuPreference=0 is 'Let Windows decide', 1 'Power saving' (AMD graphics) and 2
-    // 'High performance' (NVIDIA). It is the same value Settings > System > Display > Graphics writes. A game reads it when
+    // 'High performance' (NVIDIA; without one, the faster GPU Windows picks). It is the same value Settings > System > Display > Graphics writes. A game reads it when
     // it starts, so a change counts from the game's next start. Other options in the value (for example
     // SwapEffectUpgradeEnable=1 from 'Optimizations for windowed games') are kept.
     // The app runs elevated with the logged-on user's account, so HKCU is that user's hive (VrrService writes the same key).
@@ -35,6 +35,8 @@ namespace RogControl.Services
         // Paths already checked this session (each game is looked at once per session; a later change by the user is kept).
         static readonly HashSet<string> Checked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         static readonly HashSet<string> DryLogged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Names what 'High performance' means on this PC.
+        static string Gpu { get { return GpuAdapters.Now.Nvidia == Support.No ? "faster" : "NVIDIA"; } }
         static DateTime _retryAt = DateTime.MinValue;
         static bool? _lastDry;
         public static string Status { get; private set; } = "";
@@ -164,7 +166,7 @@ namespace RogControl.Services
             if (IsHigh(cur))
             {
                 Checked.Add(path);
-                Raise(Path.GetFileName(path) + " already uses the NVIDIA GPU (High performance).");
+                Raise(Path.GetFileName(path) + " already uses the " + Gpu + " GPU (High performance).");
                 return;
             }
             if (had && !string.Equals(cur ?? "", ours.Written, StringComparison.Ordinal))
@@ -181,7 +183,7 @@ namespace RogControl.Services
             string data = Merge(cur);
             if (dry)
             {
-                if (DryLogged.Add(path)) Log.Info("[DRYRUN] Would set the Windows graphics preference of " + name + " to High performance (NVIDIA): '" + (cur ?? "not set") + "' -> '" + data + "'");
+                if (DryLogged.Add(path)) Log.Info("[DRYRUN] Would set the Windows graphics preference of " + name + " to High performance (" + Gpu + "): '" + (cur ?? "not set") + "' -> '" + data + "'");
                 Checked.Add(path);
                 Raise("Dry run: would set High performance for " + Path.GetFileName(path) + ".");
                 return;
@@ -191,8 +193,8 @@ namespace RogControl.Services
             Save(rec);
             using (var k = Registry.CurrentUser.CreateSubKey(KeyPath)) k.SetValue(name, data, RegistryValueKind.String);
             Checked.Add(path);
-            Log.Info("Windows graphics preference of " + name + " set to High performance (NVIDIA): '" + (cur ?? "not set") + "' -> '" + data + "'. It counts from the game's next start.");
-            Raise(Path.GetFileName(path) + " set to High performance (NVIDIA); it counts from the game's next start.");
+            Log.Info("Windows graphics preference of " + name + " set to High performance (" + Gpu + "): '" + (cur ?? "not set") + "' -> '" + data + "'. It counts from the game's next start.");
+            Raise(Path.GetFileName(path) + " set to High performance (" + Gpu + "); it counts from the game's next start.");
         }
 
         // Puts back the values from before RogControl's writes. Allowed in dry run (undoes RogControl's own write; logged).

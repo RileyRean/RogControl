@@ -17,7 +17,9 @@ namespace RogControl.Services
         public sealed class Item
         {
             public readonly string Sub, Setting;
-            public Item(string sub, string setting) { Sub = sub; Setting = setting; }
+            // Only for settings PowerNative does not know by name.
+            public readonly string Id;
+            public Item(string sub, string setting, string id = null) { Sub = sub; Setting = setting; Id = id; }
         }
 
         public static readonly Item LinkState = new Item("SUB_PCIEXPRESS", "ASPM");                 // 0 off, 1 moderate, 2 maximum savings
@@ -30,13 +32,20 @@ namespace RogControl.Services
         public static readonly Item[] MaxClock = { new Item("SUB_PROCESSOR", "PROCFREQMAX"), new Item("SUB_PROCESSOR", "PROCFREQMAX1") }; // MHz, 0 no limit
         public static readonly Item[] MinCores = { new Item("SUB_PROCESSOR", "CPMINCORES"), new Item("SUB_PROCESSOR", "CPMINCORES1") };   // % never parked
         public static readonly Item[] MaxCores = { new Item("SUB_PROCESSOR", "CPMAXCORES"), new Item("SUB_PROCESSOR", "CPMAXCORES1") };   // % used at most
-        static Item[] CpuItems { get { return MaxClock.Concat(MinCores).Concat(MaxCores).ToArray(); } }
+        // The CPU cap of PowerManager for the faster kind of cores (processor power efficiency class 1); the first kind has
+        // PROCTHROTTLEMAX and PERFEPP. Ids: Microsoft, 'Processor power management options'.
+        public static readonly Item MaxState1 = new Item("SUB_PROCESSOR", "PROCTHROTTLEMAX1", "bc5038f7-23e0-4960-96da-33abaf5935ed"); // %
+        public static readonly Item Epp1 = new Item("SUB_PROCESSOR", "PERFEPP1", "36687f9e-e3a5-4dbf-b1dc-15eb381c6864");              // 0 performance .. 100 efficiency
+        static Item[] CpuItems { get { return MaxClock.Concat(MinCores).Concat(MaxCores).Concat(new[] { MaxState1, Epp1 }).ToArray(); } }
+
+        // Performance and efficiency cores in one processor.
+        public static bool TwoKinds { get { return CpuTopology.Cores.Select(c => c.Kind).Distinct().Count() > 1; } }
 
         static readonly object Gate = new object();
         static string FilePath { get { return Path.Combine(Log.Dir, "windows-power-original.json"); } }
 
         // {plugged in, battery} or null.
-        public static int[] Read(Item i) { return PowerNative.Read("SCHEME_CURRENT", i.Sub, i.Setting); }
+        public static int[] Read(Item i) { return PowerNative.Read("SCHEME_CURRENT", i.Sub, i.Id ?? i.Setting); }
 
         // Key: "<plan> <setting>", value {plugged in, battery}.
         static Dictionary<string, int[]> Load()
@@ -59,7 +68,7 @@ namespace RogControl.Services
             {
                 if (!x.v.HasValue) continue;
                 string o;
-                int c = Proc.Run("powercfg", x.verb + " " + plan + " " + PowerNative.Id(i.Sub) + " " + PowerNative.Id(i.Setting) + " " + x.v.Value, out o);
+                int c = Proc.Run("powercfg", x.verb + " " + plan + " " + PowerNative.Id(i.Sub) + " " + (i.Id ?? PowerNative.Id(i.Setting)) + " " + x.v.Value, out o);
                 if (c != 0) { ok = false; Log.Warn("powercfg " + x.verb + " " + i.Setting + " failed (" + c + "): " + o); }
             }
             string a;
@@ -90,14 +99,18 @@ namespace RogControl.Services
         // Sets a limit of a power mode for plugged in and battery; 0 puts the user's own value back if RogControl changed it.
         public static void Keep(Item[] pair, int value)
         {
-            bool twoKinds = CpuTopology.Cores.Select(c => c.Kind).Distinct().Count() > 1;
-            foreach (var i in pair.Take(twoKinds ? 2 : 1))
-            {
-                if (value <= 0) { if (Changed(i)) Restore(i); continue; }
-                var now = Read(i);
-                if (now == null) { Log.Debug("Windows does not report " + i.Setting + ", so it is not changed"); continue; }
-                if (now[0] != value || now[1] != value) Write(i, value, value);
-            }
+            foreach (var i in pair.Take(TwoKinds ? 2 : 1)) Keep(i, value <= 0 ? (int?)null : value);
+        }
+
+        // The same for a setting only processors with two kinds of cores have.
+        public static void KeepFast(Item i, int? value) { Keep(i, TwoKinds ? value : null); }
+
+        static void Keep(Item i, int? value)
+        {
+            if (!value.HasValue) { if (Changed(i)) Restore(i); return; }
+            var now = Read(i);
+            if (now == null) { Log.Debug("Windows does not report " + i.Setting + ", so it is not changed"); return; }
+            if (now[0] != value || now[1] != value) Write(i, value, value);
         }
 
         public static bool CpuChanged { get { return CpuItems.Any(Changed); } }

@@ -37,11 +37,12 @@ namespace RogControl
                 Ui.Title("CPU boost: what each choice does"),
                 _intro,
                 Explained(),
-                Ui.Note("In short: Disabled for silence, Enabled for everyday, Aggressive for games. The two efficient choices do the same as Enabled and Aggressive on a current Ryzen."),
+                Ui.Note(RyzenSmu.IsAmd() ? "In short: Disabled for silence, Enabled for everyday, Aggressive for games. The two efficient choices do the same as Enabled and Aggressive on a current Ryzen."
+                    : "In short: Disabled for silence, Enabled for everyday, Aggressive for games. The two efficient choices do the same as Enabled and Aggressive on a current processor."),
                 Ui.Advanced(Ui.Stack(
                     Measured(),
                     Ui.Note("ROG Zephyrus G16 with a Ryzen AI 9 HX 370, Cinebench 2024 with all cores, in Turbo. The four choices with boost are equal here: their differences are as small as those between two runs. Your processor gives other numbers: compare below. Source: techonramen.com, 2026.")),
-                    "Measured on another ROG laptop"),
+                    PcInfo.Asus == Support.No ? "Measured on a gaming laptop" : "Measured on another ROG laptop"),
                 Ui.Section("On this PC"),
                 Ui.Note("Runs the same load with every choice, one after the other, and shows what your processor really does."),
                 PcInfo.Desktop ? null : Ui.Note("The charger must be plugged in."),
