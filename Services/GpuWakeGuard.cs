@@ -30,7 +30,8 @@ namespace RogControl.Services
         }
 
         static Engine _e;
-        static int _watching;
+        // Counts the wakes: a newer one ends the watch of the one before.
+        static int _wakes;
         static readonly object ProbeGate = new object();
         static Task<bool?> _probe;
         public static event Action Changed;
@@ -63,7 +64,7 @@ namespace RogControl.Services
         public static void Init(Engine e)
         {
             _e = e;
-            e.Resumed += () => { if (e.Settings.GpuWakeGuard) Task.Run(() => WatchAfterWake()); };
+            e.Resumed += () => { int wake = Interlocked.Increment(ref _wakes); if (e.Settings.GpuWakeGuard) Task.Run(() => WatchAfterWake(wake)); };
             Task.Run(() =>
             {
                 // A little later, so the tray icon exists for the message.
@@ -86,42 +87,58 @@ namespace RogControl.Services
 
         // ---------- 1. after a wake ----------
 
-        static void WatchAfterWake()
+        // Seconds since Windows started without the time asleep, so the limits of the watch do not run out during a second sleep.
+        static double AwakeSeconds()
         {
-            if (Interlocked.Exchange(ref _watching, 1) == 1) return;
+            ulong t;
+            return QueryUnbiasedInterruptTime(out t) ? t / 1e7 : Environment.TickCount64 / 1000.0;
+        }
+
+        [DllImport("kernel32.dll")]
+        static extern bool QueryUnbiasedInterruptTime(out ulong time);
+
+        static void WatchAfterWake(int wake)
+        {
             try
             {
                 string why;
                 if (!InUltimate(out why)) return;
-                var start = DateTime.UtcNow;
-                int good = 0;
-                string lastProblem = "";
                 Raise("Watching the NVIDIA GPU after the wake...");
-                while (DateTime.UtcNow - start < TimeSpan.FromSeconds(90))
+                double start = AwakeSeconds();
+                var watch = new WakeWatch();
+                while (true)
                 {
+                    long clock = Environment.TickCount64;
+                    double awake = AwakeSeconds();
                     Thread.Sleep(3000);
+                    // A newer wake has its own watch.
+                    if (wake != Volatile.Read(ref _wakes)) return;
+                    bool slept = Environment.TickCount64 - clock > 30000;
                     string problem = Problem();
-                    if (problem == null)
+                    if (wake != Volatile.Read(ref _wakes)) return;
+                    // Asleep during this round, and Windows has not reported the wake yet: the probe says nothing, start again.
+                    if (slept || (Environment.TickCount64 - clock) / 1000.0 - (AwakeSeconds() - awake) > 5)
                     {
-                        if (++good >= 2)
-                        {
-                            Log.Info("GPU wake guard: the NVIDIA GPU woke up normally (" + (int)(DateTime.UtcNow - start).TotalSeconds + " s)");
-                            Raise("The NVIDIA GPU woke up normally at " + DateTime.Now.ToString("HH:mm") + ".");
-                            return;
-                        }
+                        start = AwakeSeconds();
+                        watch = new WakeWatch();
                         continue;
                     }
-                    good = 0;
-                    lastProblem = problem;
-                    // The driver gets 60 s to come back; a basic display driver on the main screen is final at once after 20 s.
-                    double secs = (DateTime.UtcNow - start).TotalSeconds;
-                    if (secs >= 60 || (secs >= 20 && problem.Contains("basic display"))) break;
+                    double secs = AwakeSeconds() - start;
+                    var state = watch.Next(secs, problem);
+                    if (state == WakeState.Healthy)
+                    {
+                        Log.Info("GPU wake guard: the NVIDIA GPU woke up normally (" + (int)secs + " s)");
+                        Raise("The NVIDIA GPU woke up normally at " + DateTime.Now.ToString("HH:mm") + ".");
+                        return;
+                    }
+                    if (state == WakeState.Failed)
+                    {
+                        Fallback("after waking from sleep the NVIDIA GPU " + problem, true);
+                        return;
+                    }
                 }
-                if (lastProblem.Length == 0) return;
-                Fallback("after waking from sleep the NVIDIA GPU " + lastProblem, true);
             }
             catch (Exception ex) { Log.Warn("GPU wake guard: watch failed: " + ex.Message); }
-            finally { Volatile.Write(ref _watching, 0); }
         }
 
         // Null when the NVIDIA GPU answers and drives the main display, otherwise what is wrong.
@@ -198,7 +215,7 @@ namespace RogControl.Services
         const int AttachedToDesktop = 0x1;
 
         // True when an adapter attached to the desktop (driving an active screen) is the NVIDIA GPU.
-        static bool NvidiaDrivesAScreen()
+        internal static bool NvidiaDrivesAScreen()
         {
             for (uint i = 0; i < 16; i++)
             {
@@ -237,7 +254,7 @@ namespace RogControl.Services
         static string Iso(DateTime utc) { return utc.ToString("yyyy-MM-ddTHH:mm:ss.000Z", CultureInfo.InvariantCulture); }
 
         // True when the System log has an event of this provider (and event ids, written as an XPath tail) in the time span.
-        static bool Any(DateTime fromUtc, DateTime toUtc, string provider, string ids)
+        internal static bool Any(DateTime fromUtc, DateTime toUtc, string provider, string ids)
         {
             string q = "*[System[Provider[@Name='" + provider + "']" + (ids != null ? " and (EventID=" + ids + ")" : " and (Level=1 or Level=2 or Level=3)")
                 + " and TimeCreated[@SystemTime>='" + Iso(fromUtc) + "' and @SystemTime<='" + Iso(toUtc) + "']]]";
@@ -275,7 +292,7 @@ namespace RogControl.Services
             }
             else
             {
-                int r = _e.Acpi.DeviceSet(AsusAcpi.DEV_GPU_MUX, 1);
+                int r = MuxSwitch.Set(_e.Acpi, 1);
                 rec.Switched = r == 1;
                 Log.Warn("GPU wake guard: " + reason + ". GPU mode set to Standard for the next start (firmware answered " + r + ").");
                 text = rec.Switched
@@ -294,6 +311,110 @@ namespace RogControl.Services
             Save(rec);
             Raise(text);
             TrayService.Notify("NVIDIA GPU did not wake up", text);
+        }
+    }
+
+    // Every write of the GPU mode (MUX) and every 'NVIDIA GPU off' (Eco) goes through here, one at a time. An accepted MUX
+    // change is used at the next restart. Until then Eco must stay out: after 'Standard' the laptop screen still hangs on the
+    // NVIDIA GPU although the firmware may already report Standard, and after 'Ultimate' the restart would come up on a GPU
+    // that is off. The change is kept in mux-changed.json, so it also counts after RogControl was restarted; when it is over
+    // says PowerRules.MuxWaits. Switching Eco off (NVIDIA GPU on) does not go through here and is always allowed.
+    public static class MuxSwitch
+    {
+        // Answer of Set: Ultimate was not sent, because the NVIDIA GPU is off.
+        public const int EcoIsOn = -1000;
+
+        public sealed class Note
+        {
+            public DateTime BootUtc { get; set; }
+            public DateTime AtUtc { get; set; }
+            public int Mux { get; set; }
+        }
+
+        static readonly object Gate = new object();
+        static Note _note;
+        static bool _read;
+
+        static string FilePath { get { return Path.Combine(Log.Dir, "mux-changed.json"); } }
+
+        // 0 Ultimate, 1 Standard. Returns the firmware's answer (1 = accepted). The caller checks dry run.
+        public static int Set(AsusAcpi acpi, int mux)
+        {
+            lock (Gate)
+            {
+                if (mux == 0 && acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1) return EcoIsOn;
+                int r = acpi.DeviceSet(AsusAcpi.DEV_GPU_MUX, mux);
+                if (r != 1) return r;
+                _read = true;
+                _note = new Note { BootUtc = TuningGuard.BootUtc, AtUtc = DateTime.UtcNow, Mux = mux };
+                try { ConfigService.WriteAtomic(FilePath, JsonSerializer.Serialize(_note)); }
+                catch (Exception ex) { Log.Warn("The GPU mode change could not be noted (" + ex.Message + "): restart Windows before RogControl is started again"); }
+                return r;
+            }
+        }
+
+        // Why Eco must not be sent now, or null.
+        public static string EcoRefused(AsusAcpi acpi)
+        {
+            lock (Gate)
+            {
+                int mux = acpi.DeviceGet(AsusAcpi.DEV_GPU_MUX);
+                if (mux == int.MinValue) return "the firmware does not say which GPU drives the laptop screen";
+                if (mux == 0) return "the GPU is in Ultimate mode (MUX), where the NVIDIA GPU drives the screen and cannot be switched off";
+                return Waits(mux) ? "the GPU mode (MUX) was changed and Windows has not been restarted since. Choose Restart, not Shut down" : null;
+            }
+        }
+
+        // Says that RogControl switched the NVIDIA GPU off, so the next start switches it on again after a crash.
+        static string EcoPath { get { return Path.Combine(Log.Dir, "eco-on.txt"); } }
+
+        public static bool EcoNoted { get { return File.Exists(EcoPath); } }
+
+        // The NVIDIA GPU is on again (PowerManager.DgpuOff).
+        public static void EcoOver()
+        {
+            try { if (File.Exists(EcoPath)) File.Delete(EcoPath); }
+            catch (Exception ex) { Log.Warn("The note about Eco was not deleted: " + ex.Message); }
+        }
+
+        // The last check and the write in one step. refused: why nothing was sent, or null.
+        public static int EcoOn(AsusAcpi acpi, out string refused)
+        {
+            lock (Gate)
+            {
+                refused = EcoRefused(acpi);
+                if (refused != null) return 0;
+                // Before the write, so a crash between the two cannot leave the GPU off for good.
+                try { ConfigService.WriteAtomic(EcoPath, DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)); }
+                catch (Exception ex) { refused = "it could not be noted for the next start (" + ex.Message + ")"; return 0; }
+                int r = acpi.DeviceSet(AsusAcpi.DEV_GPU_ECO, 1);
+                if (r != 1 && !PowerRules.EcoNoteStays(r, acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO))) EcoOver();
+                return r;
+            }
+        }
+
+        static bool Waits(int muxNow)
+        {
+            if (!_read)
+            {
+                _read = true;
+                if (File.Exists(FilePath))
+                {
+                    try { _note = JsonSerializer.Deserialize<Note>(File.ReadAllText(FilePath)); }
+                    catch (Exception ex) { Log.Warn("The note about the last GPU mode change is not readable: " + ex.Message); }
+                    // Not readable: a change of unknown direction at the time the file was written.
+                    if (_note == null) { var t = File.GetLastWriteTimeUtc(FilePath); _note = new Note { BootUtc = t, AtUtc = t, Mux = -1 }; }
+                }
+            }
+            if (_note == null) return false;
+            // Kernel-Boot 27 is written at every start, also after Fast Startup and hibernation.
+            bool poweredOff = GpuWakeGuard.Any(_note.AtUtc, DateTime.UtcNow, "Microsoft-Windows-Kernel-Boot", "27");
+            // Only the way to Standard can be seen on the screens: in Ultimate mode Eco is refused anyway.
+            bool switched = _note.Mux == 1 && muxNow == 1 && !GpuWakeGuard.NvidiaDrivesAScreen();
+            if (PowerRules.MuxWaits(_note.BootUtc, _note.AtUtc, TuningGuard.BootUtc, TimeSpan.FromMilliseconds(Environment.TickCount64), poweredOff, switched)) return true;
+            _note = null;
+            try { File.Delete(FilePath); } catch (Exception ex) { Log.Debug("mux-changed.json not deleted: " + ex.Message); }
+            return false;
         }
     }
 }

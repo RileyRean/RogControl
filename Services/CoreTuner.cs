@@ -45,6 +45,8 @@ namespace RogControl.Services
         public static string JobName = "";
         // The job the Status belongs to (kept after the job ended), so each card shows only its own messages.
         public static string LastJob = "";
+        // The Curve Optimizer test or its comparison runs: they send the values and put the user's back.
+        public static bool TuneRunning { get { return Active && JobName.StartsWith("Curve"); } }
         public static bool LastJobIsTune { get { return LastJob.StartsWith("Curve"); } }
         public static TestResults Results = new TestResults();
         public static event Action Changed;
@@ -73,6 +75,7 @@ namespace RogControl.Services
         public static void Init(Engine e)
         {
             _e = e;
+            TuningGuard.GuardOn = () => e.Settings.UvCrashGuard;
             string yc = YCruncherDownload.Repoint(e.Settings.YCruncherExe);
             if (yc != e.Settings.YCruncherExe) { e.Settings.YCruncherExe = yc; ConfigService.Save(e.Settings); }
             try { if (File.Exists(FilePath)) Results = JsonSerializer.Deserialize<TestResults>(File.ReadAllText(FilePath), Json) ?? new TestResults(); }
@@ -144,12 +147,23 @@ namespace RogControl.Services
             {
                 try
                 {
-                    string r = UndervoltService.SendVector(CpuTopology.Cores.Select(c => 0).ToList(), s);
+                    string r = SendRetrying(CpuTopology.Cores.Select(c => 0).ToList(), s);
                     if (r == null) Log.Info((dry ? "[DRYRUN] " : "") + "CPU test: RogControl ended during a Curve Optimizer step; every core was set back to 0" + (dry ? " (undoing RogControl's own write, allowed in dry run)." : "."));
                     else Log.Warn("CPU test: the Curve Optimizer could not be set back to 0 after the interrupted step (" + r + "). Restart the PC to clear the test values.");
                 }
                 catch (Exception ex) { Log.Warn("CPU test: setting the Curve Optimizer back to 0 failed: " + ex.Message); }
             });
+        }
+
+        // A sensor tool holding the PCI bus makes a write fail as busy; the values under test must not stay active.
+        static string SendRetrying(List<int> vals, AppSettings s)
+        {
+            for (int i = 1; ; i++)
+            {
+                string r = UndervoltService.SendVector(vals, s);
+                if (r == null || i == 4) return r;
+                Thread.Sleep(500);
+            }
         }
 
         static void Run(string name, Action<CancellationToken> body)
@@ -222,6 +236,8 @@ namespace RogControl.Services
                 // the lid or the power button) or stood still: the step did not run its full time, so it must not count as passed.
                 double gap = (DateTime.UtcNow - before).TotalSeconds;
                 if (gap > 30) throw new Exception("the PC was asleep or stood still for " + gap.ToString("0") + " s, so the test did not run its full time");
+                // A shorter pause is made up for.
+                if (gap > 1) end = end.AddSeconds(gap);
                 if (check != null)
                 {
                     string err = check();
@@ -347,12 +363,20 @@ namespace RogControl.Services
 
         // ---------- Curve Optimizer tester ----------
 
-        // What blocks a Curve Optimizer test, or null. With a session, also checks that its lowest value is still allowed.
-        public static string CannotTune(AppSettings s, TuneSession t = null)
+        // The switches a Curve Optimizer test needs, also during a step.
+        static string SwitchedOff(AppSettings s)
         {
             if (s.DryRun) return "Dry run is on: the test has to send Curve Optimizer values. Turn dry run off first.";
             if (!s.UvAck) return "Tick the undervolt risk box in Tuning, Processor first.";
             if (!s.UvCrashGuard) return "Turn the crash guard on (Tuning, Safety) first: it keeps a crashing value from being applied again at the next start.";
+            return null;
+        }
+
+        // What blocks a Curve Optimizer test, or null. With a session, also checks that its lowest value is still allowed.
+        public static string CannotTune(AppSettings s, TuneSession t = null)
+        {
+            string off = SwitchedOff(s);
+            if (off != null) return off;
             // A crash the test itself caused is confirmed by Continue (which clears the crash guard); any other suspected crash
             // must be checked and confirmed by the user first.
             if (TuningGuard.SuspectedCrash && !(t != null && t.WaitingAfterCrash))
@@ -428,26 +452,29 @@ namespace RogControl.Services
 
         static List<int> Vector(TuneSession t, int testCore, int testValue)
         {
-            return t.Cores.OrderBy(c => c.Core).Select(c => c.Core == testCore ? testValue : c.Done ? (c.Final ?? 0) : c.Stable).ToList();
+            return t.Cores.OrderBy(c => c.Core).Select(c => c.Core == testCore ? testValue : TuneRules.Resting(t, c)).ToList();
         }
 
         // Puts the values back when a session stops: the user's own settings if they were applied in this session, otherwise 0.
+        // Always 0 in dry run, where only undoing RogControl's own writes is allowed.
         static void RestoreUserValues()
         {
             var s = _e.Settings;
             var user = UndervoltService.UserVector;
-            var vals = user != null && user.Count == CpuTopology.Cores.Count && s.UvAck ? user.ToList() : CpuTopology.Cores.Select(c => 0).ToList();
+            bool dry = s.DryRun;
+            var vals = user != null && user.Count == CpuTopology.Cores.Count && s.UvAck && !dry ? user.ToList() : CpuTopology.Cores.Select(c => 0).ToList();
             // SendVector refuses values outside the allowed range (the extended range may have been switched off): 0 then.
             if (vals.Any(v => v > 0 || v < s.UvFloor)) vals = CpuTopology.Cores.Select(c => 0).ToList();
-            // A sensor tool holding the PCI bus makes a write fail as busy; the values under test must not stay active.
-            string r = null;
-            for (int i = 0; i < 4; i++)
+            string r = SendRetrying(vals, s);
+            if (r != null && vals.Any(v => v != 0))
             {
-                r = UndervoltService.SendVector(vals, s);
-                if (r == null) break;
-                Thread.Sleep(500);
+                Log.Warn("CPU test: your Curve Optimizer values could not be put back (" + r + "); every core goes to 0 instead.");
+                vals = vals.Select(v => 0).ToList();
+                r = SendRetrying(vals, s);
             }
-            if (r == null) Log.Info("CPU test: Curve Optimizer set back to " + string.Join(" ", vals));
+            // So the window and the next test do not take the older values for the ones in use.
+            if (r == null && user != null) UndervoltService.UserVector = vals;
+            if (r == null) Log.Info((dry ? "[DRYRUN] " : "") + "CPU test: Curve Optimizer set back to " + string.Join(" ", vals));
             // While test values may still be on the CPU, a crash keeps counting as one of the test.
             if (r == null) TuningGuard.Testing("");
             else Log.Warn("CPU test: Curve Optimizer NOT fully set back to " + string.Join(" ", vals) + " (" + r + "). The test values stay active until the PC restarts or the undervolt is applied again.");
@@ -489,7 +516,7 @@ namespace RogControl.Services
                             {
                                 // At the lowest value: done once a test passed there; a start value at the floor is tested first.
                                 if (c.Stable <= t.Floor && c.PassedAt == c.Stable) { c.Done = true; c.Final = c.Stable; c.ReachedFloor = true; c.Last = "reached the lowest value to try (" + t.Floor + ") without an error - can be tested lower"; Save(); continue; }
-                                value = c.Stable <= t.Floor ? t.Floor : Math.Max(t.Floor, c.Stable - Math.Max(1, c.Step));
+                                value = TuneRules.NextValue(t, c);
                                 // Never test a value that failed (or a lower one) again: the refinement ends below the last passed value.
                                 if (c.FailedAt.HasValue && value <= c.FailedAt.Value)
                                 {
@@ -637,7 +664,7 @@ namespace RogControl.Services
                 {
                     string e = load.Check();
                     if (e != null) return e;
-                    TooHot();
+                    MustStop();
                     if ((DateTime.UtcNow - lastWhea).TotalSeconds >= 20)
                     {
                         lastWhea = DateTime.UtcNow;
@@ -653,7 +680,7 @@ namespace RogControl.Services
                     if (final)
                     {
                         load.Dispose();
-                        at = WorkMs(cpu, () => TooHot(), token);
+                        at = WorkMs(cpu, MustStop, token);
                     }
                 }
                 catch (LoadError le) { return le.Message; }
@@ -662,7 +689,7 @@ namespace RogControl.Services
                 // The same work at 0 right after it, while the core is just as warm.
                 string r0 = UndervoltService.SendVector(CpuTopology.Cores.Select(x => 0).ToList(), _e.Settings);
                 if (r0 != null) throw new Exception("the Curve Optimizer could not be set: " + r0);
-                try { gain = TuneRules.Gain(WorkMs(cpu, () => TooHot(), token), at); }
+                try { gain = TuneRules.Gain(WorkMs(cpu, MustStop, token), at); }
                 catch (LoadError le) { throw new Exception("the core failed at 0, its factory setting: " + le.Message); }
                 return null;
             }
@@ -671,6 +698,14 @@ namespace RogControl.Services
 
         // Off the UI thread: the first call may open the driver.
         static int StopAt() { return IntelCpu.IsIntel() ? TestHeat.StopAt(true, IntelCpu.Shared.TjMax) : TestHeat.Stop; }
+
+        // During a step: a switch the test needs was turned off, or it got too hot. Continue tests this value again.
+        static string MustStop()
+        {
+            string off = SwitchedOff(_e.Settings);
+            if (off != null) throw new Exception("stopped during the step: " + off);
+            return TooHot();
+        }
 
         // Too hot is not an error of the value under test: stops the whole test (Continue tests this value again).
         static string TooHot()
@@ -701,28 +736,25 @@ namespace RogControl.Services
             return "Windows logged a WHEA hardware error" + (m.Success ? " (event " + m.Groups[1].Value + ")" : "");
         }
 
-        // Puts the results into the Curve Optimizer settings (per core). Values that failed even at the start stay as they were.
+        // Puts the results into the Curve Optimizer settings (per core). A core that failed even at its start value gets 0.
         public static string UseResults()
         {
             var t = Results.Tune;
             if (t == null) return "There are no results yet.";
             var s = _e.Settings;
             var vals = UndervoltService.Planned(s);
-            int used = 0;
             foreach (var c in t.Cores)
             {
-                // A core the test did not finish gets its last passed value plus the safety margin, like a finished one.
-                int? v = c.Final ?? (c.Done ? (int?)null : Math.Min(0, c.Stable + t.Margin));
-                if (!v.HasValue || c.Core >= vals.Count) continue;
-                vals[c.Core] = v.Value;
-                used++;
+                int? v = TuneRules.Usable(t, c);
+                if (v.HasValue && c.Core < vals.Count) vals[c.Core] = v.Value;
             }
+            var failed = t.Cores.Where(c => c.Done && !c.Final.HasValue).OrderBy(c => c.Core).Select(c => c.Core + 1).ToList();
             s.UvPerCore = true;
             s.UvCoreOffsets = vals;
             if (vals.Min() < s.UvMin) s.UvMin = vals.Min();
             _e.SettingsChanged();
             Log.Info("CPU test results used as the per-core Curve Optimizer settings: " + string.Join(" ", vals));
-            return "Per-core values " + string.Join(" ", vals) + " are now the Curve Optimizer settings (Tuning, Processor). They are not sent yet: press 'Send now' there. Leave 'Apply automatically at start' off until they have run stable for a while.";
+            return "Per-core values " + string.Join(" ", vals) + " are now the Curve Optimizer settings (Tuning, Processor). " + (failed.Count > 0 ? "Failed even at the start value and therefore set to 0: core " + string.Join(", ", failed) + ". " : "") + "They are not sent yet: press 'Send now' there. Leave 'Apply automatically at start' off until they have run stable for a while.";
         }
 
         // Cores that reached the lowest value without an error: test them further, down to a new lowest value.

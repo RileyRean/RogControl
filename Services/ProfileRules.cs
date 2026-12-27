@@ -1,10 +1,37 @@
 using System;
+using System.Collections.Generic;
+using RogControl.Models;
 
 namespace RogControl.Services
 {
-    // Profiles from another PC: which values belong to the hardware they were saved on. Pure, so the tests cover it.
+    // Which settings a profile may set. Without files or windows, so the tests can load a hostile profile (ProfileRulesTests).
     public static class ProfileRules
     {
+        // Values that belong to this PC or are safety switches: they never come from a profile.
+        public static readonly IReadOnlySet<string> Kept = new HashSet<string>(StringComparer.Ordinal)
+        {
+            "SettingsVersion", "DryRun", "UvAck", "UvExtendedRange", "ChargeBypassTest", "StartWithWindows",
+            "UpdateMode", "UpdateEvery", "UpdateUnit", "UpdateAutoInstall", "UpdateRepo", "UpdateToken", "UpdateLastCheck",
+            "LastCalibration", "ActiveProfile", "PrereqAutoUpdate",
+            // Programs the elevated app starts and the firmware device the charge limit is written to: never from a profile.
+            "YCruncherExe", "CpuTuneLoad", "AsusBatteryLimitDeviceId", "SteamPath", "ExtraGameFolders",
+            // Start-up safety for undervolt and power limits: a profile can never switch off the crash guard or the delay.
+            "UvCrashGuard", "UvStartDelayMinutes", "GpuCurveAck", "GpuClockAck", "Language", "IgpuMemory",
+            // Laptops of other makers: the tick that anything may be sent, and what the battery limit is set to.
+            "MakerControl", "MakerBatteryLimit"
+        };
+
+        // Copies the values of a profile over the settings in use, except the ones above. The caller normalizes them.
+        // other: the profile is from another PC, so what fits only that hardware stays as it is here.
+        public static void Copy(AppSettings profile, AppSettings current, bool other)
+        {
+            foreach (var p in typeof(AppSettings).GetProperties())
+            {
+                if (!p.CanWrite || !p.CanRead || Kept.Contains(p.Name) || (other && OnlyThatPc(p.Name))) continue;
+                p.SetValue(current, p.GetValue(profile));
+            }
+        }
+
         // Another PC when maker, model or processor differ. A value the file or this PC does not have proves nothing, so a file
         // without them (every profile before they were stored) counts as this PC's.
         public static bool OtherPc(string maker, string model, string cpu, string myMaker, string myModel, string myCpu)

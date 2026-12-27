@@ -32,7 +32,7 @@ namespace RogControl.Services
         // What the laptop said right after the last mode was sent, -1 = it does not say.
         int _afterMode = None;
         bool _modeTouched, _fansAgain, _keepStatus;
-        DateTime _modeAt, _modeRetry, _fansAt, _limitRetry;
+        DateTime _modeAt, _modeRetry, _undoRetry, _fansAt, _limitRetry;
 
         public MakerControl() : this(() => DateTime.UtcNow) { }
         public MakerControl(Func<DateTime> now) { _now = now; }
@@ -85,7 +85,7 @@ namespace RogControl.Services
         public int BatteryLimitNow() { lock (_gate) return Laptop == null || Laptop.BatteryLimits.Length == 0 ? -1 : Laptop.ReadBatteryLimit(); }
 
         // After sleep or a changed dry run: send everything once more.
-        public void Again() { lock (_gate) { _sentMode = _dryMode = _sentLimit = _dryLimit = None; _modeRetry = _limitRetry = DateTime.MinValue; _fansAgain = FullFansOn; } }
+        public void Again() { lock (_gate) { _sentMode = _dryMode = _sentLimit = _dryLimit = None; _modeRetry = _undoRetry = _limitRetry = DateTime.MinValue; _fansAgain = FullFansOn; } }
 
         // want: the power mode RogControl is in, null while that is being decided. managed: RogControl sets power modes at all.
         public void Tick(MakerMode? want, bool managed, bool onAc, AppSettings s, bool dry)
@@ -94,7 +94,7 @@ namespace RogControl.Services
             {
                 if (Laptop == null) return;
                 bool follow = s.MakerControl && s.MakerModeFollow && managed && Laptop.HasModes;
-                if (!follow || dry) UndoMode();
+                if ((!follow || dry) && _now() >= _undoRetry) UndoMode();
                 if (!follow) _dryMode = None;
                 if (!s.MakerControl || dry) UndoFans();
                 if (follow && want.HasValue) Mode(want.Value, onAc, dry);
@@ -152,24 +152,34 @@ namespace RogControl.Services
                 return true;
             }
             ModeStatus = "";
-            _modeTouched = false;
+            _undoRetry = DateTime.MinValue;
             // Changed since with the laptop's key or the maker's own app: that choice stays.
             int now = Laptop.ReadMode();
             if (now >= 0 && _afterMode >= 0 && now != _afterMode)
             {
+                _modeTouched = false;
                 Log.Info(Laptop.Brand + " power mode was changed outside RogControl since, so it stays as it is");
                 return true;
             }
             // Back to exactly the mode found first if the laptop takes it, otherwise Balanced.
             bool known = Laptop.CanRestore(_firstMode);
-            bool ok = Laptop.WriteMode(known ? _firstMode : Laptop.ModeFor(MakerMode.Balanced));
+            int balanced = Laptop.ModeFor(MakerMode.Balanced), mode = known ? _firstMode : balanced;
+            bool ok = Laptop.WriteMode(mode) || Laptop.ReadMode() == mode;
             Log.Info(Laptop.Brand + " power mode put back to " + (known ? "the one before (" + _firstMode + ")" : "balanced") + (ok ? "" : ": not accepted by the laptop"));
+            _modeTouched = !ok;
             if (ok) return true;
-            // Some modes are refused on battery, for example.
-            bool balanced = known && Laptop.WriteMode(Laptop.ModeFor(MakerMode.Balanced));
-            if (balanced) Log.Info(Laptop.Brand + " power mode set to balanced instead");
-            ModeStatus = balanced ? "The laptop did not take its earlier mode back, so its balanced mode is set." : "The laptop did not accept the power mode.";
             _keepStatus = true;
+            // Some modes are refused on battery, for example.
+            if (known && mode != balanced && (Laptop.WriteMode(balanced) || Laptop.ReadMode() == balanced))
+            {
+                _modeTouched = false;
+                Log.Info(Laptop.Brand + " power mode set to balanced instead");
+                ModeStatus = "The laptop did not take its earlier mode back, so its balanced mode is set.";
+                return false;
+            }
+            // Still RogControl's mode, so a later tick, the button or the exit tries again.
+            _undoRetry = _now().AddMinutes(RetryMinutes);
+            ModeStatus = "The laptop did not take its own power mode back yet. RogControl tries again; restarting the laptop also helps.";
             return false;
         }
 

@@ -86,5 +86,11 @@ namespace RogControl.Services
             if (cpuLimits != Support.No || a) l.Add("power limits already sent (they reset at the next restart)");
             return "Not touched: " + string.Join(", ", l) + ".";
         }
+
+        public static string StillWorking(Support asus, Support nvidia)
+        {
+            bool a = asus != Support.No;
+            return "Still working, because they have their own switches: " + (a && nvidia != Support.No ? "NVIDIA wake fallback, " : "") + "display colour" + (a ? ", function keys" : "") + " and Win key lock.";
+        }
     }
 }

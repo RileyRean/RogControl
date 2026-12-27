@@ -56,6 +56,14 @@ namespace RogControl.Services
             public long Size;
         }
 
+        // Set by MainWindow. Asked again after each download: the user can switch dry run on while one runs.
+        public static Func<bool> DryRunOn;
+
+        static void StopInDryRun()
+        {
+            if (DryRunOn != null && DryRunOn()) throw new InvalidOperationException("Dry run was switched on, so y-cruncher was not installed.");
+        }
+
         // Returns the path of the binary chosen for this CPU. Throws with a readable message when something fails.
         public static async Task<string> Run(Action<string> progress, CancellationToken token)
         {
@@ -70,6 +78,7 @@ namespace RogControl.Services
                 return existing;
             }
 
+            StopInDryRun();
             SecureFolder.Secure(Dir);
             string zip = InDir(name + ".zip.part");
             try
@@ -100,10 +109,13 @@ namespace RogControl.Services
                 if (!string.Equals(sha, rel.Sha256, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("The download does not match the checksum GitHub publishes for it (SHA-256 " + sha + "), so it was deleted.");
 
+                StopInDryRun();
                 progress("Unpacking...");
                 string tmp = InDir(name + ".tmp");
                 if (Directory.Exists(tmp)) Directory.Delete(tmp, true);
                 ZipFile.ExtractToDirectory(zip, tmp);
+                try { StopInDryRun(); }
+                catch { Directory.Delete(tmp, true); throw; }
                 if (Directory.Exists(root)) Directory.Delete(root, true);
                 Directory.Move(tmp, root);
             }

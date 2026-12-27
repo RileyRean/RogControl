@@ -4,8 +4,9 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Next release
 
-The first step towards other laptops: features follow the hardware. The ranges, commands and fan rules of the ASUS ROG G614PW are unchanged, and tests now keep them that way. Not yet run on a real laptop, neither the G614PW nor another one.
+Fixes from a full review of the functions and safeguards, a memory cleaner that spares Windows' own files, and settings in better places. None of it has been run on a real laptop yet.
 
+**Every PC**
 - **Settings follow the PC.** Desktops, laptops, gaming laptops and handhelds now show only what they have: tabs (Fans, Processor, NVIDIA GPU, Safety), tray items, readings, graphs, self-test rows and texts for missing parts are gone. A desktop is recognised by its lid and battery too, not only by what its firmware calls it. A graphics card taken out of a desktop no longer counts. Tried on simulated PCs only.
 - **Fixed, chargers:** a laptop without a separate GPU no longer counts its normal USB-C or 45 W and stronger charger as weak, which kept Auto in Silent. A UPS on a desktop is never a weak charger.
 - **Fixed, self-test on other PCs:** the battery and fan write tests are only for ASUS laptops. On a desktop with an ASUS main board they could have written to its firmware. RogControl also sends nothing to ASUS mice, keyboards or main boards of other PCs any more.
@@ -14,8 +15,47 @@ The first step towards other laptops: features follow the hardware. The ranges, 
 - **Laptops of other makers:** the check is repeated when the laptop did not answer every call; Lenovo's full fan speed is offered only where the laptop lists it; Dell and Alienware models outside the list of the Linux driver show readings only; your own earlier mode comes back exactly.
 - **Profiles know their PC:** one from another PC leaves out fan curves, undervolt, clocks, power limits and the charge limit, and says so. Your existing profiles work as before.
 - **Steam** is found where it is installed when the folder in Automation does not exist. **Fn lock** follows G-Helper's list of ASUS models that work the other way round. **Diagnostics** names the laptop maker's own app when it may overwrite settings.
+
+**What RogControl puts back**
+- **Refresh rate:** Exit, **Hand control back to Windows** and switching the refresh rate row off bring back the rate from before RogControl's first change. Before, Exit set the highest rate. A rate you chose yourself in the meantime stays.
+- **CPU limits in Windows** (maximum processor state and energy preference): your own values come back, also after a crash. Before, the ones set for Turbo stayed in Windows.
+- **Dry run switched on, or a mode that leaves CPU boost alone:** your own boost values and CPU limits come back at once. Dry run also stops writes that are already on their way, and an update or y-cruncher download that is running.
+- **Fans after a crash:** if RogControl ended without handing the fans back, it does so at the next start. When the firmware refuses to take them back, the report and the self-test say so, and fan writes stay locked after such a self-test.
+- **Laptops of other makers:** when the laptop does not take its own power mode back, RogControl tries again.
+- **Exit:** an error in one step no longer keeps the others from putting things back.
+
+**Screen and GPU**
+- **Eco waits for the restart after a GPU mode change.** Until Windows was restarted, RogControl does not switch the NVIDIA GPU off, because the laptop screen can still hang on it.
+- **NVIDIA GPU left off by a crash in Silent** is switched on again when Silent ends. When the firmware refuses, RogControl keeps trying. A GPU that another program switched off is left alone.
+- **NVIDIA wake fallback:** a second sleep shortly after a wake no longer spoils the check.
+- **Display colours** are applied at start again, and kept, without opening their page.
+- **Energy saver, 'Only in Silent':** it goes off before Silent ends, so Windows accepts the next power mode.
+
+**Tuning**
+- **Crash guard:** while it is on, nothing is sent when its note cannot be written to the disk. A note it cannot read counts as a suspected crash and asks you, instead of being ignored.
+- **Curve Optimizer test:** a start value from your settings is tested itself before lower ones, and the other cores wait at 0 until they passed. A core that failed even at its start value gets 0 with **Use these results**. Switching dry run on, or the risk box or the crash guard off, stops the test during a step. When your values cannot be put back, every core goes to 0.
+- **Going back to 0** works during the other core tests, and a profile without undervolt also takes back values sent before RogControl was restarted.
+- **Power and temperature limits of the ASUS firmware** are checked once more right before they are sent; a value outside the range of your laptop model is refused.
+- **Power limits, Send now** sends nothing while their switch is off or a processor test runs, and says so.
+- **Safety temperature of the fans:** the field takes 60 to 95 °C, the range that was already used. It accepted up to 105 before.
+
+**Battery, tray and updates**
+- **Charge limit:** a laptop that is plugged in already when RogControl starts gets its limit at once. Before, every start or update let it charge to 100% for the length of the delay.
+- **Tray:** choosing a profile asks first, like in the window, and the arrow keys only move through the list.
+- **Automatic updates wait** for a game, heavy work, an installation, a core or GPU test and a full-screen program, and are tried again after 15 minutes.
+- **Starting RogControl:** another program that uses the starter's lock can no longer keep RogControl from starting, and a second copy from another folder is recognised.
+- **Security:** driver libraries are no longer looked for in the folders of the user's PATH.
+
+**Memory and places**
 - **Cleaning memory leaves Windows' own files alone** (Laptop, Memory). **Clean now** and the automatic clean-ups remove only what games and programs left, file by file, which frees less than before. If you want Windows' files cleaned too, a new switch, off by default, does it only while no game runs, after a time of its own (60 minutes without mouse or keyboard at first). Cleaning stops when a game starts, and the card says when Windows let go of little or another clean-up is still running. Not yet tried on real Windows.
 - **Some settings moved to where you look for them.** The CPU boost comparison is in Tuning, Core tests; what each choice does is a fold-out in Automation, What each mode does, and the switch for Turbo's settings in Silent is there too. Display colour has its own group. On a desktop, sleep and keyboard share one tab and Fans is the last tab of Tuning. Status lines stand next to the buttons they answer, and texts name the present places.
+
+## 31.0.0 to 35.0.0
+
+These versions were released from 2026-12-22 to 2026-12-26; the notes are in one list.
+
+The first step towards other laptops: features follow the hardware. The ranges, commands and fan rules of the ASUS ROG G614PW are unchanged, and tests now keep them that way. Not yet run on a real laptop, neither the G614PW nor another one.
+
 - **The memory cleaner has its own folder in the source** (`StandbyCore`), so the separate app Memzerro can use the same code. Nothing changes in RogControl.
 - **The Memory tab is easier to read** (Laptop, Memory). It says in plain words what the memory is used for, what Windows keeps, and whether cleaning makes sense now. Each switch has its explanation under it; the limits moved to a fold-out.
 - **Cleaning memory leaves anti-cheat programs alone**, while you play and after a game: files of BattlEye, Easy Anti-Cheat, EA AntiCheat, Riot Vanguard, FACEIT and others are never opened for it, wherever they are.

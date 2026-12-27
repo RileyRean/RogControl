@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.IO;
 
 namespace RogControl.Services
 {
@@ -9,7 +11,24 @@ namespace RogControl.Services
         static readonly object Gate = new object();
         static readonly List<string> Lines = new List<string>();
         public static bool Verbose;
-        public const string Dir = "";
+
+        // The data folder of the files the product writes (settings.json, the crash guard's marker): a new one for each test run.
+        static string _dir;
+        public static string Dir
+        {
+            get
+            {
+                lock (Gate)
+                {
+                    if (_dir != null) return _dir;
+                    string d = Path.Combine(Path.GetTempPath(), "RogControl.Tests-" + Guid.NewGuid().ToString("N"));
+                    Directory.CreateDirectory(d);
+                    AppDomain.CurrentDomain.ProcessExit += (s, e) => { try { Directory.Delete(d, true); } catch (IOException) { } };
+                    return _dir = d;
+                }
+            }
+            set { lock (Gate) _dir = value; }
+        }
 
         public static void Debug(string m) { if (Verbose) Add("DEBUG", m); }
         public static void Info(string m) { Add("INFO", m); }

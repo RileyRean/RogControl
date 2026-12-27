@@ -175,7 +175,11 @@ namespace RogControl.Services
             Log.Info("Dry run is " + (_win.ToggleDryRun() ? "ON" : "OFF") + " (tray)");
         }
 
-        internal void LoadProfile(string name) { Log.Info(RogControl.ProfileStore.Load(name, _win)); }
+        // A profile replaces all settings, so the tray asks first like the window does.
+        internal void AskLoadProfile(string name)
+        {
+            if (RogControl.ProfileStore.AskLoad(name)) Log.Info(RogControl.ProfileStore.Load(name, _win));
+        }
 
         // Cards copy settings into their controls; after a change from the tray they load them again, so a later Apply in the
         // window does not save a stale value back. SettingsEvents.Replaced, not MainWindow.ReloadAllSettings (which also
@@ -229,7 +233,7 @@ namespace RogControl.Services
                 string name = n;
                 bool isActive = string.Equals(name, active, StringComparison.CurrentCultureIgnoreCase);
                 var item = new WinForms.ToolStripMenuItem(name + (isActive && changed ? Loc.T(" (changed, not saved)") : "")) { Checked = isActive };
-                item.Click += (s, e) => UI(() => LoadProfile(name));
+                item.Click += (s, e) => UI(() => AskLoadProfile(name));
                 parent.DropDownItems.Add(item);
             }
         }

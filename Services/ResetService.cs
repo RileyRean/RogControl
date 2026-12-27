@@ -32,7 +32,7 @@ namespace RogControl.Services
             catch (Exception ex) { gpuPref = "GPU preferences for games: FAILED (" + ex.Message + ")"; }
             if (s.DryRun)
             {
-                Log.Info("[DRYRUN] Would hand control back to Windows: boost restored, " + (saver ? "energy saver off if RogControl turned it on, energy saver threshold 0/20, " : "") + "max CPU state 100%, power mode Balanced, refresh rate maximum"
+                Log.Info("[DRYRUN] Would hand control back to Windows: boost restored, " + (saver ? "energy saver off if RogControl turned it on, energy saver threshold 0/20, " : "") + "max CPU state your own or 100%, power mode Balanced, refresh rate from before RogControl changed it"
                     + (asus ? ", charge limit 100%" : "") + (nvidia ? ", NVIDIA GPU on" : "") + (asus ? ", fans to firmware" : ""));
                 return "Dry run is ON: nothing else was changed. Turn dry run off to do this for real." + Environment.NewLine + gpuPref;
             }
@@ -51,27 +51,40 @@ namespace RogControl.Services
             if (saver || !es) lines.Add("Energy saver (battery 20%, plugged in never): " + Mark(es));
             allOk &= es;
 
-            bool cap = Pc("/setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100");
-            cap &= Pc("/setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100");
+            // The user's own values when RogControl changed them; otherwise 100%, in case an old version left a limit behind.
+            bool ownCap = WindowsPower.CapKnown, cap;
+            if (ownCap) cap = WindowsPower.RestoreCap();
+            else
+            {
+                cap = Pc("/setacvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100");
+                cap &= Pc("/setdcvalueindex SCHEME_CURRENT SUB_PROCESSOR PROCTHROTTLEMAX 100");
+            }
             cap &= Pc("/setactive SCHEME_CURRENT");
-            lines.Add("Maximum processor state 100%: " + Mark(cap));
+            lines.Add((ownCap ? "Your own maximum processor state and energy preference: " : "Maximum processor state 100%: ") + Mark(cap));
             allOk &= cap;
 
             bool overlay = Pc("/overlaysetactive OVERLAY_SCHEME_NONE");
             lines.Add("Windows power mode Balanced: " + Mark(overlay));
             allOk &= overlay;
 
-            try { e.Display.RestoreMax(false); lines.Add("Refresh rate set to the maximum: done"); }
+            try { bool hz = e.Display.PutBack(true); allOk &= hz; lines.Add("Refresh rate from before RogControl changed it: " + Mark(hz)); }
             catch (Exception ex) { allOk = false; lines.Add("Refresh rate: FAILED (" + ex.Message + ")"); }
 
             if (asus)
                 try { bool charge = e.Charge.ForceLimit(100, s, e.Acpi, false); allOk &= charge; lines.Add("Charge limit 100%: " + Mark(charge)); }
             catch (Exception ex) { allOk = false; lines.Add("Charge limit: FAILED (" + ex.Message + ")"); }
 
-            try { e.Power.RestoreGpu(false, e.Acpi); if (nvidia) lines.Add("NVIDIA GPU left on: done"); }
+            try
+            {
+                bool ours = e.Power.DgpuOff, on = e.Power.RestoreGpu(false, e.Acpi);
+                // Also off when somebody else used Eco.
+                bool eco = asus && !ours && e.Acpi.IsOpen && e.Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1;
+                allOk &= on;
+                if (nvidia || !on) lines.Add(eco ? "NVIDIA GPU: off (Eco), but not switched off by RogControl; left as it is" : "NVIDIA GPU left on: " + Mark(on));
+            }
             catch (Exception ex) { allOk = false; lines.Add("NVIDIA GPU: FAILED (" + ex.Message + ")"); }
 
-            try { e.Fans.Restore(e.Acpi, false); if (asus) lines.Add("Fans returned to firmware control: done"); }
+            try { bool fans = e.Fans.Restore(e.Acpi, false); allOk &= fans; if (asus || !fans) lines.Add("Fans returned to firmware control: " + Mark(fans)); }
             catch (Exception ex) { allOk = false; lines.Add("Fans: FAILED (" + ex.Message + ")"); }
 
             if (e.Maker.Laptop != null)
@@ -109,7 +122,7 @@ namespace RogControl.Services
             if (allOk && TuningGuard.DisarmIfIdle()) lines.Add("Crash guard marker: removed (nothing RogControl sent is active any more).");
             else lines.Add("Crash guard marker: kept, because " + (!allOk ? "not every step above worked" : "power limits sent since this Windows start stay active until the next restart") + ".");
 
-            lines.Add(ResetRules.NotTouched(c.Asus, c.IgpuMemory, c.CpuLimits));
+            lines.Add(ResetRules.NotTouched(c.Asus, c.IgpuMemory, c.CpuLimits) + " " + ResetRules.StillWorking(c.Asus, c.Nvidia));
             string text = string.Join(Environment.NewLine, lines);
             Log.Info("Hand control back to Windows:" + Environment.NewLine + text);
             return text;

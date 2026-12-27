@@ -337,7 +337,7 @@ namespace RogControl
             if (_asusFirmware)
             {
                 var lim = AsusModelLimits.For(PcInfo.Model);
-                _gpuBoostMax = lim.GpuBoost;
+                _asusLimits = lim;
                 bool hasGpuBoost = acpi.IsSupported(0x001200C0);
                 foreach (var proto in AcpiRows)
                 {
@@ -474,6 +474,9 @@ namespace RogControl
             // One apply at a time: the 30 s timer may be sending right now.
             if (_busy) { status.Text = Loc.T("Already sending, try again in a moment."); return; }
             if (Changes().Count > 0) { status.Text = Loc.T("Press Apply at the bottom first; this button sends the limits in use."); return; }
+            if (!PowerLimitStore.Data.On(gpu)) { status.Text = Loc.T("Nothing was sent: the switch for these limits is off."); return; }
+            // A crash now would count against the processor value under test.
+            if (CoreTuner.Active) { status.Text = Loc.T("Nothing was sent: a processor test is running (Tuning, Core tests). Stop it first."); return; }
             _busy = true;
             try
             {
@@ -625,13 +628,15 @@ namespace RogControl
             ShowDraft();
         }
 
-        int _gpuBoostMax = 25;
+        AsusModelLimits.Limits _asusLimits = new AsusModelLimits.Limits();
+        // The highest extra GPU power once the driver has told its limit. Read by Send off the UI thread, so in one object.
+        volatile object _gpuExtra;
 
         // The ranges of this model where G-Helper knows lower ones.
         static PlRow Fit(PlRow r, AsusModelLimits.Limits lim)
         {
-            int max = r.Key == "A3" || r.Key == "A0" || r.Key == "C1" ? lim.Total : r.Key == "9F" ? lim.CrossLoad : r.Key == "C0" ? lim.GpuBoost : r.Max;
-            r.Max = Math.Min(r.Max, max);
+            var range = AsusLimitRules.For(r.Id, lim);
+            if (range.HasValue) r.Max = Math.Min(r.Max, range.Value.Max);
             r.Def = Math.Min(r.Def, r.Max);
             return r;
         }
@@ -664,14 +669,16 @@ namespace RogControl
             PlRow r;
             lock (_shown) r = _shown.FirstOrDefault(x => x.Key == "98");
             if (r == null || gpuMax <= 0 || baseW <= 0) return;
-            int max = Math.Max(0, gpuMax - baseW - _gpuBoostMax);
+            int boost = _asusLimits.GpuBoost;
+            int max = AsusLimitRules.GpuExtra(gpuMax, baseW, boost);
+            _gpuExtra = max;
             r.Max = max;
             r.Def = Math.Min(r.Def, max);
             Slider sl;
             if (_sliders.TryGetValue("98", out sl)) sl.Maximum = Math.Max(sl.Minimum, max);
             TextBlock hint;
             if (_hints.TryGetValue("98", out hint))
-                Translated(hint, () => Loc.F("Added to the fixed base power of {0} W. The NVIDIA driver allows at most {1} W, of which {2} W are Dynamic Boost, so 0 to {3} W here.", baseW, gpuMax, _gpuBoostMax, max));
+                Translated(hint, () => Loc.F("Added to the fixed base power of {0} W. The NVIDIA driver allows at most {1} W, of which {2} W are Dynamic Boost, so 0 to {3} W here.", baseW, gpuMax, boost, max));
             PlEntry e;
             if (PowerLimitStore.Draft.Entries.TryGetValue("98", out e) && e.Value > max) e.Value = max;
             if (PowerLimitStore.Data.Entries.TryGetValue("98", out e) && e.Value > max) { e.Value = max; PowerLimitStore.Save(); }
@@ -1015,7 +1022,16 @@ namespace RogControl
             }
             // Armed before the first write: a crash during or right after it must be put down to these limits.
             bool before = TuningGuard.LimitsActive, maybeSent = false;
-            if (!dry) TuningGuard.LimitsSending(PlFile.Merge(TuningGuard.LimitsText, string.Join(", ", ticked.Select(r => r.Title + " " + Snap(r, snap.Entries[r.Key].Value) + " " + r.Unit)), snap.Cpu, snap.Gpu));
+            if (!dry && !TuningGuard.LimitsSending(PlFile.Merge(TuningGuard.LimitsText, string.Join(", ", ticked.Select(r => r.Title + " " + Snap(r, snap.Entries[r.Key].Value) + " " + r.Unit)), snap.Cpu, snap.Gpu)))
+            {
+                // Tried again at the next check.
+                _applied = false;
+                if (withNv) _nvSent = "";
+                bool zero = withNv && SendZeroOffsets(snap, gpuText);
+                foreach (bool gpu in ticked.Select(r => PlFile.IsGpu(r.Key)).Distinct()) (gpu ? gpuText : cpuText).Append((gpu && zero ? "Nothing else was sent: " : "Nothing was sent: ") + Loc.T(TuningGuard.NoMarker) + ".");
+                return;
+            }
+            if (withNv) _nvZero = "";
             if (withNv && !dry) maybeSent |= SendNv(snap, gpuText);
             foreach (var r in ticked)
             {
@@ -1053,7 +1069,9 @@ namespace RogControl
                 }
                 else
                 {
-                    if (!_asusFirmware || !acpi.TryOpen()) { answer = "ASUS firmware not available"; }
+                    // The last check before the firmware: refused, never clamped.
+                    if (!AsusLimitRules.Allowed(r.Id, v, _asusLimits, (int?)_gpuExtra)) { answer = "refused, outside the range of this laptop"; }
+                    else if (!_asusFirmware || !acpi.TryOpen()) { answer = "ASUS firmware not available"; }
                     else
                     {
                         int res = acpi.DeviceSet(r.Id, v);
@@ -1067,6 +1085,26 @@ namespace RogControl
             }
             // Every limit was refused: a crash from now on has nothing to do with them.
             if (!dry && !before && !maybeSent) TuningGuard.LimitsNotSent();
+        }
+
+        // The offsets of 0 sent without the marker, and when. Not sent again at every check: each write wakes the GPU.
+        string _nvZero = "";
+        DateTime _nvZeroAt = DateTime.MinValue;
+
+        // Without the crash guard's marker only a clock offset back to 0 is sent. True when the driver was asked.
+        bool SendZeroOffsets(PlSnapshot snap, StringBuilder sb)
+        {
+            var zero = new PlSnapshot { Rows = snap.Rows, Entries = snap.Entries.Where(x => { int? v = NvValue(snap, x.Key); return v.HasValue && PowerRules.WithoutMarker(x.Key, v.Value); }).ToDictionary(x => x.Key, x => x.Value) };
+            string key = NvKey(zero);
+            if (key.Length == 0 || (key == _nvZero && !(_nvFailed && DateTime.UtcNow - _nvZeroAt >= TimeSpan.FromMinutes(5)))) return false;
+            if (!SendNv(zero, sb)) return false;
+            _nvZero = key;
+            _nvZeroAt = DateTime.UtcNow;
+            if (_nvFailed) return true;
+            // At 0 there is nothing left to set back, and a crash from now on has nothing to do with them.
+            foreach (var k in zero.Entries.Keys) _nvActive.Remove(k);
+            if (!_nvActive.Contains("NV_Core") && !_nvActive.Contains("NV_Mem")) TuningGuard.ClocksReset();
+            return true;
         }
 
         static int? NvValue(PlSnapshot snap, string key)

@@ -13,6 +13,8 @@ namespace RogControl.Services
         class Prof
         {
             public bool WriteBoost;
+            // The boost comparison owns boost now: neither written nor put back.
+            public bool KeepBoost;
             public int Boost;
             public string Overlay;
             public int Fw;
@@ -24,7 +26,13 @@ namespace RogControl.Services
 
         public PState Current = PState.Unknown;
         public DateTime AppliedAt = DateTime.MinValue;
-        public bool DgpuOff;
+        // The NVIDIA GPU is off (Eco) and RogControl switches it on again. MuxSwitch keeps the note about it on disk.
+        public bool DgpuOff
+        {
+            get { return _dgpuOff; }
+            set { _dgpuOff = value; if (!value) MuxSwitch.EcoOver(); }
+        }
+        volatile bool _dgpuOff;
         // A game or heavy work runs (set by the Engine). When it ends, Eco waits EcoHold before it switches the NVIDIA GPU
         // off, so a game that restarts, a launcher that starts the next exe or an installer that pauses does not switch the
         // NVIDIA GPU off and on (each switch removes and adds a graphics adapter while programs are starting).
@@ -61,7 +69,6 @@ namespace RogControl.Services
         public bool Applied;
         // Raised by Engine.ReapplyPower: an Apply already running when the count changed must not commit its state.
         int _reapplyRequests;
-        bool _capWritten;
         string _overlayWritten;
         // Energy saver button: the state RogControl last asked for (null = not yet) and whether RogControl turned it on.
         bool? _esLast;
@@ -127,7 +134,7 @@ namespace RogControl.Services
             }
             // The boost comparison writes boost itself (Services/BoostTest.cs). A write from here that starts during it and ends
             // after it would leave the last mode it measured in Windows.
-            if (CoreTuner.BoostUnderTest >= 0) p.WriteBoost = false;
+            if (CoreTuner.BoostUnderTest >= 0) { p.WriteBoost = false; p.KeepBoost = true; }
             p.Boost = Math.Max(0, Math.Min(6, p.Boost));
             p.Max = Math.Max(5, Math.Min(100, p.Max));
             p.Epp = Math.Max(0, Math.Min(100, p.Epp));
@@ -217,17 +224,31 @@ namespace RogControl.Services
                 return;
             }
             if (acpi == null || !acpi.TryOpen()) return;
-            if (want && acpi.DeviceGet(AsusAcpi.DEV_GPU_MUX) == 0)
-            {
-                if (!recheck) Log.Info("Eco mode skipped: the GPU is in Ultimate mode (MUX), where the NVIDIA GPU drives the screen and cannot be switched off");
-                return;
-            }
             bool curOn = acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1;
             if (curOn == want) { DgpuOff = want; if (!want) NvidiaServices.StartAgainSoon(); return; }
+            string refused = want ? MuxSwitch.EcoRefused(acpi) : null;
+            if (refused != null)
+            {
+                if (!recheck) Log.Info("Eco mode skipped: " + refused);
+                return;
+            }
             // Both make it easier for the firmware to switch the GPU off (settings of the card 'When Eco switches the NVIDIA GPU off').
             if (want && s.EcoCloseGpuApps) NvidiaClocks.CloseApps();
             if (want && s.EcoStopNvServices) NvidiaServices.Stop();
-            int r = acpi.DeviceSet(AsusAcpi.DEV_GPU_ECO, want ? 1 : 0);
+            int r;
+            if (want)
+            {
+                // The steps above take seconds: dry run and the GPU mode are read again right before the write.
+                if (s.DryRun) refused = "dry run was switched on";
+                r = refused != null ? 0 : MuxSwitch.EcoOn(acpi, out refused);
+                if (refused != null)
+                {
+                    Log.Info("Eco mode skipped: " + refused);
+                    NvidiaServices.StartAgainSoon();
+                    return;
+                }
+            }
+            else r = acpi.DeviceSet(AsusAcpi.DEV_GPU_ECO, 0);
             if (r == 1)
             {
                 DgpuOff = want;
@@ -284,12 +305,18 @@ namespace RogControl.Services
             if (dry)
             {
                 if (!recheck) Log.Info("[DRYRUN] Would switch to " + Label(st) + " (" + text + ") - " + Reason);
+                // Dry run was switched on after a real write: only undoing it (AI_README rule 3).
+                WindowsPower.RestoreCpu();
+                if (!p.KeepBoost) BoostGuard.Undo();
                 ApplyGpu(st, s, dry, acpi, recheck);
                 return;
             }
 
             Applied = true;
             ApplyFirmware(fw, s, acpi);
+            // What an earlier mode or setting wrote and this one leaves alone gets the user's own values back first.
+            if (!s.SaverCpuCap) WindowsPower.RestoreCap();
+            if (!p.WriteBoost && !p.KeepBoost) BoostGuard.Undo();
             var schemes = new List<string> { "SCHEME_CURRENT" };
             string ovScheme = null;
             if (useOverlay && s.WriteBoostToOverlay && overlay.StartsWith("OVERLAY_SCHEME_", StringComparison.OrdinalIgnoreCase))
@@ -298,19 +325,13 @@ namespace RogControl.Services
                 schemes.Add(overlay);
             }
             if (p.WriteBoost) BoostGuard.BeforeWrite();
-            if (s.SaverCpuCap) _capWritten = true;
-            foreach (var sch in schemes)
-            {
-                if (p.WriteBoost)
+            if (p.WriteBoost)
+                foreach (var sch in schemes)
                 {
                     Run("powercfg", "/setacvalueindex " + sch + " SUB_PROCESSOR PERFBOOSTMODE " + p.Boost);
                     Run("powercfg", "/setdcvalueindex " + sch + " SUB_PROCESSOR PERFBOOSTMODE " + p.Boost);
                 }
-                if (s.SaverCpuCap) SetCpuCap(sch, p.Max, p.Epp);
-            }
-            // The faster cores of processors with two kinds, with the user's own values kept (WindowsPower). null puts them back.
-            WindowsPower.KeepFast(WindowsPower.MaxState1, s.SaverCpuCap ? p.Max : (int?)null);
-            WindowsPower.KeepFast(WindowsPower.Epp1, s.SaverCpuCap ? p.Epp : (int?)null);
+            if (s.SaverCpuCap) WindowsPower.KeepCap(ovScheme, p.Max, p.Epp);
             WindowsPower.Keep(WindowsPower.MaxClock, p.Mhz);
             WindowsPower.Keep(WindowsPower.MinCores, p.MinCores);
             WindowsPower.Keep(WindowsPower.MaxCores, p.MaxCores);
@@ -349,11 +370,13 @@ namespace RogControl.Services
         public string EnergySaverStatus = "";
 
         // null = no change wanted yet (still within the delay after a game, or after start).
-        bool? EnergySaverWanted(AppSettings s, string busy)
+        bool? EnergySaverWanted(AppSettings s, string busy, PState next)
         {
             if (busy != null) { _noGameSince = DateTime.MinValue; return false; }
             if (_noGameSince == DateTime.MinValue) _noGameSince = DateTime.UtcNow;
-            if (s.EnergySaverOnlyInSilent && Current != PState.Saver) return false;
+            // Off already when Silent is about to end, on only once Silent is applied (Windows locks the power mode while energy
+            // saver is on). While everything is applied again (Current unknown) the coming mode counts, so it does not flicker.
+            if (s.EnergySaverOnlyInSilent && (next != PState.Saver || (Current != PState.Saver && Current != PState.Unknown))) return false;
             double left = Math.Max(0, s.EnergySaverDelayMinutes) - (DateTime.UtcNow - _noGameSince).TotalMinutes;
             if (left > 0)
             {
@@ -363,7 +386,8 @@ namespace RogControl.Services
             return true;
         }
 
-        public void EnergySaverTick(AppSettings s, string busy, bool dry)
+        // next: the mode this tick ends in (Engine.PowerStage).
+        public void EnergySaverTick(AppSettings s, string busy, PState next, bool dry)
         {
             // Where energy saver cannot work (a desktop before Windows 11 24H2) nothing is written, transparency and animations included.
             bool cannot = EnergySaverRules.CannotWork(PowerNative.EnergySaverWorksOnAc, SystemCheck.Now.Battery, PcInfo.Desktop);
@@ -377,7 +401,7 @@ namespace RogControl.Services
                 return;
             }
             _esManaged = true;
-            bool? want = EnergySaverWanted(s, busy);
+            bool? want = EnergySaverWanted(s, busy, next);
             if (want == null) return;
             string why = want.Value ? "no game, heavy work or load" : busy ?? "not in Silent";
             EnergySaverStatus = (want.Value ? "on" : "off") + " (" + why + ")";
@@ -470,38 +494,23 @@ namespace RogControl.Services
             catch (Exception ex) { Log.Warn("Readback failed: " + ex.Message); }
         }
 
-        static void SetCpuCap(string scheme, int maxCpu, int epp)
+        // True when the NVIDIA GPU is not off because of RogControl (any more).
+        public bool RestoreGpu(bool dry, AsusAcpi acpi)
         {
-            Run("powercfg", "/setacvalueindex " + scheme + " SUB_PROCESSOR PROCTHROTTLEMAX " + maxCpu);
-            Run("powercfg", "/setdcvalueindex " + scheme + " SUB_PROCESSOR PROCTHROTTLEMAX " + maxCpu);
-            Run("powercfg", "/setacvalueindex " + scheme + " SUB_PROCESSOR PERFEPP " + epp);
-            Run("powercfg", "/setdcvalueindex " + scheme + " SUB_PROCESSOR PERFEPP " + epp);
-        }
-
-        // The processor limits of the power plan, and the CPU cap when Apply wrote one in this session. Only undoes RogControl's
-        // own writes, so also in dry run (AI_README rule 3): dry run may have been switched on after them.
-        public void RestoreCpu(AppSettings s)
-        {
-            WindowsPower.RestoreCpu();
-            if (!_capWritten) return;
-            SetCpuCap("SCHEME_CURRENT", Math.Max(5, Math.Min(100, s.PerformanceMaxCpuPercent)), Math.Max(0, Math.Min(100, s.PerformanceEpp)));
-            Run("powercfg", "/setactive SCHEME_CURRENT");
-            _capWritten = false;
-            Log.Info("CPU maximum state and efficiency preference restored to the performance values");
-        }
-
-        public void RestoreGpu(bool dry, AsusAcpi acpi)
-        {
-            if (dry || !DgpuOff || acpi == null || !acpi.TryOpen()) return;
+            if (!DgpuOff) return true;
+            if (dry || acpi == null || !acpi.TryOpen()) return false;
             int r = acpi.DeviceSet(AsusAcpi.DEV_GPU_ECO, 0);
-            Log.Info("NVIDIA GPU switched back on (result " + r + ")");
+            bool on = r == 1 || acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 0;
+            if (on) Log.Info("NVIDIA GPU switched back on (result " + r + ")");
+            else Log.Warn("The firmware did not switch the NVIDIA GPU back on (result " + r + ")");
             NvidiaServices.StartAgain();
-            DgpuOff = false;
+            if (on) DgpuOff = false;
+            return on;
         }
 
         // The power manager stopped (Auto with the manager off): put back once what Apply changed. Boost goes back to the
-        // saved Windows values, the CPU cap to the performance values, the power mode to Balanced, the NVIDIA GPU on.
-        public void RestoreNeutral(AppSettings s, bool dry, AsusAcpi acpi)
+        // saved Windows values, the CPU cap to the user's values, the power mode to Balanced, the NVIDIA GPU on.
+        public void RestoreNeutral(bool dry, AsusAcpi acpi)
         {
             Current = PState.Unknown;
             _pending = false;
@@ -509,10 +518,13 @@ namespace RogControl.Services
             if (!Applied && !DgpuOff) return;
             if (dry)
             {
-                Log.Info("[DRYRUN] Power manager off: would put back boost, CPU limits, the power mode and the NVIDIA GPU");
+                // The processor's own values are put back in dry run too (AI_README rule 3).
+                WindowsPower.RestoreCpu();
+                BoostGuard.Undo();
+                Log.Info("[DRYRUN] Power manager off: boost and CPU limits are your own again; would put back the power mode and the NVIDIA GPU");
                 return;
             }
-            RestoreCpu(s);
+            WindowsPower.RestoreCpu();
             RestoreGpu(false, acpi);
             string mode = "power mode unchanged";
             if (_overlayWritten != null && !string.Equals(_overlayWritten, "OVERLAY_SCHEME_NONE", StringComparison.OrdinalIgnoreCase))

@@ -25,6 +25,8 @@ namespace RogControl
         {
             InitializeComponent();
             Engine = new Engine();
+            DisplayColorService.Start(Engine);
+            YCruncherDownload.DryRunOn = () => Engine.Settings.DryRun;
             LoadToUi();
             AddCurrentValues();
             tbLog.Text = Log.Dump();
@@ -329,7 +331,7 @@ namespace RogControl
         void SaveFans(AppSettings s)
         {
             s.FanLinkEnabled = chkFan.IsChecked == true; s.FanWritesEnabled = chkFanWrite.IsChecked == true;
-            s.FanSafetyTemp = I(tbSafety, 88, 60, 105);
+            s.FanSafetyTemp = I(tbSafety, 88, 60, 95);
             s.CpuFanCurve = Curve(tbCpuCurve, s.CpuFanCurve); s.GpuFanCurve = Curve(tbGpuCurve, s.GpuFanCurve);
             s.MidFanEnabled = chkMid.IsChecked == true;
             s.MidFanSource = cbMidSource.SelectedIndex == 1 ? "gpu" : cbMidSource.SelectedIndex == 2 ? "max" : "cpu";

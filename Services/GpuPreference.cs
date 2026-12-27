@@ -46,19 +46,25 @@ namespace RogControl.Services
 
         public static bool HasRecords { get { return File.Exists(FilePath); } }
 
-        static Dictionary<string, Entry> Load()
+        // Throws when the file is there but cannot be read now: it holds the user's own values, so it is never taken for empty
+        // (which would delete or replace it). A damaged one will never be readable: it is moved aside and the record starts again.
+        static Dictionary<string, Entry> Load(out bool damaged)
         {
-            try
+            damaged = false;
+            if (!File.Exists(FilePath)) return new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, Entry> d;
+            try { d = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(FilePath)); }
+            catch (JsonException ex)
             {
-                if (!File.Exists(FilePath)) return new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
-                var d = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(FilePath));
-                return new Dictionary<string, Entry>(d ?? new Dictionary<string, Entry>(), StringComparer.OrdinalIgnoreCase);
-            }
-            catch (Exception ex)
-            {
-                Log.Warn("GPU preference: record not readable (" + ex.Message + "); nothing is restored from it");
+                try { File.Move(FilePath, FilePath + ".unread", true); }
+                catch (Exception mv) { throw new IOException("gpu-preference-original.json is damaged and could not be moved aside (" + mv.Message + ")", mv); }
+                damaged = true;
+                Log.Warn("gpu-preference-original.json is damaged (" + ex.Message + "). It is kept as gpu-preference-original.json.unread; the graphics preferences written so far stay as they are.");
                 return new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
             }
+            catch (Exception ex) { throw new IOException("gpu-preference-original.json is not readable and was kept (" + ex.Message + ")", ex); }
+            if (d == null) throw new IOException("gpu-preference-original.json is empty and was kept");
+            return new Dictionary<string, Entry>(d, StringComparer.OrdinalIgnoreCase);
         }
 
         static void Save(Dictionary<string, Entry> d)
@@ -160,7 +166,7 @@ namespace RogControl.Services
                 name = NameIn(k, path);
                 cur = k != null ? k.GetValue(name) as string : null;
             }
-            var rec = Load();
+            var rec = Load(out _);
             Entry ours;
             bool had = rec.TryGetValue(name, out ours);
             if (IsHigh(cur))
@@ -202,7 +208,22 @@ namespace RogControl.Services
         {
             lock (Gate)
             {
-                var rec = Load();
+                Dictionary<string, Entry> rec;
+                bool damaged;
+                try { rec = Load(out damaged); }
+                catch (IOException ex)
+                {
+                    string bad = "GPU preferences for games: FAILED, " + ex.Message;
+                    Log.Warn(bad);
+                    Raise(bad + ".");
+                    return bad;
+                }
+                if (damaged)
+                {
+                    const string lost = "GPU preferences for games: FAILED, the record was damaged. Check them in Windows Settings, System, Display, Graphics";
+                    Raise(lost + ".");
+                    return lost;
+                }
                 if (rec.Count == 0)
                 {
                     try { if (File.Exists(FilePath)) File.Delete(FilePath); } catch { }
