@@ -67,8 +67,8 @@ namespace RogControl
         }
     }
 
-    // Tuning, Core tests: statistics per core and thread, preferred cores, a single-core boost test, an all-core test and the
-    // Curve Optimizer tester.
+    // Tuning, Core tests: statistics per core and thread, preferred cores, a single-core boost test, an all-core test, the
+    // Curve Optimizer tester and the CPU boost comparison (Views/BoostCard.cs).
     public class CpuTestView : StackPanel
     {
         readonly Engine _e;
@@ -180,6 +180,7 @@ namespace RogControl
                     "Core quality and the final check"),
                 _estimate,
                 Ui.Buttons(_start, _stop, _continue, _use, Ui.Danger(_clear)),
+                _tuneStatus,
                 _tuneTable,
                 Ui.Row("", _floorCores, new TextBlock { Text = "down to", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _extendFloor, _extendBtn),
                 Ui.Buttons(_compareBtn),
@@ -187,8 +188,7 @@ namespace RogControl
                 _compare,
                 Ui.Advanced(Ui.Note("Runs the same load at 0, with all results active, and at 0 again: once on a few cores, about like a game, and once on every core. It takes about 6 to 10 minutes and also runs by itself after a test with the final check. 'Power for the same work' is what the undervolted processor needs for the speed it had at 0. At a power limit the watts stay the same and the clock rises instead, so this line shows the real saving. Watts are the processor's own estimate, without the graphics card, screen and charger losses. The temperature is the average of the hottest sensor."),
                     "How power and heat are compared"),
-                Ui.Advanced(_tuneLog, "Test log"),
-                _tuneStatus));
+                Ui.Advanced(_tuneLog, "Test log")));
             Children.Add(curve);
 
             // ---- boost and all-core tests ----
@@ -196,17 +196,19 @@ namespace RogControl
                 Ui.Title("Core tests"),
                 Ui.Note("Nothing is written to the CPU; Auto switches to Turbo while a test runs."),
                 Ui.Buttons(_scanBtn, _allBtn, _stopTests),
+                _testStatus,
                 Ui.Advanced(Ui.Stack(
                     Ui.Row("Single-core boost test, per core", _scanSec, Unit("s")),
                     Ui.Row("All-core test", _allSec, Unit("s")),
                     Ui.Note("Single-core boost test: a light load runs on one core at a time and the clock it holds is recorded; the fastest cores are usually the preferred ones. All-core test: every thread is loaded with RogControl's checked calculations, which shows the all-core clock, temperatures and power and finds cores that calculate wrongly under full load.")),
                     "Test length and how the tests work"),
                 _resultHead,
-                _results,
-                _testStatus)));
+                _results)));
             _scanBtn.Click += (s, a) => { SaveChoices(); Show(_testStatus, CoreTuner.StartScan(_e.Settings.CpuScanSecondsPerCore)); };
             _allBtn.Click += (s, a) => { SaveChoices(); Show(_testStatus, CoreTuner.StartAllCore(_e.Settings.CpuAllCoreSeconds)); };
             _stopTests.Click += (s, a) => CoreTuner.Stop();
+
+            Children.Add(new BoostCard(w));
 
             // ---- chip quality ----
             var quality = Ui.Card(Ui.Stack(
@@ -495,9 +497,11 @@ namespace RogControl
             bool busy = CoreTuner.Active;
             _scanBtn.IsEnabled = !busy;
             _allBtn.IsEnabled = !busy;
-            _stopTests.IsEnabled = busy && !CoreTuner.LastJobIsTune;
-            if (CoreTuner.LastJob.Length > 0 && !CoreTuner.LastJobIsTune) { _testStatus.Text = CoreTuner.Status; _testStatus.Foreground = Ui.Text; }
-            else if (busy) { _testStatus.Text = "The Curve Optimizer test is running (below)."; _testStatus.Foreground = Ui.Muted; }
+            _stopTests.IsEnabled = busy && !CoreTuner.LastJobIsTune && !CoreTuner.LastJobIsBoost;
+            // The comparison has its own card with its status and Stop.
+            if (CoreTuner.LastJobIsBoost) { _testStatus.Text = busy ? "The CPU boost comparison is running (below)." : ""; _testStatus.Foreground = Ui.Muted; }
+            else if (CoreTuner.LastJob.Length > 0 && !CoreTuner.LastJobIsTune) { _testStatus.Text = CoreTuner.Status; _testStatus.Foreground = Ui.Text; }
+            else if (busy) { _testStatus.Text = "The Curve Optimizer test is running (above)."; _testStatus.Foreground = Ui.Muted; }
 
             var res = CoreTuner.Results;
             var scan = res.Scan ?? new List<CoreScanResult>();
@@ -586,7 +590,7 @@ namespace RogControl
             string why = CoreTuner.CannotTune(s);
             if (!tuning && (DateTime.Now - _tuneMsgAt).TotalSeconds < 20) { } // keep the message a button just showed
             else if (tuning) { _tuneStatus.Text = CoreTuner.Status; _tuneStatus.Foreground = Ui.Text; }
-            else if (CoreTuner.Active) { _tuneStatus.Text = "A core test is running (above); start the Curve Optimizer test when it is done."; _tuneStatus.Foreground = Ui.Muted; }
+            else if (CoreTuner.Active) { _tuneStatus.Text = "A core test is running (below); start the Curve Optimizer test when it is done."; _tuneStatus.Foreground = Ui.Muted; }
             else if (t != null && t.WaitingAfterCrash) { _tuneStatus.Text = CoreTuner.Status.Length > 0 ? CoreTuner.Status : "Waiting after a crash: press Continue."; _tuneStatus.Foreground = Ui.Bad; }
             else if (why != null && (t == null || t.Finished)) { _tuneStatus.Text = why; _tuneStatus.Foreground = Ui.Warn; }
             else if (t != null && t.Finished) { _tuneStatus.Text = "Finished " + history.LastOrDefault(); _tuneStatus.Foreground = Ui.Text; }

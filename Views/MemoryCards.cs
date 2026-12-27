@@ -82,7 +82,7 @@ namespace RogControl
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("While a game runs, only big files of other things are removed: other games, closed programs, downloads and videos. This also goes for Clean now. The game's folder, anti-cheat programs, Windows, drivers, saves, mods, shaders and files that are open stay."),
                     Ui.Note("While you play, RogControl looks at most every 15 minutes, or every hour when the last time freed little. It takes a few seconds in the background and never opens the game's process."),
-                    Ui.Note("When you are away, it waits while heavy work, an installation, a core test or a full-screen program runs, or the graphics card is working. Add games RogControl does not know under Automation, Games."),
+                    Ui.Note("When you are away, it waits while heavy work, an installation, a core test or a full-screen program runs, or the graphics card is working. Add games RogControl does not know under Automation, Which programs are games."),
                     Ui.Note("After a game, if Windows does not say which files are the game's or does not let go of them, everything Windows kept is removed instead."),
                     Ui.Note("There are no messages: each time is one line on this card and in the log. Windows calls this memory standby memory; RAMMap and ISLC show it under that name.")), "How it works"));
             SettingsEvents.Replaced += Load;
@@ -147,7 +147,7 @@ namespace RogControl
         void ShowState()
         {
             var s = _e.Settings;
-            _hint.Text = (s.StandbyClosedGame || s.StandbyInGame) && !s.GameDetectionEnabled ? Loc.T("Game detection is off in Automation, so RogControl does not notice games here.")
+            _hint.Text = (s.StandbyClosedGame || s.StandbyInGame) && !s.GameDetectionEnabled ? Loc.T("Games are not detected, so RogControl does not notice them here: in Automation, set the power mode under Gaming to Turbo.")
                 : s.DryRun && StandbyRules.AnyOn(s) ? Loc.T("Dry run is on: clean-ups are only written to the log.") : "";
             _status.Text = StandbyMemory.Last(Loc.F);
         }

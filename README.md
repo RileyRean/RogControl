@@ -218,7 +218,7 @@ The menu on the left has six places. Each setting is in one place only.
 | **Home** | The running mode, why it runs and what comes next, the mode buttons, temperatures of the last 30 minutes, CPU, GPU, fans, battery and screen |
 | **Automation** | What the laptop does in each situation, what each mode does, how a situation is recognised, what games get |
 | **Tuning** | Fans, Processor (undervolt and power limits), NVIDIA GPU (power, clocks and undervolt curve), Core tests, Safety (start delay and crash guard) |
-| **Laptop** | Screen and graphics, Battery and sleep, Keyboard, Memory (cleaning), System (lights and sound, ASUS services) |
+| **Laptop** | Screen and graphics, Battery and sleep, Keyboard, Memory (cleaning), System (lights and sound, ASUS services). On a desktop it is called **This PC** and has one tab, Sleep and keyboard, instead of two |
 | **History** | Graphs and recordings, CPU cores |
 | **Settings** | App, Profiles, Updates, When something is wrong, Undo |
 
@@ -251,7 +251,7 @@ Save all settings (power, fans, battery, display, keyboard, undervolt, power lim
 
 **What each mode does:** CPU boost, the Windows power mode, optionally the ASUS firmware mode (experimental, off by default) and Eco (NVIDIA GPU off in Silent). In the fold-out: Windows CPU limits (optional, off by default), which cap the maximum processor state and set the energy preference; they do not touch the CPU power limits in Tuning.
 
-**CPU boost, explained:** a card under that table says what Disabled, Enabled, Aggressive and the two efficient choices make Windows ask for (documented by Microsoft), what you can expect from each, and what they cost on another ROG laptop (published measurements). On processors with CPPC, such as current Ryzen, Efficient enabled is the same as Enabled and Efficient aggressive the same as Aggressive. **Compare on this PC** runs the same load with all five choices, in about 6 to 10 minutes, and lists the time of a short task, the clocks, speed, power, temperature and fan speed of each. It needs the charger and dry run off, does not run while a game runs, and puts your boost values back afterwards, also after a crash.
+**CPU boost, explained:** the fold-out **What each CPU boost choice does** under that table says what Disabled, Enabled, Aggressive and the two efficient choices make Windows ask for (documented by Microsoft), what you can expect from each, and what they cost on another ROG laptop (published measurements). On processors with CPPC, such as current Ryzen, Efficient enabled is the same as Enabled and Efficient aggressive the same as Aggressive. **Compare on this PC** (Tuning, Core tests, the card CPU boost comparison) runs the same load with all five choices, in about 6 to 10 minutes, and lists the time of a short task, the clocks, speed, power, temperature and fan speed of each. It needs the charger and dry run off, does not run while a game runs, and puts your boost values back afterwards, also after a crash.
 
 **Highest CPU clock and core parking** (like Universal x86 Tuning Utility, unchanged by default): each mode can have its own highest clock, and in the fold-out the share of cores Windows keeps awake at least and uses at most. They are settings of the active Windows power plan. RogControl saves the values it finds before its first change and puts them back when you choose **Don't change**, close RogControl or use **Hand control back to Windows**.
 

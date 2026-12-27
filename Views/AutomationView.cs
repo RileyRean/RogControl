@@ -102,7 +102,6 @@ namespace RogControl
             _e = w.Engine;
             Children.Add(BuildTable());
             Children.Add(BuildModes());
-            Children.Add(new BoostCard(w));
             Children.Add(BuildDetection());
             Children.Add(BuildGames());
 
@@ -484,8 +483,10 @@ namespace RogControl
             return Ui.Card(Ui.Stack(
                 Ui.Title("What each mode does"),
                 grid,
-                Ui.Note("'Don't change' leaves the Windows value alone. The card below explains the CPU boost choices."),
+                Ui.Note("'Don't change' leaves the Windows value alone."),
+                Ui.Advanced(new BoostChoices(), "What each CPU boost choice does"),
                 Ui.Note("A lower highest clock keeps the processor cooler and quieter and costs some speed. If Silent uses Turbo's settings in games (switch below), that includes this clock. A Curve Optimizer test runs without these limits."),
+                _chkNoCap,
                 _fwNote,
                 _ecoNote,
                 Ui.Advanced(Ui.Stack(
@@ -670,8 +671,7 @@ namespace RogControl
                     Indent(Ui.Row("CPU load threshold", _tbCpu, Unit("%"))),
                     Now.Line(() => _e.Power.CpuAverage, Percent, 2, 50),
                     Ui.Row("Go to Turbo after the load starts", _tbToPerf, Unit("min")),
-                    Ui.Row("Leave Turbo after the load is gone", _tbToIdle, Unit("min")),
-                    _chkNoCap),
+                    Ui.Row("Leave Turbo after the load is gone", _tbToIdle, Unit("min"))),
                     "Sustained load and delays")));
         }
 
@@ -699,7 +699,7 @@ namespace RogControl
                 Ui.Section("Games on one part of the processor"),
                 Ui.Row("Games run on", _ccd),
                 _ccdState,
-                Ui.Note("Your processor is built from separate groups of cores (CCDs), each with its own cache. A game that stays on one of them can run smoother; one that needs more cores than that can get slower. Try both and compare with the FPS counter in History, Graphs. It counts at once, also for a running game, and ends with the game."));
+                Ui.Note("Your processor is built from separate groups of cores (CCDs), each with its own cache. A game that stays on one of them can run smoother; one that needs more cores than that can get slower. Try both and compare with the FPS counter in History, Graphs. After Apply it also counts for a running game, and it ends with the game."));
 
             return _gamesCard = Ui.Card(Ui.Stack(
                 Ui.Title("Games"),
