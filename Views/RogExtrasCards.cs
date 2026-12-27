@@ -178,26 +178,30 @@ namespace RogControl
             UIElement[] portable = { _lid, hibernate,
                 Ui.Note("Lid: without an external screen, or on battery, your own lid action applies. It also comes back when RogControl closes."),
                 Ui.Note("Hibernation writes the memory to the drive and uses no battery at all. It has to be available in Windows."), lidNow, hibernateNow };
+            // Network while asleep: only with Modern Standby. An ASUS laptop keeps the row, as before.
+            Func<SystemCheck, bool> network = c => PcInfo.ModernStandby || c.Asus != Support.No;
             Child = Ui.Stack(
-                Ui.Title(PcInfo.Words("Sleep and lid", "Sleep")),
+                Ui.Title(PcInfo.Desktop || !PcInfo.Lid ? "Sleep" : "Sleep and lid"),
                 Ui.AtOnce(),
                 Ui.Note("They change the active Windows power plan. Unticking a box, or 'Hand control back to Windows', brings your own values back."),
                 _lid,
                 lidNow,
-                _network,
-                Now.Line(() => WindowsPower.Read(WindowsPower.StandbyNetwork), v => Now.Plan(v, NowRules.StandbyNetwork), 5, 50),
+                Parts.When(_network, network),
+                Parts.When(Now.Line(() => WindowsPower.Read(WindowsPower.StandbyNetwork), v => Now.Plan(v, NowRules.StandbyNetwork), 5, 50), network),
                 _link,
                 Now.Line(() => WindowsPower.Read(WindowsPower.LinkState), v => Now.Plan(v, NowRules.LinkState), 5, 50),
                 hibernate,
                 hibernateNow,
                 Ui.Advanced(Ui.Stack(
                     portable[2],
-                    Ui.Note(PcInfo.Words("Network: saves battery during sleep, but mail and downloads wait until you wake the laptop.", "Network: saves power during sleep, but mail and downloads wait until you wake the PC.")),
+                    Parts.When(Ui.Note(PcInfo.Words("Network: saves battery during sleep, but mail and downloads wait until you wake the laptop.", "Network: saves power during sleep, but mail and downloads wait until you wake the PC.")), network),
                     Ui.Note("PCIe: can help against stutter or a drive that drops out, and uses a little more power."),
                     portable[3]), "What these do"),
                 _status);
             // A desktop has no lid. With a UPS it can still run on battery, but it does not sleep on it.
             if (PcInfo.Desktop) foreach (var x in portable) x.Visibility = Visibility.Collapsed;
+            // Handhelds and tablets: a battery, but no lid.
+            else if (!PcInfo.Lid) _lid.Visibility = lidNow.Visibility = portable[2].Visibility = Visibility.Collapsed;
             SettingsEvents.Replaced += Load;
             Load();
         }
