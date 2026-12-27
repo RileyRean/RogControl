@@ -23,8 +23,8 @@ namespace RogControl
         readonly Engine _e;
         readonly Grid _bar = new Grid { Height = 18, Margin = new Thickness(0, 8, 0, 8) };
         readonly TextBlock _inUse = Value(), _standby = Value(), _free = Value();
-        readonly CheckBox _afterGame = Ui.Check("After I close a game"), _idle = Ui.Check("When I am away from the PC"), _inGame = Ui.Check("While I play");
-        readonly TextBox _afterMinutes = Ui.Number(), _idleMinutes = Ui.Number(), _least = Ui.Number(80), _below = Ui.Number(80);
+        readonly CheckBox _afterGame = Ui.Check("After I close a game"), _idle = Ui.Check("When I am away from the PC"), _inGame = Ui.Check("While I play"), _windows = Ui.Check("Windows' own files too");
+        readonly TextBox _afterMinutes = Ui.Number(), _idleMinutes = Ui.Number(), _least = Ui.Number(80), _below = Ui.Number(80), _windowsMinutes = Ui.Number();
         readonly TextBlock _hint = Ui.Status(), _status = Ui.Status(), _verdict = Ui.Status();
         readonly Button _clean = new Button { Content = "Clean now" };
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
@@ -38,9 +38,10 @@ namespace RogControl
             AutomationProperties.SetName(_idleMinutes, "Minutes without input");
             AutomationProperties.SetName(_least, "Least memory to clean in MB");
             AutomationProperties.SetName(_below, "Empty memory limit in MB");
+            AutomationProperties.SetName(_windowsMinutes, "Minutes without input before Windows' own files are cleaned");
             _clean.Click += async (s, a) => await CleanNow();
-            foreach (var c in new[] { _afterGame, _idle, _inGame }) c.Click += (s, a) => Save();
-            foreach (var t in new[] { _afterMinutes, _idleMinutes, _least, _below })
+            foreach (var c in new[] { _afterGame, _idle, _inGame, _windows }) c.Click += (s, a) => Save();
+            foreach (var t in new[] { _afterMinutes, _idleMinutes, _least, _below, _windowsMinutes })
             {
                 t.LostKeyboardFocus += (s, a) => Save();
                 t.KeyDown += (s, a) => { if (a.Key == Key.Enter) { Save(); a.Handled = true; } };
@@ -55,7 +56,7 @@ namespace RogControl
             }
             var legend = new WrapPanel();
             legend.Children.Add(Legend("Used by programs", InUse, _inUse));
-            legend.Children.Add(Legend("Kept by Windows, can be cleaned", Standby, _standby));
+            legend.Children.Add(Legend("Kept by Windows", Standby, _standby));
             legend.Children.Add(Legend("Empty", Free, _free));
 
             var gameRow = new DockPanel { LastChildFill = false };
@@ -64,26 +65,30 @@ namespace RogControl
 
             Child = Ui.Stack(
                 Ui.Title("Clean memory", _clean),
-                Ui.Note("After you close a game or program, Windows keeps its files in memory, so it opens faster next time. Cleaning removes these copies and makes the memory empty again. Nothing is deleted from your drive."),
+                Ui.Note("After you close a game or program, Windows keeps its files in memory, so it opens faster next time. Cleaning removes these copies, so that memory is empty again. Windows' own files, small files and program code stay. Nothing is deleted from your drive."),
                 _bar, legend, _verdict, _status,
                 Ui.Section("Clean by itself"),
                 Ui.AtOnce(),
                 _afterGame,
                 Detail(Ui.Row("Wait", _afterMinutes, Unit("minutes, then remove that game's files from memory."))),
                 _idle,
-                Detail(Ui.Row("After", _idleMinutes, Unit("minutes without mouse or keyboard, if empty memory is low.")), Ui.Note("Removes everything Windows kept, once per break.")),
+                Detail(Ui.Row("After", _idleMinutes, Unit("minutes without mouse or keyboard, if empty memory is low.")), Ui.Note("Removes what games and programs left, once per break. Windows' own files stay.")),
                 gameRow,
                 Detail(Ui.Note("If empty memory is low, removes files of other games and programs. The game you play and anti-cheat programs are left alone.")),
+                _windows,
+                Detail(Ui.Row("After", _windowsMinutes, Unit("minutes without mouse or keyboard, if empty memory is low, and never during a game.")), Ui.Note("Removes everything Windows kept, once per break. When this is off, Windows' own files are never cleaned. Clean now always leaves them alone.")),
                 _hint,
                 Ui.Advanced(Ui.Stack(
-                    Ui.Note("For the last two switches, and for the line under the bar:"),
+                    Ui.Note("For the last three switches, and for the line under the bar:"),
                     Ui.Row("It is low below", _below, Unit("MB")),
-                    Ui.Row("Clean only if there is at least", _least, Unit("MB to clean"))), "When is empty memory low?"),
+                    Ui.Row("Clean only if Windows keeps at least", _least, Unit("MB"))), "When is empty memory low?"),
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("While a game runs, only big files of other things are removed: other games, closed programs, downloads and videos. This also goes for Clean now. The game's folder, anti-cheat programs, Windows, drivers, saves, mods, shaders and files that are open stay."),
                     Ui.Note("While you play, RogControl looks at most every 15 minutes, or every hour when the last time freed little. It takes a few seconds in the background and never opens the game's process."),
                     Ui.Note("When you are away, it waits while heavy work, an installation, a core test or a full-screen program runs, or the graphics card is working. Add games RogControl does not know under Automation, Games."),
-                    Ui.Note("After a game, if Windows does not say which files are the game's or does not let go of them, everything Windows kept is removed instead."),
+                    Ui.Note("After a game, if RogControl does not know the game's folder, the files of all games and programs are removed instead, but not Windows' own. If Windows does not let go of the files, they stay, and this card says so."),
+                    Ui.Note("Windows' own files are the Windows folder, the page file, and what Windows and Microsoft's Store apps keep in other folders."),
+                    Ui.Note("Files are removed one by one, so small files, program code, anti-cheat programs and files that are open stay. Only the switch for Windows' own files removes everything at once."),
                     Ui.Note("There are no messages: each time is one line on this card and in the log. Windows calls this memory standby memory; RAMMap and ISLC show it under that name.")), "How it works"));
             SettingsEvents.Replaced += Load;
             Loc.Changed += ShowState;
@@ -117,9 +122,10 @@ namespace RogControl
         void Load()
         {
             var s = _e.Settings;
-            _afterGame.IsChecked = s.StandbyClosedGame; _idle.IsChecked = s.StandbyIdle; _inGame.IsChecked = s.StandbyInGame;
+            _afterGame.IsChecked = s.StandbyClosedGame; _idle.IsChecked = s.StandbyIdle; _inGame.IsChecked = s.StandbyInGame; _windows.IsChecked = s.StandbyWindowsToo;
             _afterMinutes.Text = Num(s.StandbyAfterGameMinutes); _idleMinutes.Text = Num(s.StandbyIdleMinutes);
             _least.Text = Num(s.StandbyLeastMb); _below.Text = Num(s.StandbyFreeBelowMb);
+            _windowsMinutes.Text = Num(s.StandbyWindowsMinutes);
             ShowState();
         }
 
@@ -138,6 +144,7 @@ namespace RogControl
             s.StandbyClosedGame = _afterGame.IsChecked == true; s.StandbyIdle = _idle.IsChecked == true; s.StandbyInGame = _inGame.IsChecked == true;
             s.StandbyAfterGameMinutes = Parse(_afterMinutes, s.StandbyAfterGameMinutes); s.StandbyIdleMinutes = Parse(_idleMinutes, s.StandbyIdleMinutes);
             s.StandbyLeastMb = Parse(_least, s.StandbyLeastMb); s.StandbyFreeBelowMb = Parse(_below, s.StandbyFreeBelowMb);
+            s.StandbyWindowsToo = _windows.IsChecked == true; s.StandbyWindowsMinutes = Parse(_windowsMinutes, s.StandbyWindowsMinutes);
             // Brings the numbers into their ranges.
             s.Normalize();
             ConfigService.Save(s);
@@ -147,7 +154,7 @@ namespace RogControl
         void ShowState()
         {
             var s = _e.Settings;
-            _hint.Text = (s.StandbyClosedGame || s.StandbyInGame) && !s.GameDetectionEnabled ? Loc.T("Game detection is off in Automation, so RogControl does not notice games here.")
+            _hint.Text = (s.StandbyClosedGame || s.StandbyInGame || s.StandbyWindowsToo) && !s.GameDetectionEnabled ? Loc.T("Game detection is off in Automation, so RogControl does not notice games here.")
                 : s.DryRun && StandbyRules.AnyOn(s) ? Loc.T("Dry run is on: clean-ups are only written to the log.") : "";
             _status.Text = StandbyMemory.Last(Loc.F);
         }

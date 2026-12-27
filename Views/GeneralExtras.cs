@@ -68,7 +68,7 @@ namespace RogControl
                 s.SaverMaxMhz = s.BalancedMaxMhz = s.PerformanceMaxMhz = 0;
                 s.SaverMinCores = s.BalancedMinCores = s.PerformanceMinCores = s.SaverMaxCores = s.BalancedMaxCores = s.PerformanceMaxCores = 0;
                 s.GameCcd = 0;
-                s.StandbyClosedGame = s.StandbyIdle = s.StandbyInGame = false;
+                s.StandbyClosedGame = s.StandbyIdle = s.StandbyInGame = s.StandbyWindowsToo = false;
                 PowerLimitStore.Data.SwitchOff();
                 PowerLimitStore.Save();
                 e.SettingsChanged();
