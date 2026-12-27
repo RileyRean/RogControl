@@ -18,8 +18,11 @@ namespace RogControl.Tests
             public readonly List<string> Calls = new List<string>();
             public Func<uint, uint?> OnEnergy = v => null;
             public int Waits;
+            public string Failed { get; set; } = "";
+            // The capability list of newer Lenovo models: id and bits; null = the class is not there.
+            public Dictionary<uint, uint> Capabilities;
 
-            public bool Has(string cls) { return On.Keys.Any(k => k.StartsWith(cls + ".", StringComparison.Ordinal)); }
+            public bool Has(string cls) { return cls == "LENOVO_CAPABILITY_DATA_00" ? Capabilities != null : On.Keys.Any(k => k.StartsWith(cls + ".", StringComparison.Ordinal)); }
 
             public IDictionary<string, object> Call(string cls, string method, params (string Name, object Value)[] args)
             {
@@ -27,6 +30,14 @@ namespace RogControl.Tests
                 if (!On.TryGetValue(cls + "." + method, out f)) return null;
                 Calls.Add(method + "(" + string.Join(",", args.Select(a => a.Value is MakerObject ? "object" : Convert.ToUInt64(a.Value).ToString("X"))) + ")");
                 return f(args.ToDictionary(a => a.Name, a => a.Value));
+            }
+
+            public IDictionary<string, object> Find(string cls, string key, uint value)
+            {
+                Assert.Equal("LENOVO_CAPABILITY_DATA_00", cls);
+                Assert.Equal("IDs", key);
+                uint bits;
+                return Capabilities != null && Capabilities.TryGetValue(value, out bits) ? R("Capability", bits) : null;
             }
 
             public uint? Energy(uint value) { if (value != 0xFF) Calls.Add("Energy(" + value.ToString("X") + ")"); return OnEnergy(value); }
@@ -166,18 +177,252 @@ namespace RogControl.Tests
             // Still being decided: nothing changes.
             c.Tick(null, true, true, Allowed(), false);
             Assert.Equal(2, st.Mode);
+            // The owner's choice also outlives RogControl.
+            Assert.True(c.Undo());
+            Assert.Equal(2, st.Mode);
+        }
+
+        // lenovo-wmi-gamezone sets the custom and the extreme mode the same way, so exactly the mode found first comes back.
+        [Theory]
+        [InlineData(1)]
+        [InlineData(2)]
+        [InlineData(3)]
+        [InlineData(224)]
+        [InlineData(255)]
+        public void ExactlyTheEarlierModeComesBack(int first)
+        {
+            var st = new LenovoState { Mode = first };
+            var c = Open(Lenovo(st), Legion);
+            Assert.True(c.EarlierComesBack);
+            c.Tick(MakerMode.Quiet, true, true, Allowed(), false);
+            c.Tick(MakerMode.Turbo, true, true, Allowed(), false);
+            Assert.Equal(3, st.Mode);
+            Assert.True(c.Undo());
+            Assert.Equal(first, st.Mode);
+            Assert.Equal("", c.ModeStatus);
+        }
+
+        // Refused, for example on battery: Balanced, and the card keeps saying so.
+        [Fact]
+        public void ARefusedEarlierModeBecomesBalancedAndIsSaid()
+        {
+            var st = new LenovoState { Mode = 255 };
+            var fw = Lenovo(st);
+            var c = Open(fw, Legion);
+            c.Tick(MakerMode.Quiet, true, true, Allowed(), false);
+            var set = fw.On["LENOVO_GAMEZONE_DATA.SetSmartFanMode"];
+            fw.On["LENOVO_GAMEZONE_DATA.SetSmartFanMode"] = a => Convert.ToInt32(a["Data"]) == 255 ? Done : set(a);
+            for (int i = 0; i < 3; i++) c.Tick(MakerMode.Quiet, true, false, Allowed(false), false);
+            Assert.Equal(2, st.Mode);
+            Assert.Equal("The laptop did not take its earlier mode back, so its balanced mode is set.", c.ModeStatus);
+            c.Tick(MakerMode.Quiet, true, false, Allowed(), false);
+            Assert.Equal("", c.ModeStatus);
+        }
+
+        // A mode the sources do not know is never written.
+        [Fact]
+        public void AnUnknownEarlierModeBecomesBalanced()
+        {
+            var st = new LenovoState { Mode = 9 };
+            var c = Open(Lenovo(st), Legion);
+            Assert.False(c.EarlierComesBack);
+            c.Tick(MakerMode.Quiet, true, true, Allowed(), false);
+            Assert.True(c.Undo());
+            Assert.Equal(2, st.Mode);
+            var go = MakerLaptop.Detect(new PcIds { Maker = "LENOVO", Model = "83E1", Family = "Legion Go 8APU1" }, Lenovo(st));
+            Assert.False(go.CanRestore(224));
+            Assert.True(go.CanRestore(255));
+        }
+
+        // The laptop needs a moment: the last of ten readings still counts, later is 'not accepted'.
+        [Theory]
+        [InlineData(9, true)]
+        [InlineData(10, false)]
+        public void LenovoGetsAMomentToSwitch(int late, bool ok)
+        {
+            var st = new LenovoState();
+            var fw = Lenovo(st);
+            int left = 0;
+            fw.On["LENOVO_GAMEZONE_DATA.GetSmartFanMode"] = a => R("Data", (uint)(left-- > 0 ? 2 : st.Mode));
+            var l = MakerLaptop.Detect(Legion, fw);
+            Assert.True(l.Open());
+            fw.On["LENOVO_GAMEZONE_DATA.SetSmartFanMode"] = a => { st.Mode = 3; left = late; return Done; };
+            Assert.Equal(ok, l.WriteMode(3));
+            Assert.Equal(9, fw.Waits);
+            var energy = fw.OnEnergy;
+            fw.OnEnergy = v => { if (v == 0x03) left = late; uint? r = energy(v); return v == 0xFF && left-- > 0 ? 0u : r; };
+            Assert.Equal(ok, l.WriteBatteryLimit(80));
+        }
+
+        // ---------- a simulated LOQ ----------
+
+        sealed class LoqState { public int Mode = 2, Full; public uint Charge = 0x04; }
+
+        // A newer model: modes from the game zone, fans as features, battery through EnergyDrv. The getter of full speed answers on
+        // both interfaces, but the capability list decides.
+        static Firmware Loq(LoqState st, uint? fullSpeed = null)
+        {
+            var fw = new Firmware { Capabilities = new Dictionary<uint, uint> { { MakerLenovo.CpuFan, 3 }, { MakerLenovo.GpuFan, 3 } } };
+            if (fullSpeed.HasValue) fw.Capabilities[MakerLenovo.FullSpeed] = fullSpeed.Value;
+            fw.On["LENOVO_GAMEZONE_DATA.IsSupportSmartFan"] = a => R("Data", 6u);
+            fw.On["LENOVO_GAMEZONE_DATA.GetSmartFanMode"] = a => R("Data", (uint)st.Mode);
+            fw.On["LENOVO_GAMEZONE_DATA.SetSmartFanMode"] = a => { st.Mode = Convert.ToInt32(a["Data"]); return Done; };
+            fw.On["LENOVO_OTHER_METHOD.GetFeatureValue"] = a =>
+            {
+                long id = Convert.ToInt64(a["IDs"]);
+                return R("Value", id == MakerLenovo.CpuFan ? 2300u : id == MakerLenovo.GpuFan ? 2500u : id == MakerLenovo.FullSpeed ? (uint)st.Full : 0u);
+            };
+            fw.On["LENOVO_OTHER_METHOD.SetFeatureValue"] = a => { Assert.Equal((long)MakerLenovo.FullSpeed, Convert.ToInt64(a["IDs"])); st.Full = Convert.ToInt32(a["value"]); return Done; };
+            fw.On["LENOVO_FAN_METHOD.Fan_Get_FullSpeed"] = a => R("Status", false);
+            fw.OnEnergy = v =>
+            {
+                if (v == 0x03) st.Charge |= 0x20;
+                if (v == 0x05) st.Charge &= ~0x20u;
+                if (v == 0x08) st.Charge &= ~0x04u;
+                return st.Charge;
+            };
+            return fw;
+        }
+
+        static readonly PcIds LoqIds = new PcIds { Maker = "LENOVO", Model = "82XV", Family = "LOQ 15IRH8", Bios = "LZCN40WW" };
+
+        [Fact]
+        public void LoqOffersWhatItReports()
+        {
+            var fw = Loq(new LoqState());
+            var c = Open(fw, LoqIds);
+            c.Read();
+            Assert.Equal(new[] { 2300, 2500, -1 }, new[] { c.Fans.Cpu, c.Fans.Gpu, c.Fans.Mid });
+            Assert.True(c.Laptop.HasFans && c.Laptop.HasModes && c.Laptop.CanControl);
+            Assert.False(c.Laptop.HasFullFans);
+            Assert.Equal(new[] { 80, 100 }, c.Laptop.BatteryLimits);
+            Assert.Equal(MakerMode.Balanced, c.ModeNow());
+            Assert.Equal(100, c.BatteryLimitNow());
+            Assert.False(c.Incomplete);
+            Assert.Empty(Sent(fw));
+        }
+
+        [Theory]
+        [InlineData(false, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        [InlineData(true, false)]
+        public void LoqWritesOnlyWithTheTickAndWithoutDryRun(bool tick, bool dry)
+        {
+            var st = new LoqState { Mode = 1 };
+            var fw = Loq(st);
+            var c = Open(fw, LoqIds);
+            var s = new AppSettings { MakerControl = tick, MakerModeFollow = true, MakerBatteryLimit = 80 };
+            for (int i = 0; i < 3; i++) c.Tick(MakerMode.Turbo, true, true, s, dry);
+            Assert.False(c.SetFullFans(true, s, dry));
+            bool sent = tick && !dry;
+            Assert.Equal(sent ? new[] { "SetSmartFanMode(3)", "Energy(8)", "Energy(3)" } : new string[0], Sent(fw));
             Assert.True(c.Undo());
             Assert.Equal(1, st.Mode);
+            Assert.Equal(sent ? 0x20u : 0x04u, st.Charge);
+        }
+
+        // Vantage or the laptop's key picks another mode: RogControl leaves it, however often it looks.
+        [Fact]
+        public void NothingFightsAnotherProgram()
+        {
+            var st = new LoqState();
+            var fw = Loq(st);
+            var c = Open(fw, LoqIds);
+            c.Tick(MakerMode.Turbo, true, true, Allowed(limit: 80), false);
+            int sent = Sent(fw).Count;
+            st.Mode = 255;
+            st.Charge = 0;
+            for (int i = 0; i < 20; i++) c.Tick(MakerMode.Turbo, true, true, Allowed(limit: 80), false);
+            Assert.Equal(sent, Sent(fw).Count);
+            Assert.True(c.Undo());
+            Assert.Equal(255, st.Mode);
+        }
+
+        // Valid, readable and writable, or it is not offered.
+        [Theory]
+        [InlineData(0u, false)]
+        [InlineData(1u, false)]
+        [InlineData(3u, false)]
+        [InlineData(5u, false)]
+        [InlineData(7u, true)]
+        public void FullSpeedNeedsTheCapability(uint bits, bool offered)
+        {
+            var st = new LoqState();
+            var c = Open(Loq(st, bits), LoqIds);
+            Assert.Equal(offered, c.Laptop.HasFullFans);
+            Assert.Equal(offered, c.SetFullFans(true, Allowed(), false));
+            Assert.Equal(offered ? 1 : 0, st.Full);
+            Assert.True(c.Undo());
+            Assert.Equal(0, st.Full);
+        }
+
+        // Neither interface counts while the list could not be read; without the class the old one does.
+        [Fact]
+        public void AnUnreadCapabilityListOffersNoFullSpeed()
+        {
+            var fw = Lenovo(new LenovoState());
+            fw.Failed = "LENOVO_CAPABILITY_DATA_00";
+            Assert.False(Open(fw, Legion).Laptop.HasFullFans);
+            Assert.True(Open(Lenovo(new LenovoState()), Legion).Laptop.HasFullFans);
+        }
+
+        // ---------- looking again ----------
+
+        [Fact]
+        public void LookingAgainRepairsAnIncompleteLook()
+        {
+            var st = new LoqState();
+            var bad = Loq(st);
+            bad.OnEnergy = v => null;
+            bad.On.Remove("LENOVO_GAMEZONE_DATA.IsSupportSmartFan");
+            bad.Failed = "LENOVO_GAMEZONE_DATA";
+            var c = Open(bad, LoqIds);
+            Assert.True(c.Incomplete);
+            Assert.False(c.Laptop.CanControl);
+            c.Open(LoqIds, Loq(st));
+            Assert.False(c.Incomplete);
+            Assert.True(c.Laptop.HasModes);
+            Assert.NotEmpty(c.Laptop.BatteryLimits);
+            // A worse look with failed calls does not replace a better one.
+            var good = c.Laptop;
+            c.Open(LoqIds, bad);
+            Assert.Same(good, c.Laptop);
         }
 
         [Fact]
-        public void ACustomModeIsNotGuessedBack()
+        public void ALookThatFoundNothingIsRepeatedToo()
         {
-            var st = new LenovoState { Mode = 255 };
-            var c = Open(Lenovo(st), Legion);
-            c.Tick(MakerMode.Quiet, true, true, Allowed(), false);
+            var c = new MakerControl();
+            c.Open(LoqIds, new Firmware { Failed = "LENOVO_GAMEZONE_DATA" });
+            Assert.Null(c.Laptop);
+            Assert.True(c.Incomplete);
+            c.Open(LoqIds, Loq(new LoqState()));
+            Assert.NotNull(c.Laptop);
+            Assert.False(c.Incomplete);
+            // 'Not there' is an answer.
+            c = new MakerControl();
+            c.Open(LoqIds, new Firmware());
+            Assert.False(c.Incomplete);
+        }
+
+        // What was sent must be taken back through the instance that sent it.
+        [Fact]
+        public void LookingAgainKeepsALaptopInUse()
+        {
+            var st = new LoqState();
+            var c = Open(Loq(st, 7), LoqIds);
+            var first = c.Laptop;
+            c.Tick(MakerMode.Turbo, true, true, Allowed(), false);
+            c.Open(LoqIds, Loq(st, 7));
+            Assert.Same(first, c.Laptop);
             c.Undo();
-            Assert.Equal(2, st.Mode);
+            c.SetFullFans(true, Allowed(), false);
+            c.Open(LoqIds, Loq(st, 7));
+            Assert.Same(first, c.Laptop);
+            c.Undo();
+            c.Open(LoqIds, Loq(st, 7));
+            Assert.NotSame(first, c.Laptop);
         }
 
         [Fact]
@@ -264,6 +509,7 @@ namespace RogControl.Tests
             var st = new LenovoState();
             var fw = Lenovo(st);
             int full = 0;
+            fw.Capabilities = new Dictionary<uint, uint> { { MakerLenovo.FullSpeed, 7 } };
             fw.On["LENOVO_FAN_METHOD.Fan_Set_FullSpeed"] = a => Done;
             fw.On["LENOVO_OTHER_METHOD.GetFeatureValue"] = a => Convert.ToInt64(a["IDs"]) == MakerLenovo.FullSpeed ? R("Value", (uint)full) : null;
             fw.On["LENOVO_OTHER_METHOD.SetFeatureValue"] = a => { full = Convert.ToInt32(a["value"]); return Done; };
@@ -450,6 +696,64 @@ namespace RogControl.Tests
             Assert.Equal(new[] { "Thermal_Control(643202)", "Thermal_Control(643302)", "Thermal_Control(3202)", "Thermal_Control(3302)" }, Sent(fw));
         }
 
+        // alienware-wmi-wmax.c, awcc_dmi_table: 19 entries. Everything else is read only.
+        [Fact]
+        public void DellModelsAreTheOnesOfTheLinuxDriver()
+        {
+            Assert.Equal(new[]
+            {
+                "Alienware 16 Area-51", "Alienware 16X Aurora", "Alienware 18 Area-51", "Alienware 16 Aurora", "Alienware Area-51 AAT2250", "Alienware Area-51m", "Alienware m15",
+                "Alienware m16 R1 AMD", "Alienware m16 R1", "Alienware m16 R2", "Alienware m17", "Alienware m18", "Alienware x15", "Alienware x16", "Alienware x17",
+                "Dell G15", "Dell G16", "G3", "G5"
+            }, MakerDell.Models.Select(m => m.Model));
+            Assert.Equal(19, MakerDell.Models.Length);
+            Assert.Equal(new[] { "Alienware 16 Area-51", "Alienware 16X Aurora", "Alienware 18 Area-51", "Alienware 16 Aurora", "Alienware m16 R1", "Alienware m18", "Alienware x16", "Dell G15", "Dell G16", "G3", "G5" },
+                MakerDell.Models.Where(m => m.GMode).Select(m => m.Model));
+        }
+
+        [Theory]
+        [InlineData("Alienware", "Alienware m16 R1 AMD", true, false)]
+        [InlineData("Alienware", "Alienware m16 R1", true, true)]
+        [InlineData("Alienware", "Alienware m15 R7", true, false)]
+        [InlineData("Dell Inc.", "G3 3590", true, true)]
+        [InlineData("Dell Inc.", "Dell G15 5530", true, true)]
+        [InlineData("Dell Inc.", "XPS 15 9530", false, false)]
+        [InlineData("Dell Inc.", "Alienware m15", false, false)]
+        [InlineData("Dell Inc.", "G7 7700", false, false)]
+        [InlineData("Alienware", "Alienware 17 R4", false, false)]
+        public void DellListedModels(string maker, string model, bool listed, bool gmode)
+        {
+            bool g;
+            Assert.Equal(listed, MakerDell.Listed(new PcIds { Maker = maker, Model = model }, out g));
+            Assert.Equal(gmode, g);
+        }
+
+        [Fact]
+        public void AnUnlistedDellOnlyReads()
+        {
+            var fw = Dell(new[] { 0xA0, 0xA3, 0xA4 }, 1, x => 0);
+            var c = Open(fw, new PcIds { Maker = "Dell Inc.", Model = "XPS 15 9530" });
+            c.Read();
+            Assert.Equal(1800, c.Fans.Cpu);
+            Assert.False(c.Laptop.CanControl);
+            c.Tick(MakerMode.Turbo, true, true, Allowed(limit: 80), false);
+            Assert.False(c.SetFullFans(true, Allowed(), false));
+            Assert.False(c.Laptop.WriteMode(0xA0));
+            Assert.Empty(Sent(fw));
+        }
+
+        // G-Mode's own profile is never written, also where the firmware lists it: Balanced instead.
+        [Fact]
+        public void DellNeverWritesGMode()
+        {
+            var fw = Dell(new[] { 0xAB, 0xA0, 0xA3, 0xA4 }, 0, x => 0);
+            var c = Open(fw, new PcIds { Maker = "Dell Inc.", Model = "Dell G15 5530" });
+            Assert.False(c.EarlierComesBack);
+            c.Tick(MakerMode.Quiet, true, true, Allowed(), false);
+            c.Undo();
+            Assert.Equal(new[] { "Thermal_Control(A301)", "Thermal_Control(A001)" }, Sent(fw));
+        }
+
         // ---------- MSI ----------
 
         static Firmware Msi(string version, byte[] ec)
@@ -496,6 +800,17 @@ namespace RogControl.Tests
             Assert.False(c.SetFullFans(true, Allowed(), false));
             Assert.Empty(Sent(fw));
             Assert.False(c.Laptop.HasModes);
+        }
+
+        // The MSI Claw (1T41, 1T52, 1T8K) is not in the list of msi-ec.
+        [Theory]
+        [InlineData("1T41EMS1.106")]
+        [InlineData("1T52EMS1.106")]
+        [InlineData("1T8KEMS1.106")]
+        public void HandheldsOfMsiOnlyRead(string version)
+        {
+            byte m, l; int t;
+            Assert.False(MakerMsi.Registers(version, out m, out l, out t));
         }
 
         // Listed, but the register holds something that is no mode: it means something else here.

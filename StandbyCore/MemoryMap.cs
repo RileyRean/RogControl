@@ -27,7 +27,7 @@ namespace StandbyCore
     // (NtQuerySystemInformation, Superfetch class), and its FileInfo driver knows the names of the files. Only reads, also in dry
     // run; no driver of its own. The calls follow MemInfo by Pavel Yosifovich and Alex Ionescu (github.com/zodiacon/WindowsInternals,
     // MIT). They are not documented by Microsoft, so every step may fail on a new Windows version and then says so.
-    // Runs when the user asks, and before a clean-up during a game: it takes a few seconds and up to a few hundred MB for a moment.
+    // Runs when the user asks, and before a clean-up that drops single files: it takes a few seconds and up to a few hundred MB for a moment.
     public static class MemoryMap
     {
         const int SystemSuperfetchInformation = 79, PfnQuery = 6, SourceQuery = 8, RangesQuery = 17;
@@ -223,8 +223,8 @@ namespace StandbyCore
             finally { NtClose(device); }
         }
 
-        // From a volume's device path, or its serial number, to its drive letter.
-        static Func<string, uint, string> Drives()
+        // From a volume's device path, or its serial number (serials), to its drive letter.
+        internal static Func<string, uint, string> Drives(bool serials = true)
         {
             var byPath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var bySerial = new Dictionary<uint, string>();
@@ -237,7 +237,7 @@ namespace StandbyCore
                     var sb = new StringBuilder(1024);
                     if (QueryDosDeviceW(letter, sb, sb.Capacity) > 0) byPath[sb.ToString()] = letter;
                     uint serial;
-                    if (GetVolumeInformationW(d.Name, IntPtr.Zero, 0, out serial, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0)) bySerial[serial] = letter;
+                    if (serials && GetVolumeInformationW(d.Name, IntPtr.Zero, 0, out serial, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0)) bySerial[serial] = letter;
                 }
                 catch (Exception ex) { StandbyLog.Debug("Memory map: drive " + d.Name + ": " + ex.Message); }
             }

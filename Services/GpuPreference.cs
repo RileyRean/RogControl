@@ -11,7 +11,7 @@ namespace RogControl.Services
     // Windows per-app graphics preference for the games RogControl detects (setting GameGpuPreference).
     // Windows keeps it in HKCU\Software\Microsoft\DirectX\UserGpuPreferences: value name = full path of the exe, data =
     // options separated by ';', where GpuPreference=0 is 'Let Windows decide', 1 'Power saving' (AMD graphics) and 2
-    // 'High performance' (NVIDIA). It is the same value Settings > System > Display > Graphics writes. A game reads it when
+    // 'High performance' (NVIDIA; without one, the faster GPU Windows picks). It is the same value Settings > System > Display > Graphics writes. A game reads it when
     // it starts, so a change counts from the game's next start. Other options in the value (for example
     // SwapEffectUpgradeEnable=1 from 'Optimizations for windowed games') are kept.
     // The app runs elevated with the logged-on user's account, so HKCU is that user's hive (VrrService writes the same key).
@@ -35,6 +35,8 @@ namespace RogControl.Services
         // Paths already checked this session (each game is looked at once per session; a later change by the user is kept).
         static readonly HashSet<string> Checked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         static readonly HashSet<string> DryLogged = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // Names what 'High performance' means on this PC.
+        static string Gpu { get { return GpuAdapters.Now.Nvidia == Support.No ? "faster" : "NVIDIA"; } }
         static DateTime _retryAt = DateTime.MinValue;
         static bool? _lastDry;
         public static string Status { get; private set; } = "";
@@ -44,19 +46,25 @@ namespace RogControl.Services
 
         public static bool HasRecords { get { return File.Exists(FilePath); } }
 
-        static Dictionary<string, Entry> Load()
+        // Throws when the file is there but cannot be read now: it holds the user's own values, so it is never taken for empty
+        // (which would delete or replace it). A damaged one will never be readable: it is moved aside and the record starts again.
+        static Dictionary<string, Entry> Load(out bool damaged)
         {
-            try
+            damaged = false;
+            if (!File.Exists(FilePath)) return new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
+            Dictionary<string, Entry> d;
+            try { d = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(FilePath)); }
+            catch (JsonException ex)
             {
-                if (!File.Exists(FilePath)) return new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
-                var d = JsonSerializer.Deserialize<Dictionary<string, Entry>>(File.ReadAllText(FilePath));
-                return new Dictionary<string, Entry>(d ?? new Dictionary<string, Entry>(), StringComparer.OrdinalIgnoreCase);
-            }
-            catch (Exception ex)
-            {
-                Log.Warn("GPU preference: record not readable (" + ex.Message + "); nothing is restored from it");
+                try { File.Move(FilePath, FilePath + ".unread", true); }
+                catch (Exception mv) { throw new IOException("gpu-preference-original.json is damaged and could not be moved aside (" + mv.Message + ")", mv); }
+                damaged = true;
+                Log.Warn("gpu-preference-original.json is damaged (" + ex.Message + "). It is kept as gpu-preference-original.json.unread; the graphics preferences written so far stay as they are.");
                 return new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);
             }
+            catch (Exception ex) { throw new IOException("gpu-preference-original.json is not readable and was kept (" + ex.Message + ")", ex); }
+            if (d == null) throw new IOException("gpu-preference-original.json is empty and was kept");
+            return new Dictionary<string, Entry>(d, StringComparer.OrdinalIgnoreCase);
         }
 
         static void Save(Dictionary<string, Entry> d)
@@ -158,13 +166,13 @@ namespace RogControl.Services
                 name = NameIn(k, path);
                 cur = k != null ? k.GetValue(name) as string : null;
             }
-            var rec = Load();
+            var rec = Load(out _);
             Entry ours;
             bool had = rec.TryGetValue(name, out ours);
             if (IsHigh(cur))
             {
                 Checked.Add(path);
-                Raise(Path.GetFileName(path) + " already uses the NVIDIA GPU (High performance).");
+                Raise(Path.GetFileName(path) + " already uses the " + Gpu + " GPU (High performance).");
                 return;
             }
             if (had && !string.Equals(cur ?? "", ours.Written, StringComparison.Ordinal))
@@ -181,7 +189,7 @@ namespace RogControl.Services
             string data = Merge(cur);
             if (dry)
             {
-                if (DryLogged.Add(path)) Log.Info("[DRYRUN] Would set the Windows graphics preference of " + name + " to High performance (NVIDIA): '" + (cur ?? "not set") + "' -> '" + data + "'");
+                if (DryLogged.Add(path)) Log.Info("[DRYRUN] Would set the Windows graphics preference of " + name + " to High performance (" + Gpu + "): '" + (cur ?? "not set") + "' -> '" + data + "'");
                 Checked.Add(path);
                 Raise("Dry run: would set High performance for " + Path.GetFileName(path) + ".");
                 return;
@@ -191,8 +199,8 @@ namespace RogControl.Services
             Save(rec);
             using (var k = Registry.CurrentUser.CreateSubKey(KeyPath)) k.SetValue(name, data, RegistryValueKind.String);
             Checked.Add(path);
-            Log.Info("Windows graphics preference of " + name + " set to High performance (NVIDIA): '" + (cur ?? "not set") + "' -> '" + data + "'. It counts from the game's next start.");
-            Raise(Path.GetFileName(path) + " set to High performance (NVIDIA); it counts from the game's next start.");
+            Log.Info("Windows graphics preference of " + name + " set to High performance (" + Gpu + "): '" + (cur ?? "not set") + "' -> '" + data + "'. It counts from the game's next start.");
+            Raise(Path.GetFileName(path) + " set to High performance (" + Gpu + "); it counts from the game's next start.");
         }
 
         // Puts back the values from before RogControl's writes. Allowed in dry run (undoes RogControl's own write; logged).
@@ -200,7 +208,22 @@ namespace RogControl.Services
         {
             lock (Gate)
             {
-                var rec = Load();
+                Dictionary<string, Entry> rec;
+                bool damaged;
+                try { rec = Load(out damaged); }
+                catch (IOException ex)
+                {
+                    string bad = "GPU preferences for games: FAILED, " + ex.Message;
+                    Log.Warn(bad);
+                    Raise(bad + ".");
+                    return bad;
+                }
+                if (damaged)
+                {
+                    const string lost = "GPU preferences for games: FAILED, the record was damaged. Check them in Windows Settings, System, Display, Graphics";
+                    Raise(lost + ".");
+                    return lost;
+                }
                 if (rec.Count == 0)
                 {
                     try { if (File.Exists(FilePath)) File.Delete(FilePath); } catch { }

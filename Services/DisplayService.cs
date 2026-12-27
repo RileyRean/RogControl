@@ -60,6 +60,66 @@ namespace RogControl.Services
         DateTime _modesAt = DateTime.MinValue;
         uint _w, _h, _bpp;
 
+        // The rate from before RogControl's first change (or the one chosen by the user since) and the one it set last,
+        // 0 = nothing to put back. On disk, so a crash does not turn a lowered rate into 'the rate from before'.
+        readonly object _backGate = new object();
+        int _before, _set, _backTries;
+        bool _backRead;
+        static string BackPath { get { return System.IO.Path.Combine(Log.Dir, "display-original.txt"); } }
+
+        void ReadBack()
+        {
+            if (_backRead) return;
+            _backRead = true;
+            try
+            {
+                if (!System.IO.File.Exists(BackPath)) return;
+                var p = System.IO.File.ReadAllText(BackPath).Split(' ');
+                int b, n;
+                if (p.Length == 2 && int.TryParse(p[0], out b) && int.TryParse(p[1], out n)) { _before = b; _set = n; }
+            }
+            catch (Exception ex) { Log.Warn("The refresh rate from before RogControl's change is not readable: " + ex.Message); }
+        }
+
+        void Remember(int before, int set)
+        {
+            // Back at the first rate: nothing is owed any more.
+            if (before == set) before = set = 0;
+            if (before == _before && set == _set) return;
+            _before = before; _set = set;
+            try
+            {
+                if (before > 0) ConfigService.WriteAtomic(BackPath, before + " " + set);
+                else System.IO.File.Delete(BackPath);
+            }
+            catch (Exception ex) { Log.Warn("The refresh rate from before RogControl's change was not saved: " + ex.Message); }
+        }
+
+        // Puts back the rate from before RogControl's first change, once; also in dry run, because it undoes its own change. A rate
+        // chosen by somebody else since then stays. now: at exit and for 'Hand control back', otherwise it waits for a full-screen
+        // program to end. False while the rate is still owed.
+        public bool PutBack(bool now)
+        {
+            lock (_backGate)
+            {
+                ReadBack();
+                if (_before <= 0) return true;
+                if (!now && (_backTries >= MaxTries || (DateTime.Now - _lastTry).TotalSeconds < 20 || FullScreenBusy() != null)) return false;
+                if (!ReadModes(true)) return false;
+                int hz = PowerRules.RateBack(_before, _set, CurrentHz, Rates), was = CurrentHz;
+                string why;
+                if (hz > 0)
+                {
+                    _lastTry = DateTime.Now;
+                    _backTries++;
+                    if (!Set(hz, out why)) { Log.Warn("Refresh rate not put back to " + hz + " Hz: " + why); return false; }
+                    Log.Info("Refresh rate " + was + " -> " + hz + " Hz: back to the rate from before RogControl changed it");
+                }
+                Remember(0, 0);
+                return true;
+            }
+        }
+
         static DEVMODE New()
         {
             var d = new DEVMODE();
@@ -136,7 +196,7 @@ namespace RogControl.Services
         int _tries;
         const int MaxTries = 3;
 
-        public void Reset() { _lastTry = DateTime.MinValue; _dryLogged = -1; _modesAt = DateTime.MinValue; _doneKey = null; _tryKey = null; _tries = 0; }
+        public void Reset() { _lastTry = DateTime.MinValue; _dryLogged = -1; _modesAt = DateTime.MinValue; _doneKey = null; _tryKey = null; _tries = 0; _backTries = 0; }
 
         public void Tick(AppSettings s, bool onBattery, bool lowCharger, bool gaming, bool dry)
         {
@@ -168,7 +228,15 @@ namespace RogControl.Services
             if (busy != null) { Status += " - waiting: " + busy; return; }
             _lastTry = DateTime.Now;
             string fail;
-            bool ok = Set(target, out fail);
+            bool ok;
+            lock (_backGate)
+            {
+                ReadBack();
+                int before = _before, set = _set;
+                Remember(PowerRules.RateBefore(before, set, CurrentHz), target);
+                ok = Set(target, out fail);
+                if (!ok) Remember(before, set);
+            }
             _tries++;
             Log.Info("Refresh rate " + CurrentHz + " -> " + target + " Hz (" + why + "): " + (ok ? "OK" : fail));
             // While a game runs only one try: a refused change is not repeated during the game.
@@ -178,14 +246,6 @@ namespace RogControl.Services
                 _tries = 0;
                 if (!ok) Log.Info("Refresh rate left at " + CurrentHz + " Hz until the situation changes (" + why + ")");
             }
-        }
-
-        public void RestoreMax(bool dry)
-        {
-            if (dry || !ReadModes() || Rates.Count == 0) return;
-            int max = Rates.Max();
-            string why;
-            if (CurrentHz < max && !Set(max, out why)) Log.Info("Refresh rate not set to the maximum: " + why);
         }
     }
 }

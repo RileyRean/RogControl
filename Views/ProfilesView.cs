@@ -18,26 +18,30 @@ namespace RogControl
         public AppSettings Settings { get; set; }
         public PlFile PowerLimits { get; set; }
         public ColorValues DisplayColor { get; set; }
+        // The PC it was saved on. Missing in files of earlier versions, which count as this PC's (ProfileRules).
+        public string Maker { get; set; }
+        public string Model { get; set; }
+        public string Cpu { get; set; }
     }
 
     // Profiles are files in %ProgramData%\RogControl\profiles (Log.Dir). Loading one copies its values over the current settings,
-    // except the values below, which belong to this PC or are safety switches and never come from a profile.
+    // except ProfileRules.Kept, which belong to this PC or are safety switches and never come from a profile.
     public static class ProfileStore
     {
         public static event Action Changed;
 
-        static readonly HashSet<string> Kept = new HashSet<string>(StringComparer.Ordinal)
+        static readonly string MyCpu = ReadCpu();
+        static string ReadCpu()
         {
-            "SettingsVersion", "DryRun", "UvAck", "UvExtendedRange", "ChargeBypassTest", "StartWithWindows",
-            "UpdateMode", "UpdateEvery", "UpdateUnit", "UpdateAutoInstall", "UpdateRepo", "UpdateToken", "UpdateLastCheck",
-            "LastCalibration", "ActiveProfile", "PrereqAutoUpdate",
-            // Programs the elevated app starts and the firmware device the charge limit is written to: never from a profile.
-            "YCruncherExe", "CpuTuneLoad", "AsusBatteryLimitDeviceId", "SteamPath", "ExtraGameFolders",
-            // Start-up safety for undervolt and power limits: a profile can never switch off the crash guard or the delay.
-            "UvCrashGuard", "UvStartDelayMinutes", "GpuCurveAck", "GpuClockAck", "Language", "IgpuMemory",
-            // Laptops of other makers: the tick that anything may be sent, and what the battery limit is set to.
-            "MakerControl", "MakerBatteryLimit"
-        };
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0"))
+                    return ((k == null ? null : k.GetValue("ProcessorNameString") as string) ?? "").Trim();
+            }
+            catch { return ""; }
+        }
+
+        static bool OtherPc(ProfileData d) { return ProfileRules.OtherPc(d.Maker, d.Model, d.Cpu, PcInfo.Maker, PcInfo.Model, MyCpu); }
 
         static string Dir { get { return System.IO.Path.Combine(Log.Dir, "profiles"); } }
 
@@ -97,6 +101,9 @@ namespace RogControl
                 {
                     Name = name,
                     SavedAt = DateTime.Now,
+                    Maker = PcInfo.Maker,
+                    Model = PcInfo.Model,
+                    Cpu = MyCpu,
                     Settings = copy,
                     PowerLimits = JsonSerializer.Deserialize<PlFile>(JsonSerializer.Serialize(PowerLimitStore.Data)),
                     DisplayColor = JsonSerializer.Deserialize<ColorValues>(JsonSerializer.Serialize(DisplayColorService.Values))
@@ -126,15 +133,13 @@ namespace RogControl
 
             var e = w.Engine;
             var s = e.Settings;
-            foreach (var p in typeof(AppSettings).GetProperties())
-            {
-                if (!p.CanWrite || !p.CanRead || Kept.Contains(p.Name)) continue;
-                p.SetValue(s, p.GetValue(d.Settings));
-            }
+            // From another PC: what fits only that hardware stays as it is here.
+            bool other = OtherPc(d);
+            ProfileRules.Copy(d.Settings, s, other);
             s.ActiveProfile = name;
             s.Normalize();
 
-            if (d.PowerLimits != null)
+            if (d.PowerLimits != null && !other)
             {
                 // Updated in place: the rows in Tuning hold on to these entries.
                 d.PowerLimits.CopyTo(PowerLimitStore.Data);
@@ -155,12 +160,16 @@ namespace RogControl
 
             e.SettingsChanged();
             e.ReapplyAll();
-            e.ProfileUndervoltChanged();
+            if (!other) e.ProfileUndervoltChanged();
             w.ReloadAllSettings("after loading a profile");
-            Log.Info("Profile '" + name + "' loaded");
+            Log.Info("Profile '" + name + "' loaded" + (other ? "; saved on another PC (" + d.Maker + " " + d.Model + ", " + d.Cpu + "), so fans, undervolt, power limits, GPU and CPU clocks and the charge limit were left out" : ""));
             RaiseChanged();
-            string note = s.UvApplyOnStart && !s.UvAck ? " Its undervolt is not applied until you tick the risk box in Tuning, Processor." : "";
-            return "Profile '" + name + "' loaded " + DateTime.Now.ToString("HH:mm:ss") + "." + (s.DryRun ? " Dry run is on, so nothing is written to the laptop." : "") + note;
+            // A dialog, because the tray and the list at the top of the window have no line for a result.
+            if (other)
+                MessageBox.Show(Loc.F("The profile '{0}' was saved on another PC. Its fan curves, undervolt, power limits, clock limits and charge limit fit only that PC, so they were left out and yours stay as they are. Everything else was loaded.", name),
+                    Loc.T("Load profile"), MessageBoxButton.OK, MessageBoxImage.Information);
+            string note = s.UvApplyOnStart && !s.UvAck && !other ? " Its undervolt is not applied until you tick the risk box in Tuning, Processor." : "";
+            return "Profile '" + name + "' loaded " + DateTime.Now.ToString("HH:mm:ss") + "." + (s.DryRun ? " Dry run is on, so nothing is written to " + PcInfo.Words("the laptop", "the PC") + "." : "") + note;
         }
 
         public static string Delete(string name, Engine e)
@@ -186,7 +195,7 @@ namespace RogControl
         // while you use the app and would mark every profile as changed.
         static bool NotCompared(string n)
         {
-            return Kept.Contains(n) || n == "UpdateToken" || n == "DashThreadsByCore" || n.StartsWith("Stats", StringComparison.Ordinal) || n.StartsWith("Fps", StringComparison.Ordinal) || n == "YCruncherExe" || n.StartsWith("CpuScan", StringComparison.Ordinal)
+            return ProfileRules.Kept.Contains(n) || n == "UpdateToken" || n == "DashThreadsByCore" || n.StartsWith("Stats", StringComparison.Ordinal) || n.StartsWith("Fps", StringComparison.Ordinal) || n == "YCruncherExe" || n.StartsWith("CpuScan", StringComparison.Ordinal)
                 || n.StartsWith("CpuAllCore", StringComparison.Ordinal) || n.StartsWith("CpuTune", StringComparison.Ordinal);
         }
 
@@ -244,15 +253,17 @@ namespace RogControl
             if (name.Length == 0) return null;
             var d = ReadCached(name);
             if (d == null || d.Settings == null) return null;
+            // The values Load left out differ for good and are no change of the user's.
+            bool other = OtherPc(d);
             var areas = new List<string>();
             Action<string> add = a => { if (!areas.Contains(a)) areas.Add(a); };
             foreach (var p in typeof(AppSettings).GetProperties())
             {
-                if (!p.CanWrite || !p.CanRead || NotCompared(p.Name)) continue;
+                if (!p.CanWrite || !p.CanRead || NotCompared(p.Name) || (other && ProfileRules.OnlyThatPc(p.Name))) continue;
                 try { if (!Same(p.GetValue(s), p.GetValue(d.Settings))) add(Area(p.Name)); }
                 catch { }
             }
-            if (d.PowerLimits != null && !SameLimits(PowerLimitStore.Data, d.PowerLimits)) add("power limits");
+            if (d.PowerLimits != null && !other && !SameLimits(PowerLimitStore.Data, d.PowerLimits)) add("power limits");
             if (d.DisplayColor != null && !SameColour(DisplayColorService.Values, d.DisplayColor)) add("display colour");
             return areas;
         }
@@ -342,7 +353,7 @@ namespace RogControl
                 Ui.Note("Choosing a profile in the list loads it (after a confirmation): it replaces the current settings and applies them. Profiles can also be switched at the top of the window and from the tray."),
                 _picker,
                 Ui.Row(null, _name, Ui.Primary(save), Ui.Danger(_delete)),
-                Ui.Advanced(Ui.Note("A profile stores all RogControl settings: power and games, fans, battery, display, keyboard, undervolt, power limits and display colour. Dry run, the undervolt risk box, start with Windows and the update settings are never changed by a profile."), "What a profile includes"),
+                Ui.Advanced(Ui.Stack(Parts.When(Ui.Note("A profile stores all RogControl settings: power and games, fans, battery, display, keyboard, undervolt, power limits and display colour. Dry run, the undervolt risk box, start with Windows and the update settings are never changed by a profile."), Parts.MaybeAsus), Parts.When(Ui.Note("A profile stores all RogControl settings. Dry run, the undervolt risk box, start with Windows and the update settings are never changed by a profile."), Parts.NoAsus)), "What a profile includes"),
                 _status);
 
             save.Click += (s, a) =>

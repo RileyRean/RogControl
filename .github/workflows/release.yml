@@ -40,6 +40,14 @@ jobs:
         with:
           ref: ${{ steps.tag.outputs.ref }}
 
+      # The public key of this commit, for the comparison in the sign job. Uploaded before any package or project code runs.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: env.TAG != ''
+        with:
+          name: release-key
+          path: Services/ReleaseKey.cs
+          if-no-files-found: error
+
       - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4.3.1
         with:
           dotnet-version: 10.0.x
@@ -121,42 +129,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      # Signs the zip (ECDSA P-256 over SHA-256, DER signature in RogControl.zip.sig) when the RELEASE_SIGNING_KEY secret is set;
-      # the app checks it against Services/ReleaseKey.cs before it installs an update. The key only exists in a file in
-      # RUNNER_TEMP for the moment openssl needs it and is never printed.
       - name: Zip
         if: env.TAG != ''
         shell: pwsh
-        env:
-          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
         run: |
           Compress-Archive -Path publish\* -DestinationPath RogControl.zip -Force
           $h = (Get-FileHash RogControl.zip -Algorithm SHA256).Hash.ToLower()
           "$h  RogControl.zip" | Out-File -Encoding ascii RogControl.zip.sha256
-          if ([string]::IsNullOrWhiteSpace($env:RELEASE_SIGNING_KEY)) {
-            Write-Host "::warning::RELEASE_SIGNING_KEY is not set: RogControl.zip is not signed. Versions with a key in Services/ReleaseKey.cs will refuse this release."
-            exit 0
-          }
-          $openssl = (Get-Command openssl -ErrorAction SilentlyContinue).Source
-          if (-not $openssl) { $openssl = "$env:ProgramFiles\Git\usr\bin\openssl.exe" }
-          if (-not (Test-Path $openssl)) { Write-Error "openssl not found"; exit 1 }
-          $key = Join-Path $env:RUNNER_TEMP ("sign-" + [guid]::NewGuid().ToString('N') + ".pem")
-          $pub = Join-Path $env:RUNNER_TEMP "release-public.pem"
-          try {
-            [IO.File]::WriteAllText($key, ($env:RELEASE_SIGNING_KEY -replace "`r`n", "`n").Trim() + "`n")
-            & $openssl dgst -sha256 -sign $key -out RogControl.zip.sig RogControl.zip
-            if ($LASTEXITCODE -ne 0) { Write-Error "Signing failed"; exit 1 }
-            & $openssl pkey -in $key -pubout -out $pub
-            if ($LASTEXITCODE -ne 0) { Write-Error "Could not derive the public key"; exit 1 }
-          }
-          finally { Remove-Item -LiteralPath $key -Force -ErrorAction SilentlyContinue }
-          # Public data only from here on.
-          $info = & $openssl pkey -pubin -in $pub -noout -text
-          if (-not ($info -match 'prime256v1|P-256')) { Write-Error "RELEASE_SIGNING_KEY is not an ECDSA P-256 key"; exit 1 }
-          & $openssl dgst -sha256 -verify $pub -signature RogControl.zip.sig RogControl.zip
-          if ($LASTEXITCODE -ne 0) { Write-Error "The new signature does not verify"; exit 1 }
-          Write-Host "Signed with this public key (must match Services/ReleaseKey.cs):"
-          Get-Content $pub | Write-Host
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: env.TAG != ''
@@ -165,14 +144,106 @@ jobs:
           path: |
             RogControl.zip
             RogControl.zip.sha256
-            RogControl.zip.sig
             RogControl-Setup.exe
             RogControl-Setup.exe.sha256
           if-no-files-found: error
 
-  # The only job with write access: creates the release if needed and attaches the files the build job made.
-  release:
+  # Signs the zip (ECDSA P-256 over SHA-256, DER signature in RogControl.zip.sig) when the RELEASE_SIGNING_KEY secret is set;
+  # the app checks it against Services/ReleaseKey.cs before it installs an update. The only job that sees the key: no checkout,
+  # no packages, no project code, and it hands on only the signature, so it cannot change the zip.
+  # GitHub creates the environment without rules when it does not exist. The secret is taken from the environment, else from
+  # the repository. Safer: keep it only in the environment, limited to branch main and tags v* (see tools/new-signing-key.ps1).
+  sign:
     needs: build
+    if: (github.event.release.tag_name || inputs.tag) != ''
+    runs-on: ubuntu-latest
+    environment: release-signing
+    permissions: {}
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-files
+          path: files
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: release-key
+          path: key
+
+      # The key only exists in a file in RUNNER_TEMP for the moment openssl needs it and is never printed.
+      - name: Sign
+        id: sign
+        shell: bash
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          set -euo pipefail
+          key=${RELEASE_SIGNING_KEY//$'\r'/}
+          unset RELEASE_SIGNING_KEY
+          export PATH=/usr/bin:/bin
+          umask 077
+          openssl=/usr/bin/openssl
+          zip=files/RogControl.zip
+          sig=RogControl.zip.sig
+          fail() { echo "::error::$1"; exit 1; }
+
+          # The .sha256 file is written on Windows (line ends with CR LF).
+          want=
+          read -r want _ < files/RogControl.zip.sha256 || true
+          want=${want%$'\r'}
+          have=$(sha256sum < "$zip")
+          have=${have%% *}
+          [[ $want =~ ^[0-9a-f]{64}$ && $want == "$have" ]] || fail "RogControl.zip does not match its .sha256 file"
+
+          key=${key#"${key%%[![:space:]]*}"}
+          if [[ -z $key ]]; then
+            echo "::warning::RELEASE_SIGNING_KEY is not set: RogControl.zip is not signed. Versions with a key in Services/ReleaseKey.cs will refuse this release."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          work=$(mktemp -d "$RUNNER_TEMP/sign.XXXXXXXX")
+          trap 'rm -rf -- "$work"' EXIT
+          printf '%s\n' "$key" > "$work/key.pem"
+          unset key
+          # The empty password makes an encrypted key fail instead of waiting for input.
+          "$openssl" pkey -in "$work/key.pem" -passin pass: -pubout -out "$work/pub.pem" || fail "RELEASE_SIGNING_KEY is not a readable private key"
+          info=$("$openssl" pkey -pubin -in "$work/pub.pem" -noout -text)
+          grep -q '^ASN1 OID: prime256v1$' <<< "$info" || fail "RELEASE_SIGNING_KEY is not an ECDSA P-256 key"
+          "$openssl" dgst -sha256 -sign "$work/key.pem" -passin pass: -out "$sig" "$zip" || fail "Signing failed"
+          rm -f -- "$work/key.pem"
+          # Public data only from here on.
+          "$openssl" dgst -sha256 -verify "$work/pub.pem" -signature "$sig" "$zip" || fail "The new signature does not verify"
+
+          # Compares with PublicKeyPem in this release's Services/ReleaseKey.cs, read as text only and never printed. Only warnings:
+          # an empty key is allowed, and the release that changes the key carries the new one but is signed with the old one.
+          # Takes the constant without comment lines, line breaks (real or \n), spaces and string joins.
+          carried=$(sed '/^[[:space:]]*\/\//d' key/ReleaseKey.cs | tr -d '\r\n\t ' | grep -oP 'stringPublicKeyPem=\K[^;]*' | sed -E 's/\\[rn]//g; s/"\+@?"//g' || true)
+          mine=$(grep -v '^-----' "$work/pub.pem" | tr -d '\r\n')
+          if [[ $carried == *"-----BEGINPUBLICKEY-----$mine-----ENDPUBLICKEY-----"* ]]; then
+            echo "The key matches Services/ReleaseKey.cs."
+          elif [[ $carried == '""' || $carried == '@""' ]]; then
+            echo "::warning::PublicKeyPem in Services/ReleaseKey.cs is empty: this release is signed, but the version in it will not check signatures of later updates."
+          else
+            echo "::warning::RELEASE_SIGNING_KEY does not belong to PublicKeyPem in Services/ReleaseKey.cs of this release. That is right only for the one release that changes the key (carries the new key, signed with the old one). Otherwise this version will refuse later updates signed with this key: fix the secret or ReleaseKey.cs."
+          fi
+          echo "Signed with this public key (must match Services/ReleaseKey.cs):"
+          cat "$work/pub.pem"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: steps.sign.outputs.signed == 'true'
+        with:
+          name: release-signature
+          path: RogControl.zip.sig
+          if-no-files-found: error
+
+  # The only job with write access: creates the release if needed and attaches the files of the build and sign jobs.
+  # Skipped when one of them failed; without the secret the sign job succeeds and the release is unsigned.
+  release:
+    needs: [ build, sign ]
     if: (github.event.release.tag_name || inputs.tag) != ''
     runs-on: windows-latest
     permissions:
@@ -185,6 +256,11 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: release-files
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        if: needs.sign.outputs.signed == 'true'
+        with:
+          name: release-signature
 
       - name: Create the release if needed
         shell: pwsh
@@ -199,10 +275,13 @@ jobs:
 
       - name: Attach to the release
         shell: pwsh
+        env:
+          SIGNED: ${{ needs.sign.outputs.signed }}
         run: |
           $files = @('RogControl.zip', 'RogControl.zip.sha256', 'RogControl-Setup.exe', 'RogControl-Setup.exe.sha256')
           foreach ($f in $files) { if (-not (Test-Path $f)) { Write-Error "$f is missing"; exit 1 } }
           if (Test-Path RogControl.zip.sig) { $files += 'RogControl.zip.sig' }
+          elseif ($env:SIGNED -ne 'false') { Write-Error "RogControl.zip.sig is missing"; exit 1 }
           else { Write-Host "::warning::No RogControl.zip.sig: this release is not signed." }
           gh release upload "$env:TAG" @files --clobber
           if ($LASTEXITCODE -ne 0) { exit 1 }

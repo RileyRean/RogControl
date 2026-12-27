@@ -4,12 +4,16 @@ namespace RogControl.Services
 {
     // Lenovo: Legion, LOQ and IdeaPad Gaming (power modes, fans) and most IdeaPad and Yoga models (conservation mode).
     // Sources: Lenovo Legion Toolkit (GPL-3.0; WMI classes, feature ids, charge mode codes, the two mode switching bugs) and
-    // the Linux drivers lenovo-wmi-gamezone and lenovo-wmi-other (GPL-2.0-or-later; mode values).
+    // the Linux drivers lenovo-wmi-gamezone, lenovo-wmi-other and lenovo-wmi-capdata (GPL-2.0-or-later; mode values, capability bits).
     public sealed class MakerLenovo : MakerLaptop
     {
         const string Zone = "LENOVO_GAMEZONE_DATA", Other = "LENOVO_OTHER_METHOD", FanMethod = "LENOVO_FAN_METHOD";
-        public const int Quiet = 1, Balance = 2, Performance = 3, Custom = 255;
+        // What the feature interface supports: class and columns as in wmi-capdata.c and Lenovo Legion Toolkit (WMI.LenovoCapabilityData00).
+        const string Capabilities = "LENOVO_CAPABILITY_DATA_00";
+        public const int Quiet = 1, Balance = 2, Performance = 3, Extreme = 224, Custom = 255;
         public const uint CpuFan = 0x04030001, GpuFan = 0x04030002, FullSpeed = 0x04020000;
+        // LWMI_SUPP_VALID, LWMI_SUPP_GET and LWMI_SUPP_SET (wmi-capdata.h).
+        const long CanGetAndSet = 7;
         const uint ReadCharge = 0xFF, Conservation = 0x20;
 
         bool _byFeature, _fansKnown, _fullOld, _fullNew;
@@ -22,8 +26,11 @@ namespace RogControl.Services
         {
             HasModes = (Number(Fw.Call(Zone, "IsSupportSmartFan"), "Data") ?? 0) > 0 && ReadMode() > 0;
             HasFans = ReadFans().Any;
-            _fullOld = ReadFullOld().HasValue;
-            _fullNew = Feature(FullSpeed).HasValue;
+            // An answer of the getter is no proof that full speed works: a model with the capability list must name it there,
+            // readable and writable. Only models from before that list go by the old getter alone.
+            bool list = Fw.Has(Capabilities), unknown = Fw.Failed.Contains(Capabilities);
+            _fullNew = list && ((Number(Fw.Find(Capabilities, "IDs", FullSpeed), "Capability") ?? 0) & CanGetAndSet) == CanGetAndSet && Feature(FullSpeed).HasValue;
+            _fullOld = (_fullNew || !list && !unknown) && ReadFullOld().HasValue;
             HasFullFans = _fullOld || _fullNew;
             if (Fw.Energy(ReadCharge).HasValue) BatteryLimits = new[] { 80, 100 };
             return HasModes || HasFans || HasFullFans || BatteryLimits.Length > 0;
@@ -50,17 +57,35 @@ namespace RogControl.Services
 
         public override int ModeFor(MakerMode m) { return m == MakerMode.Quiet ? Quiet : m == MakerMode.Turbo ? Performance : Balance; }
 
+        // SetSmartFanMode takes these two as well (lenovo-wmi-gamezone, lwmi_gz_profile_set). RogControl only ever goes back to
+        // them (ModeFor never names them), and the laptop keeps the values of its custom mode by itself.
+        // Legion Go: its firmware names Extreme without really having it (fwbug_list there).
+        public override bool CanRestore(int mode)
+        {
+            return mode == Extreme ? (Pc.Family + " " + Pc.Model).IndexOf("Legion Go", StringComparison.OrdinalIgnoreCase) < 0 : mode == Custom || base.CanRestore(mode);
+        }
+
         public override bool WriteMode(int mode)
         {
-            if (mode != Quiet && mode != Balance && mode != Performance) return false;
+            if (!CanRestore(mode)) return false;
             int now = ReadMode();
             if (now == mode) return true;
             // Two firmware families lose a direct switch; Lenovo Legion Toolkit goes through another mode there.
             int over = Detour(Pc.Bios, now, mode);
             if (over > 0) { Send(over); Fw.Wait(500); }
-            if (!Send(mode)) return false;
-            now = ReadMode();
-            return now == mode;
+            return Send(mode) && Arrives(() => ReadMode() == mode);
+        }
+
+        // The laptop may need a moment: Lenovo Legion Toolkit reads up to ten times, 50 ms apart (AbstractDriverFeature.cs).
+        // Never on the window's thread (only the engine, the buttons and the end of RogControl come here).
+        bool Arrives(Func<bool> done)
+        {
+            for (int i = 0; ; i++)
+            {
+                if (done()) return true;
+                if (i == 9) return false;
+                Fw.Wait(50);
+            }
         }
 
         public static int Detour(string bios, int from, int to)
@@ -100,7 +125,7 @@ namespace RogControl.Services
             if (percent != 80 && percent != 100) return false;
             foreach (uint code in percent == 80 ? new uint[] { 0x08, 0x03 } : new uint[] { 0x05, 0x08 })
                 if (!Fw.Energy(code).HasValue) return false;
-            return ReadBatteryLimit() == percent;
+            return Arrives(() => ReadBatteryLimit() == percent);
         }
     }
 }

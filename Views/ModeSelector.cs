@@ -49,7 +49,9 @@ namespace RogControl
             Child = row;
             // The mode can also change in the tray menu, with F5 or when the power manager is switched off.
             _timer.Tick += (s, a) => { if (Shell.OnScreen(this)) Refresh(); };
-            _timer.Start();
+            // Only while it is in a window: a running timer would keep every closed tray panel alive.
+            Loaded += (s, a) => { Refresh(); _timer.Start(); };
+            Unloaded += (s, a) => _timer.Stop();
             Refresh();
         }
 

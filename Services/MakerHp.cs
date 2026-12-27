@@ -125,6 +125,8 @@ namespace RogControl.Services
             return !_office ? -1 : m == MakerMode.Quiet ? 3 : m == MakerMode.Turbo ? 0 : 1;
         }
 
+        public override bool CanRestore(int mode) { return _office && mode >= 0 && mode <= 3; }
+
         public override bool WriteMode(int mode)
         {
             if (_modes != null) return _modes.Contains(mode) && Send(Gaming, SetMode, new byte[] { 0xFF, (byte)mode });

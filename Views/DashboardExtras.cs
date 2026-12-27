@@ -39,7 +39,7 @@ namespace RogControl
         readonly Border _coreCard = new Border();
         readonly Border _threadCard = new Border();
         readonly TextBlock _summary = new TextBlock { FontSize = 14, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
-        readonly TextBlock _extra = new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
+        readonly TextBlock _extra = Ui.HideEmpty(new TextBlock { Foreground = Grey, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
         readonly TextBlock _coreHead = new TextBlock { FontSize = 17, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         readonly TextBlock _coreHint = new TextBlock { Foreground = Grey, Margin = new Thickness(0, 8, 0, 0), TextWrapping = TextWrapping.Wrap };
         readonly UniformGrid _coreGrid = new UniformGrid { Margin = new Thickness(-3, 4, -3, 0) };
@@ -306,7 +306,7 @@ namespace RogControl
                     var threads = ThreadsOf(i, n, perCore);
                     int ccd = CcdIndex(i, n);
                     var inner = new StackPanel();
-                    inner.Children.Add(new TextBlock { Text = "Core " + c.Cores[i].Index + (ccd >= 0 ? "  ·  " + CcdName(ccd) : ""), FontWeight = FontWeights.SemiBold, Margin = new Thickness(3, 0, 0, 2) });
+                    inner.Children.Add(new TextBlock { Text = CpuTopology.CoreName(c.Cores[i].Index, KindOf(i, n)) + (ccd >= 0 ? "  ·  " + CcdName(ccd) : ""), FontWeight = FontWeights.SemiBold, Margin = new Thickness(3, 0, 0, 2) });
                     var row = new UniformGrid { Columns = perCore, Margin = new Thickness(-3, 0, -3, 0) };
                     for (int k = 0; k < perCore; k++)
                     {
@@ -336,7 +336,7 @@ namespace RogControl
                     {
                         Bar bar;
                         int cpu = k < threads.Count ? threads[k] : i * perCore + k;
-                        var tile = MakeThreadTile(cpu, "Core " + c.Cores[i].Index + (perCore > 1 ? " · thread " + (k + 1) : ""), CcdBrush(ccd), out bar);
+                        var tile = MakeThreadTile(cpu, CpuTopology.CoreName(c.Cores[i].Index, KindOf(i, n)) + (perCore > 1 ? " · thread " + (k + 1) : ""), CcdBrush(ccd), out bar);
                         Hover(tile, i);
                         _threadBoxes[i].Add(tile);
                         tiles.Add(new KeyValuePair<int, Border>(cpu, tile));
@@ -357,12 +357,11 @@ namespace RogControl
                 if (c == null) return;
                 var clocks = c.Cores.Where(x => !double.IsNaN(x.Mhz)).Select(x => x.Mhz).ToList();
                 string avg = clocks.Count == 0 ? "n/a" : (clocks.Average() / 1000.0).ToString("0.00", CultureInfo.InvariantCulture) + " GHz";
-                string es = _e.EnergySaverOn == null ? "unknown" : _e.EnergySaverOn.Value ? "on" : "off";
                 var topoNow = CpuTopology.Cores;
                 _summary.Text = topoNow.Count + " cores / " + topoNow.Sum(x => x.Threads.Count) + " threads      Load " + Pct(c.TotalLoad) + "      Average clock " + avg + "      Hottest sensor " + Deg(c.MaxTemp);
                 string others = string.Join("   ", c.Temps.Select(t => t.Key + " " + t.Value.ToString("0", CultureInfo.InvariantCulture) + " °C"));
-                _extra.Text = "Windows energy saver: " + es + (_e.Settings.UseEnergySaver && _e.Power.EnergySaverStatus.Length > 0 ? " (RogControl: " + _e.Power.EnergySaverStatus + ")" : "") + "      VRR: " + _e.Vrr.Status + (others.Length > 0 ? "      " + others : "")
-                    + (c.Temps.Count == 0 && double.IsNaN(c.MaxTemp) ? "      No CPU temperature sensors reported (PawnIO missing or not running as administrator?)" : "");
+                _extra.Text = others
+                    + (c.Temps.Count == 0 && double.IsNaN(c.MaxTemp) ? "No CPU temperature sensors reported (PawnIO missing or not running as administrator?)" : "");
 
                 if (c.Cores.Count == 0)
                 {

@@ -63,6 +63,8 @@ namespace RogControl
             _graph.Edited += GraphEdited;
             // No driver yet: nothing to offset.
             if (limits.CoreOffset.Children.Count == 0) _pickOffset.Visibility = Visibility.Collapsed;
+            // NvidiaCurve accepts only RTX GPUs. A saved curve stays saved; that service refuses to send it.
+            if (!NvCurveOffer.Offered(GpuAdapters.Now.Names)) _pickCurve.Visibility = Visibility.Collapsed;
 
             var picks = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
             foreach (var p in new[] { _pickStock, _pickOffset, _pickCurve })
@@ -87,18 +89,19 @@ namespace RogControl
                     Ui.Note("The last point is the top: the GPU runs at most that clock and never uses a higher voltage. Example: 875,2600 as the last line means 2600 MHz at 875 mV. Between the points the clock follows the line; before the first one the GPU keeps its own clocks. A point below the dotted stock curve changes nothing, because it would need more voltage than from the factory."),
                     Ui.Note("A suggestion has a point for every voltage step of your GPU, like MSI Afterburner. The raise is full from 150 mV below the highest voltage your GPU used under load up to that voltage, and gets smaller towards both ends. The curve ends at the GPU's own highest clock. The three sizes come from error-checked scans of two other GPUs (GpuCurveLab): an RTX 5080 desktop card held at least 250 MHz above stock from 810 to 910 mV, an RTX 5070 Ti laptop about 300 MHz. Above that nothing was checked."),
                     Ui.Note("RogControl first reads the stock clocks while the GPU works hard, because at rest the driver can report them too low. It does that by itself during a game, once the box above is ticked, and again after a driver update."),
-                    Ui.Note("The core clock limit is set to the top of the curve, or to your own limit below when that is lower. Do not use MSI Afterburner or another GPU tuning program at the same time. Eco, a restart of the graphics driver and a restart of Windows clear the curve. If it disappears for no known reason, RogControl switches it off."),
+                    Ui.Note(SystemCheck.NoAsus ? "The core clock limit is set to the top of the curve, or to your own limit below when that is lower. Do not use MSI Afterburner or another GPU tuning program at the same time. A restart of the graphics driver and a restart of Windows clear the curve. If it disappears for no known reason, RogControl switches it off."
+                        : "The core clock limit is set to the top of the curve, or to your own limit below when that is lower. Do not use MSI Afterburner or another GPU tuning program at the same time. Eco, a restart of the graphics driver and a restart of Windows clear the curve. If it disappears for no known reason, RogControl switches it off."),
                     Ui.Note("NVIDIA does not document these driver functions, so a driver update can stop them from working. RogControl checks every answer and reads the curve back after sending it. GeForce RTX 20 to 50.")),
                     "How it works")
             }) _curvePanel.Children.Add(part);
 
             Child = Ui.Stack(
                 Ui.Title("GPU core clock", true, _now),
+                _status,
                 picks,
                 limits.CoreOffset,
                 _curvePanel,
-                limits.ClockLimit,
-                _status);
+                limits.ClockLimit);
 
 
             _ack.Click += (s, a) =>
@@ -172,7 +175,7 @@ namespace RogControl
         void ShowPanels()
         {
             _limits.CoreOffset.Visibility = _pickOffset.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-            _curvePanel.Visibility = _pickCurve.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+            _curvePanel.Visibility = _pickCurve.IsChecked == true && _pickCurve.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
         }
 
         bool Unsaved()

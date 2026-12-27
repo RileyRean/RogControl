@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using StandbyCore;
 
 namespace RogControl.Services
@@ -23,6 +25,16 @@ namespace RogControl.Services
             public IList<string> Paths { get { return _e.Games.GamePaths; } }
             public bool PathMissing { get { return _e.Games.GamePathMissing; } }
             public IEnumerable<string> Folders { get { return _e.Settings.ExtraGameFolders; } }
+            // The ignored programs, installers, and RogControl's own data folder (y-cruncher). A program listed as a game stays one, as in
+            // GameDetector.
+            public bool Ignored(string exe)
+            {
+                var s = _e.Settings;
+                string name = BusyRules.NameOf(exe);
+                Func<List<string>, bool> listed = l => l.Any(x => string.Equals(ProcessPattern.Clean(x), name, StringComparison.OrdinalIgnoreCase));
+                return listed(s.IgnoredProcesses) || exe.StartsWith(Log.Dir + "\\", StringComparison.OrdinalIgnoreCase)
+                    || (!listed(s.ManualProcesses) && s.InstallProcesses.Any(x => ProcessPattern.Matches(ProcessPattern.Clean(x), name)));
+            }
         }
 
         // Engine tick (pool thread).
@@ -38,6 +50,6 @@ namespace RogControl.Services
         }
 
         // Takes a moment, so not the UI thread.
-        public static void CleanNow(Engine e, string why, bool dry) { StandbyMemory.CleanNow(new Games(e), why, dry); }
+        public static void CleanNow(Engine e, string why, bool dry) { StandbyMemory.CleanNow(new Games(e), why, dry, e.Settings); }
     }
 }

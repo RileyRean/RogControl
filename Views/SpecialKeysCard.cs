@@ -30,7 +30,7 @@ namespace RogControl
             _padRow = Ui.Stack(_pad);
             _rogRow = Ui.Stack(
                 Ui.Row("ROG key", _rog),
-                Ui.Note("Armoury Crate reacts to this key too while its services run. Stop them under ASUS services if both open."),
+                Ui.Note("Armoury Crate reacts to this key too while its services run. Stop them in Laptop, System if both open."),
                 _seen);
             _win.SelectionChanged += (s, a) =>
             {
@@ -46,7 +46,7 @@ namespace RogControl
             };
             _pad.Click += async (s, a) => await SetPad();
             Child = Ui.Stack(
-                Ui.Title("Special keys and touch pad"),
+                Ui.Title(PcInfo.Words("Special keys and touch pad", "Special keys")),
                 Ui.AtOnce(),
                 Ui.Note("Only what this PC has is shown."),
                 Ui.Row("Win key", _win),
@@ -96,7 +96,7 @@ namespace RogControl
         void Texts()
         {
             var s = _w.Engine.Settings;
-            _games.Text = s.WinKeyLock == 1 && !s.GameDetectionEnabled ? Loc.T("Game detection is off in Automation, so the Win key is never locked.") : "";
+            _games.Text = s.WinKeyLock == 1 && !s.GameDetectionEnabled ? Loc.T("Games are not detected, so the Win key is never locked: in Automation, set the power mode under Gaming to Turbo.") : "";
             _seen.Text = s.RogKeyAction == RogKey.Leave ? "" : s.DryRun ? Loc.T("Dry run is on, so the key does nothing here yet.")
                 : RogKey.LastPress.HasValue ? Loc.F("Last pressed at {0}.", RogKey.LastPress.Value.ToString("HH:mm:ss"))
                 : Loc.T("Press the key to check it: the time appears here. Nothing appears if this laptop has no such key.");

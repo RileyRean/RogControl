@@ -175,6 +175,11 @@ namespace RogControl.Tests
         [InlineData("Intel(R) Core(TM) Ultra 7 155H", 28, 115)]
         [InlineData("Intel(R) Core(TM) Ultra 9 275HX", 55, 157)]
         [InlineData("Intel(R) Core(TM) Ultra 9 285K", 125, 241)]
+        [InlineData("Intel(R) Core(TM) 5 210H", 45, 115)]
+        [InlineData("Intel(R) Core(TM) 7 240H", 45, 115)]
+        [InlineData("Intel(R) Core(TM) 7 150U", 15, 55)]
+        [InlineData("Intel(R) Core(TM) 9 273PE", 15, 25)]
+        [InlineData("Intel(R) Core(TM) 3 N355", 15, 25)]
         [InlineData("Intel(R) Something New", 15, 25)]
         [InlineData(null, 15, 25)]
         public void Presets(string name, int pl1, int pl2)
@@ -182,6 +187,9 @@ namespace RogControl.Tests
             var p = IntelRules.Preset(name);
             Assert.Equal(new[] { pl1, pl2 }, new[] { p.Pl1, p.Pl2 });
         }
+
+        [Fact]
+        public void TjMax_IsReadFromBits16To23() { Assert.Equal(100, new IntelRegisters(m => m == 0x1A2 ? 0x05641400UL : 0, (m, v) => throw new IntelException("write")).ReadTjMax()); }
 
         [Fact]
         public void WhatTheMakerSetIsAllowedToo()

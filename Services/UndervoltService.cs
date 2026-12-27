@@ -56,7 +56,9 @@ namespace RogControl.Services
         string SendLocked(AppSettings s, bool dry, bool zero)
         {
             // The Curve Optimizer tester owns the values while it runs; anything else would spoil its results.
-            if (CoreTuner.Active) return Set("Not changed: the Curve Optimizer test is running (Tuning, Core tests). Stop it first.");
+            if (CoreTuner.TuneRunning) return Set("Not changed: the Curve Optimizer test is running (Tuning, Core tests). Stop it first.");
+            // The other core tests only measure: going back to 0 is allowed, new values would spoil the result.
+            if (CoreTuner.Active && !zero) return Set("Not changed: a core test is running (Tuning, Core tests). Stop it first.");
             if (!s.UvAck && !zero) return Set("Not applied: tick the risk box first.");
             if (IntelCpu.IsIntel()) return SendIntel(s, dry, zero);
             var cores = CpuTopology.Cores;
@@ -71,9 +73,9 @@ namespace RogControl.Services
             }
             var smu = RyzenSmu.Shared;
             if (!smu.CanCurve) return Set("Not applied: " + (smu.Error.Length > 0 ? smu.Error : "the SMU is not available."));
-            // Armed before the first write: a crash during or right after it must be put down to these values.
-            if (!zero && plan.Any(v => v < 0)) TuningGuard.Arm();
-            // What was attempted, even if a core refused: the tester puts this back, never older values.
+            // What was attempted, even if a core refused: the tester puts this back, never older values. RyzenSmu writes the crash
+            // guard's marker before each value and refuses the value without it.
+            var before = UserVector;
             UserVector = perCore || zero ? plan.ToList() : cores.Select(c => plan.FirstOrDefault()).ToList();
 
             var sb = new StringBuilder();
@@ -81,6 +83,7 @@ namespace RogControl.Services
             if (!perCore)
             {
                 var r = smu.SetCurveAll(plan.FirstOrDefault());
+                if (r == SmuResult.NoMarker) { UserVector = before; return NotNoted(); }
                 ok = r == SmuResult.Ok;
                 sb.Append("All cores " + plan.FirstOrDefault() + ": " + RyzenSmu.Text(r) + ".");
             }
@@ -91,6 +94,15 @@ namespace RogControl.Services
                 {
                     var c = cores[i];
                     var r = smu.SetCurveCore(smu.ByCcd ? c.Ccd : 0, smu.ByCcd ? c.CoreInCcd : c.Index, plan[i]);
+                    if (r == SmuResult.NoMarker)
+                    {
+                        // This core and the ones after it keep what they had.
+                        if (i == 0) { UserVector = before; return NotNoted(); }
+                        UserVector = plan.Select((v, n) => n < i ? v : before == null ? 0 : before.ElementAtOrDefault(n)).ToList();
+                        ok = false;
+                        bad.Add("core " + (i + 1) + " and the ones after it " + RyzenSmu.Text(r));
+                        break;
+                    }
                     if (r != SmuResult.Ok) { ok = false; bad.Add("core " + (i + 1) + " " + RyzenSmu.Text(r)); }
                 }
                 sb.Append("Per core " + string.Join(" ", plan) + ": " + (bad.Count == 0 ? "all accepted." : string.Join("; ", bad) + "."));
@@ -102,6 +114,12 @@ namespace RogControl.Services
             if (ok) Log.Info("Curve Optimizer set: " + sb);
             else Log.Warn("Curve Optimizer not fully accepted: " + sb);
             return Set(msg);
+        }
+
+        string NotNoted()
+        {
+            Log.Warn("Curve Optimizer not sent: " + TuningGuard.NoMarker);
+            return Set("Not applied: " + TuningGuard.NoMarker + ".");
         }
 
         string SendIntel(AppSettings s, bool dry, bool zero)
@@ -133,14 +151,13 @@ namespace RogControl.Services
             if (!smu.CanCurve) return smu.Error.Length > 0 ? smu.Error : "the SMU is not available";
             lock (WriteLock)
             {
-                // Armed before the first write, like Send.
-                if (values.Take(cores.Count).Any(v => v < 0)) TuningGuard.Arm();
                 var bad = new List<string>();
                 for (int i = 0; i < cores.Count; i++)
                 {
                     var c = cores[i];
                     var r = smu.SetCurveCore(smu.ByCcd ? c.Ccd : 0, smu.ByCcd ? c.CoreInCcd : c.Index, values[i]);
                     if (r != SmuResult.Ok) bad.Add("core " + (i + 1) + " " + RyzenSmu.Text(r));
+                    if (r == SmuResult.NoMarker) break;
                 }
                 return bad.Count == 0 ? null : string.Join("; ", bad);
             }
@@ -171,7 +188,7 @@ namespace RogControl.Services
                 var r = smu.GetCurveCore(c.Ccd, c.CoreInCcd, out v);
                 parts.Add("core " + (c.Index + 1) + " " + (r == SmuResult.Ok ? v.ToString() : RyzenSmu.Text(r)));
             }
-            string text = "SMU reports: " + string.Join(", ", parts) + " (format not verified on this laptop).";
+            string text = "SMU reports: " + string.Join(", ", parts) + " (format not verified on this " + PcInfo.Words("laptop", "PC") + ").";
             Log.Info(text);
             return text;
         }

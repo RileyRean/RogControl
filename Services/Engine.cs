@@ -28,9 +28,14 @@ namespace RogControl.Services
         public event Action ModeReset;
 
         public readonly GpuCurveService GpuCurve;
+        public readonly GpuPowerService GpuPower;
         public int GpuUtil;
         public bool GpuOk;
+        // When the values above and below were read last, and since when the driver is asked (MinValue: not now). UI thread.
+        public DateTime GpuReadUtc = DateTime.MinValue, GpuAskedUtc = DateTime.MinValue;
         public double GpuTemp = double.NaN, CpuTemp = double.NaN;
+        // The graphics reported a temperature since the start; most built-in ones never do.
+        public bool GpuTempSeen;
         // Drop impossible values and one-off spikes before anything (fans, Auto, statistics) uses them.
         readonly TempFilter _cpuFilter = new TempFilter("CPU"), _gpuFilter = new TempFilter("GPU");
         public double GpuPowerW = double.NaN, GpuLimitW = double.NaN;
@@ -55,8 +60,8 @@ namespace RogControl.Services
         bool _uvStartDone, _uvWaitLogged;
         bool _dryKnown, _lastDry;
         // PowerManagerEnabled at the last SettingsChanged, and whether the last tick managed power (manager on or a mode picked by hand).
-        bool _pmLast, _manageLast, _testLast;
-        DateTime _gameAt = DateTime.MinValue;
+        bool _pmLast, _manageLast, _testLast, _modesChecked;
+        DateTime _gameAt = DateTime.MinValue, _gpuOnAgain = DateTime.MinValue;
         string _gameCached;
         static bool _hooked;
 
@@ -99,17 +104,29 @@ namespace RogControl.Services
             }
             // Read the crash-guard marker before anything can apply (and so overwrite) it.
             if (TuningGuard.SuspectedCrash) Log.Info("What was active at the crash stays off until the crash guard is answered in Tuning, Safety");
-            // Processor limits left in the power plan by a session that did not end normally. The power mode sets its own again.
+            // Processor limits and the CPU cap left in Windows by a session that did not end normally. The power mode sets its own again.
             // Undoing RogControl's own write, so also in dry run.
             if (WindowsPower.CpuChanged) WindowsPower.RestoreCpu();
             Acpi.TryOpen();
             FnKeyService.ApplyLater(Settings, Acpi, "at start");
             BoostGuard.RecoverTest();
             BoostGuard.SnapshotIfNeeded();
+            int eco = Acpi.IsOpen ? Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) : -1;
             // Stopped for Eco by a session that did not end normally, and the GPU is on.
-            if (Acpi.IsOpen && Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) != 1) NvidiaServices.StartAgainSoon();
+            if (Acpi.IsOpen && eco != 1) NvidiaServices.StartAgainSoon();
+            // On: a note about Eco from the last session is over.
+            if (eco == 0) MuxSwitch.EcoOver();
+            // Switched off by RogControl in a session that did not end normally (its note is still there), so it also has to
+            // switch the GPU on again. Without the note somebody else switched it off and it is left alone.
+            if (PowerRules.EcoIsOurs(MuxSwitch.EcoNoted, eco))
+            {
+                Power.DgpuOff = true;
+                Log.Info("The NVIDIA GPU is still off from the last session (Eco); RogControl switches it on again when Silent ends");
+            }
             SystemEvents.PowerModeChanged += OnPowerMode;
             _pmLast = Settings.PowerManagerEnabled;
+            GpuPower = GpuPowerService.Shared;
+            GpuPower.Attach(this);
             GpuCurve = new GpuCurveService(this);
             Log.Info("RogControl started. Dry run: " + Settings.DryRun);
         }
@@ -182,7 +199,8 @@ namespace RogControl.Services
         {
             var s = Settings;
             if (s.UvApplyOnStart && s.UvAck) { _uvStartDone = false; return; }
-            if (s.UvAck && Undervolt.AppliedAt != DateTime.MinValue)
+            // CurveActive: also values sent before RogControl was restarted in this Windows start.
+            if (TuningGuard.CurveActive || (s.UvAck && Undervolt.AppliedAt != DateTime.MinValue))
             {
                 bool dry = s.DryRun;
                 Task.Run(() => Log.Info("Profile without undervolt: " + Undervolt.Reset(s, dry)));
@@ -266,6 +284,8 @@ namespace RogControl.Services
         async Task TickCore()
         {
             var s = Settings;
+            // Read again before every stage: dry run switched on meanwhile stops the writes that would follow in this tick.
+            // Switched off, it counts from the next tick, which applies everything again.
             bool dry = s.DryRun;
             try
             {
@@ -284,7 +304,9 @@ namespace RogControl.Services
             try
             {
                 int gpuPoll = s.GpuPollSeconds;
-                gpu = Power.DgpuOff ? new GpuReading() : await Task.Run(() => Sensors.ReadGpuCached(gpuPoll));
+                GpuAskedUtc = DateTime.UtcNow;
+                try { gpu = Power.DgpuOff ? new GpuReading() : await Task.Run(() => Sensors.ReadGpuCached(gpuPoll)); }
+                finally { GpuAskedUtc = DateTime.MinValue; }
                 Cpu = await Task.Run(() => Sensors.ReadCpu());
                 CpuTemp = _cpuFilter.Accept(Cpu.MaxTemp);
                 if (double.IsNaN(CpuTemp) && !_cpuWarned)
@@ -300,8 +322,11 @@ namespace RogControl.Services
                 gpu = new GpuReading();
                 StageFailed("sensor read", ex);
             }
+            dry |= Settings.DryRun;
             GpuOk = gpu.Ok; GpuUtil = gpu.Ok ? gpu.Util : 0; GpuTemp = _gpuFilter.Accept(gpu.Ok ? gpu.Temp : double.NaN);
+            if (!double.IsNaN(GpuTemp)) GpuTempSeen = true;
             GpuPowerW = gpu.Ok ? gpu.PowerW : double.NaN; GpuLimitW = gpu.Ok ? gpu.LimitW : double.NaN;
+            GpuReadUtc = DateTime.UtcNow;
 
             try { Battery = await Task.Run(() => Batt.Read()); }
             catch (Exception ex) { StageFailed("battery read", ex); }
@@ -318,13 +343,17 @@ namespace RogControl.Services
             catch (Exception ex) { StageFailed("game scan", ex); }
             try { SpecialKeysNow(); }
             catch (Exception ex) { StageFailed("Win key lock and ROG key", ex); }
+            dry |= Settings.DryRun;
             // Windows graphics preference 'High performance' for detected games (or put back when the setting is off).
             try
             {
-                var paths = s.GameDetectionEnabled && Game != null ? Games.GamePaths : null;
+                // Nothing is written on a PC where the setting is hidden, because it has only one GPU.
+                var ad = GpuAdapters.Now;
+                var paths = s.GameDetectionEnabled && Game != null && GpuRules.CanChoose(PcInfo.Desktop, ad.Nvidia, ad.Others) ? Games.GamePaths : null;
                 await Task.Run(() => GpuPreference.Tick(s, paths, dry));
             }
             catch (Exception ex) { StageFailed("GPU preference", ex); }
+            dry |= Settings.DryRun;
             try
             {
                 var pids = s.GameDetectionEnabled && Game != null ? Games.GamePids : null;
@@ -353,13 +382,19 @@ namespace RogControl.Services
 
             WheaWatch.Tick();
 
+            dry |= Settings.DryRun;
             try { await UndervoltAtStart(s, dry); }
             catch (Exception ex) { StageFailed("undervolt at start", ex); }
 
             // Decide, EnergySaverTick and Apply stay in one stage and in this order: energy saver must be off before a switch
             // to Turbo, because Windows locks the power mode while it is on.
+            dry |= Settings.DryRun;
             try { await PowerStage(s, dry, gpu, gaming, busyApp); }
             catch (Exception ex) { StageFailed("power management", ex); }
+            dry |= Settings.DryRun;
+
+            try { bool working = busyApp || (GpuOk && GpuUtil >= 50); await Task.Run(() => SlowClock.Tick(this, working)); }
+            catch (Exception ex) { StageFailed("processor clock watch", ex); }
 
             try
             {
@@ -374,27 +409,33 @@ namespace RogControl.Services
                 }
             }
             catch (Exception ex) { StageFailed("laptop of another maker", ex); }
+            dry |= Settings.DryRun;
 
             try
             {
-                if (s.DisplayEnabled)
+                bool lowChg = s.SaverOnLowCharger && ChargerNow.IsLow;
+                bool onBat = Battery.Present && !Battery.OnAc;
+                await Task.Run(() =>
                 {
-                    bool lowChg = s.SaverOnLowCharger && ChargerNow.IsLow;
-                    bool onBat = Battery.Present && !Battery.OnAc;
-                    await Task.Run(() => Display.Tick(s, onBat, lowChg, gaming, dry));
-                }
+                    // Switched off, or dry run on: the rate from before RogControl's first change comes back once.
+                    if (dry || !s.DisplayEnabled) Display.PutBack(false);
+                    if (s.DisplayEnabled) Display.Tick(s, onBat, lowChg, gaming, dry);
+                });
             }
             catch (Exception ex) { StageFailed("display", ex); }
+            dry |= Settings.DryRun;
 
             try { await Task.Run(() => Vrr.Tick(s, dry)); }
             catch (Exception ex) { StageFailed("VRR", ex); }
+            dry |= Settings.DryRun;
 
             try
             {
                 bool onBattery = Battery.Present && !Battery.OnAc;
-                await Task.Run(() => { OptimalBrightness.Tick(s.OptimalBrightness, onBattery, Acpi, dry); Clamshell.Tick(s.ClamshellMode, !onBattery, dry); });
+                await Task.Run(() => { OptimalBrightness.Tick(s.OptimalBrightness, onBattery, Acpi, dry); Clamshell.Tick(s.ClamshellMode && PcInfo.Lid && !PcInfo.Desktop, !onBattery, dry); });
             }
             catch (Exception ex) { StageFailed("optimal brightness and lid", ex); }
+            dry |= Settings.DryRun;
 
             try
             {
@@ -402,9 +443,11 @@ namespace RogControl.Services
                 await Task.Run(() => KeyboardAuto.Tick(s, now, dry));
             }
             catch (Exception ex) { StageFailed("keyboard light", ex); }
+            dry |= Settings.DryRun;
 
             try { await Task.Run(() => StandbyService.Tick(this, dry)); }
             catch (Exception ex) { StageFailed("standby memory", ex); }
+            dry |= Settings.DryRun;
 
             try { ChargeStatus = SystemCheck.Now.Asus == Support.No ? "The charge limit needs an ASUS laptop" : Charge.Tick(Battery, s, Acpi, dry); }
             catch (Exception ex) { StageFailed("charge limit", ex); }
@@ -418,7 +461,7 @@ namespace RogControl.Services
                     var ad = GpuAdapters.Now;
                     double gpuForFans = FanGpu.Temp(ad.Nvidia, Power.DgpuOff, GpuTemp, CpuTemp, ad.Others);
                     FanStatus = Fans.Tick(CpuTemp, gpuForFans, s, Acpi, dry || fanLocked);
-                    if (fanLocked && s.FanWritesEnabled && !dry) FanStatus += " [LOCKED: pass the fan self-test to enable writes]";
+                    if (fanLocked && s.FanWritesEnabled && !dry) FanStatus += " [LOCKED: pass the fan self-test (Settings, When something is wrong) to enable writes]";
                 }
             }
             catch (Exception ex) { StageFailed("fan control", ex); }
@@ -481,7 +524,8 @@ namespace RogControl.Services
                 : manage && next == PState.Performance ? "Turbo (" + Power.Reason + ")"
                 : Installing != null ? "installation or update: " + Installing
                 : Power.LoadBusy(s);
-            await Task.Run(() => Power.EnergySaverTick(s, Busy, dry));
+            await Task.Run(() => Power.EnergySaverTick(s, Busy, next, dry));
+            dry |= Settings.DryRun;
 
             Power.Installing = Installing != null;
             if (busyApp != Power.GameRunning)
@@ -492,6 +536,7 @@ namespace RogControl.Services
                 {
                     Log.Info(started ? (gaming ? "Game" : "Heavy work") + " started while in Silent: " + (s.NoCapInGame ? "performance settings used" : "NVIDIA GPU on") : "Game or heavy work ended while in Silent: Silent settings restored");
                     await Task.Run(() => Power.Apply(Power.Current, s, dry, Acpi, true));
+                    dry |= Settings.DryRun;
                 }
             }
 
@@ -511,7 +556,8 @@ namespace RogControl.Services
                 }
                 else if (testChanged || Power.RecheckDue(s) || Power.OverlayPending && PowerNative.EnergySaverOn() != true)
                     await Task.Run(() => Power.Apply(Power.Current, s, dry, Acpi, true));
-                // Eco waits a few minutes after a game or heavy work ended (PowerManager.EcoHold), then comes on here.
+                // Eco waits a few minutes after a game or heavy work ended (PowerManager.EcoHold), or for a monitor on the NVIDIA
+                // GPU to be unplugged, then comes on here.
                 else if (Power.EcoDue)
                     await Task.Run(() => Power.EcoAgain(s, dry, Acpi));
                 PowerReason = Power.Reason;
@@ -519,10 +565,21 @@ namespace RogControl.Services
             else
             {
                 // Just switched off: put back once what the profiles changed (CPU cap, boost, power mode, Eco).
-                if (_manageLast) await Task.Run(() => Power.RestoreNeutral(s, dry, Acpi));
+                if (_manageLast) await Task.Run(() => Power.RestoreNeutral(dry, Acpi));
+                // First tick with the manager off: modes that a crash left behind. Nothing to do without a note on disk.
+                else if (!_modesChecked) await Task.Run(() => Power.ModesBack(Acpi));
+                // Still off: refused before, or left off by a crash.
+                else if (Power.DgpuOff && !dry && DateTime.UtcNow >= _gpuOnAgain)
+                {
+                    _gpuOnAgain = DateTime.UtcNow.AddMinutes(5);
+                    await Task.Run(() => Power.RestoreGpu(dry, Acpi));
+                }
+                // The power mode from before had to wait for energy saver to go off.
+                else if (Power.ModeLocked && PowerNative.EnergySaverOn() != true) await Task.Run(() => Power.WindowsModeBack(false));
                 PowerReason = "Power manager disabled (Auto changes nothing; Silent, Balanced and Turbo still apply when picked)";
             }
             _manageLast = manage;
+            _modesChecked = true;
         }
 
         public void FullChargeNow()
@@ -540,6 +597,9 @@ namespace RogControl.Services
             try { TuningGuard.AppExit(); } catch (Exception ex) { Log.Warn("Crash guard at exit: " + ex.Message); }
             try { SystemEvents.PowerModeChanged -= OnPowerMode; } catch { }
             try { Fans.Restore(Acpi, Settings.DryRun); } catch { }
+            // After the fans, whose way back writes the last mode RogControl set: the mode from before RogControl has to be the last one.
+            try { string mode; bool ok = AsusMode.PutBack(Acpi, true, out mode); if (mode != null) { if (ok) Log.Info(mode); else Log.Warn(mode); } }
+            catch (Exception ex) { Log.Warn("ASUS firmware mode at exit: " + ex.Message); }
             try { Maker.Undo(); } catch (Exception ex) { Log.Warn("Laptop's own control at exit: " + ex.Message); }
             try { WinKeyLock.Stop(); RogKey.Stop(); } catch { }
             try { KeyboardTimeout.Stop(); KeyboardAuto.Stop(Settings); } catch { }
@@ -555,10 +615,12 @@ namespace RogControl.Services
                 }
             }
             catch { }
-            try { Power.RestoreCpu(Settings); } catch { }
+            try { WindowsPower.RestoreCpu(); } catch { }
             try { Power.RestoreGpu(Settings.DryRun, Acpi); } catch { }
-            try { if (Settings.DisplayEnabled) Display.RestoreMax(Settings.DryRun); } catch { }
+            try { Display.PutBack(true); } catch { }
             try { BoostGuard.RestoreOnExit(Power.Applied); } catch { }
+            // Last of the Windows values: energy saver has to be off (above), and it needs a moment.
+            try { Power.WindowsModeBack(true); } catch (Exception ex) { Log.Warn("Windows power mode at exit: " + ex.Message); }
             Sensors.Dispose();
             RyzenSmu.Close();
             IntelCpu.Close();

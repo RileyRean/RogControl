@@ -25,7 +25,8 @@ namespace RogControl.Services
         Timeout = 0x1002,
         Refused = 0x1003,
         NoLock = 0x1004,
-        OutOfRange = 0x1005
+        OutOfRange = 0x1005,
+        NoMarker = 0x1006
     }
 
     // Groups of AMD processors that share SMU mailbox addresses and command numbers.
@@ -76,7 +77,7 @@ namespace RogControl.Services
         bool Am4 { get { return Family == SmuFamily.Matisse || Family == SmuFamily.Vermeer; } }
         // A desktop processor: other limits and other ranges (DesktopCeilings).
         public bool Desktop { get { return DesktopCeilings.IsDesktop(CodeName, CpuName); } }
-        public bool CanLimits { get { return Ready && Family != SmuFamily.Unknown && Family != SmuFamily.Renoir; } }
+        public bool CanLimits { get { return Ready && Family != SmuFamily.Unknown; } }
 
         // One shared instance, opened on first use. Callers use it off the UI thread, so a slow or missing driver cannot freeze the window.
         // After Close it stays closed: a late caller (a timer or task still running at exit) gets an instance that is not Ready.
@@ -402,7 +403,7 @@ namespace RogControl.Services
             if (!CurveCodec.FieldSafe(v)) return RefuseCurve("all cores", counts);
             if (!CanCurve) return Ready ? SmuResult.NotSupported : SmuResult.NotReady;
             // The crash guard records a negative value before it is sent, and a 0 the SMU accepted after.
-            TuningGuard.CurveSending(TuningGuard.AllCores, counts);
+            if (!TuningGuard.CurveSending(TuningGuard.AllCores, counts)) return SmuResult.NoMarker;
             var res = SendCurveAll(v);
             TuningGuard.CurveSent(TuningGuard.AllCores, counts, res == SmuResult.Ok);
             return res;
@@ -467,7 +468,7 @@ namespace RogControl.Services
             }
             uint mask = CoreMask(ccd, core);
             uint v = mask | field;
-            TuningGuard.CurveSending(mask, counts);
+            if (!TuningGuard.CurveSending(mask, counts)) return SmuResult.NoMarker;
             var res = SendCurveCore(v);
             TuningGuard.CurveSent(mask, counts, res == SmuResult.Ok);
             return res;
@@ -510,7 +511,7 @@ namespace RogControl.Services
         }
 
         // The highest power limits for this processor (SmuCeilings), raised once to what it already ran with when RogControl
-        // first looked, before RogControl sent any limit. G614PW: 125, 125, 145 W.
+        // first looked, before RogControl sent any limit (FactoryLimits remembers that). G614PW: 125, 125, 145 W.
         SmuCeiling? _ceiling;
         public SmuCeiling Ceiling
         {
@@ -523,7 +524,10 @@ namespace RogControl.Services
                     if (Family != SmuFamily.Raphael && CanLimits)
                     {
                         var pm = ReadPmLimits();
-                        if (pm != null) c = SmuCeilings.WithFactory(c, pm.Stapm, pm.Slow, pm.Fast);
+                        var before = FactoryLimits.Keep(CpuName, 3, pm == null ? null : new[] { pm.Stapm, pm.Slow, pm.Fast }, TuningGuard.LimitsActive);
+                        var preset = c;
+                        if (pm != null) c = SmuCeilings.WithFactory(preset, pm.Stapm, pm.Slow, pm.Fast);
+                        if (before != null) c = SmuCeilings.Higher(c, SmuCeilings.WithFactory(preset, before[0], before[1], before[2]));
                     }
                     _ceiling = c;
                     return c;
@@ -618,7 +622,10 @@ namespace RogControl.Services
             uint r;
             bool raphael = Family == SmuFamily.Raphael;
             // Recorded (and the crash-guard marker written) before the write: the SMU keeps the limit until Windows restarts.
-            TuningGuard.LimitsSending();
+            bool noted = TuningGuard.LimitsSending();
+            if (!noted) return SmuResult.NoMarker;
+            // 0x14, 0x15, 0x16 and 0x19 are the same on Renoir, Lucienne and Cezanne (UXTU Socket_FP6_AM4, G-Helper SetStapm, SetFast,
+            // SetSlow and SetThm).
             switch (l)
             {
                 case SmuLimit.Stapm: return Mailbox(true, raphael ? 0x4Fu : 0x14u, milli, out r);
@@ -661,7 +668,8 @@ namespace RogControl.Services
                 default: return SmuResult.NotSupported;
             }
             uint arg = (uint)value * (l == SmuLimit.Tctl ? 1u : 1000u), r;
-            TuningGuard.LimitsSending();
+            bool noted = TuningGuard.LimitsSending();
+            if (!noted) return SmuResult.NoMarker;
             var a = Mailbox(true, first, arg, out r);
             if (a == SmuResult.Ok) return a;
             var b = Mailbox(false, second, arg, out r);
@@ -673,7 +681,7 @@ namespace RogControl.Services
         // two commands but report one answer.
         public static bool LimitNotSent(SmuLimit l, SmuResult r)
         {
-            if (l == SmuLimit.Tdc || l == SmuLimit.Edc) return r == SmuResult.OutOfRange || r == SmuResult.NotReady;
+            if (l == SmuLimit.Tdc || l == SmuLimit.Edc) return r == SmuResult.OutOfRange || r == SmuResult.NotReady || r == SmuResult.NoMarker;
             return r != SmuResult.Ok && r != SmuResult.Failed && r != SmuResult.Timeout;
         }
 
@@ -692,6 +700,7 @@ namespace RogControl.Services
                 case SmuResult.Refused: return "refused by RogControl (only 0 or negative values are sent, and per-core values only with a known core layout; see the log)";
                 case SmuResult.NoLock: return "refused by RogControl (the PCI lock Global\\Access_PCI is not available, so the SMU is not used)";
                 case SmuResult.OutOfRange: return "refused by RogControl (value outside the allowed range)";
+                case SmuResult.NoMarker: return "not sent, " + TuningGuard.NoMarker;
                 default: return "answer 0x" + ((uint)r).ToString("X");
             }
         }

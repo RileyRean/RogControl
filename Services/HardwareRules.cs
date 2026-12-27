@@ -100,7 +100,9 @@ namespace RogControl.Services
             if (codeName == 25) return new SmuCeiling(28, 28, 28); // Mendocino
             string n = (cpuName ?? "").ToUpperInvariant();
             if (Regex.IsMatch(n, @"\bHX\b|\d(HX|HX3D)\b")) return new SmuCeiling(85, 90, 95);
-            if (Regex.IsMatch(n, @"\dHS\b")) return new SmuCeiling(55, 65, 70);
+            // The Ryzen 200 names have no letters: AMD gives 240, 255, 260 and 270 35 to 54 W like the HS processors before them
+            // (its Ryzen 200 quick reference guide); 210 to 230 and 250 are 15 to 30 W and get the lowest values.
+            if (Regex.IsMatch(n, @"\dHS\b") || Regex.IsMatch(n, @"\bRYZEN\s+[579]\s+(H\s+)?(240|255|260|270)\b")) return new SmuCeiling(55, 65, 70);
             if (Regex.IsMatch(n, @"\d(H|GE)\b")) return new SmuCeiling(65, 75, 80);
             if (Regex.IsMatch(n, @"\dG\b")) return new SmuCeiling(85, 90, 95);
             return new SmuCeiling(30, 32, 34);
@@ -110,7 +112,15 @@ namespace RogControl.Services
         // allowed too, up to twice the preset, so a misread table cannot open the range.
         public static SmuCeiling WithFactory(SmuCeiling c, double stapm, double slow, double fast)
         {
-            return new SmuCeiling(Raise(c.Stapm, stapm), Raise(c.Slow, slow), Raise(c.Fast, fast));
+            // The limits have to rise from sustained to slow to fast, so a raised one takes the ones after it along. That stays
+            // within twice their preset, because no preset falls from one to the next.
+            int s = Raise(c.Stapm, stapm), l = Math.Max(s, Raise(c.Slow, slow));
+            return new SmuCeiling(s, l, Math.Max(l, Raise(c.Fast, fast)));
+        }
+
+        public static SmuCeiling Higher(SmuCeiling a, SmuCeiling b)
+        {
+            return new SmuCeiling(Math.Max(a.Stapm, b.Stapm), Math.Max(a.Slow, b.Slow), Math.Max(a.Fast, b.Fast));
         }
 
         static int Raise(int preset, double now)
@@ -165,6 +175,21 @@ namespace RogControl.Services
         }
     }
 
+    // The temperature at which the processor tests stop.
+    public static class TestHeat
+    {
+        public const int Stop = 100, Most = 106;
+
+        // tjMax: the temperature at which an Intel processor slows itself down, null when it was not read. Many run at exactly that
+        // point under full load by design. The sensor counts down from it and cannot show more, so a stop at 100 would end every
+        // test of a processor made for 100. Safe, because the processor lowers its own clocks at TjMax and switches itself off
+        // when that is not enough, whatever RogControl does; the tests also have a set length. AMD and unknown ones stay at 100.
+        public static int StopAt(bool intel, int? tjMax)
+        {
+            return intel && tjMax >= Stop && tjMax < Most ? tjMax.Value + 1 : Stop;
+        }
+    }
+
     // Whether a per-core Curve Optimizer value can be addressed for certain. The SMU counts the cores of the full chip; on a
     // processor sold with some of them switched off, Windows' core 5 may be the chip's core 6. Then only the value for all
     // cores is sent. (Which cores are off would have to be read from the chip; RogControl does not do that.)
@@ -196,6 +221,18 @@ namespace RogControl.Services
             int full = FullCores(codeName), n = ccdCores.Sum();
             bool all = full > 0 && ccdCores.Count > 0 && (Chiplets(codeName) ? ccdCores.All(c => c == full) : n == full);
             return all ? null : "this processor has some cores of its chip switched off, or its chip is not known (" + n + " cores), so a per-core value could reach the wrong core";
+        }
+    }
+
+    // The undervolt curve of NVIDIA GPUs: Services/NvidiaCurve.cs takes only RTX ones. False only for a name that is known, not for the
+    // general one Windows gives without a driver.
+    public static class NvCurveOffer
+    {
+        // names: the display adapters as Windows lists them.
+        public static bool Offered(IEnumerable<string> names)
+        {
+            var nv = names.Where(n => n.IndexOf("NVIDIA", StringComparison.OrdinalIgnoreCase) >= 0).ToList();
+            return nv.Count == 0 || nv.Any(n => Regex.IsMatch(n, "RTX|Graphics Device|Adapter", RegexOptions.IgnoreCase));
         }
     }
 

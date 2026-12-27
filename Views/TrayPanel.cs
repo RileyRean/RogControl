@@ -23,11 +23,13 @@ namespace RogControl
         readonly TextBlock _why = new TextBlock { FontSize = 15, FontWeight = FontWeights.Medium, Foreground = Ui.OnMode, TextWrapping = TextWrapping.Wrap };
         readonly TextBlock _cpu = Big(), _gpu = Big(), _fans = Big();
         readonly ComboBox _profile = new ComboBox(), _keys = new ComboBox();
-        readonly CheckBox _energy = new CheckBox { Content = "Energy saver" }, _dry = new CheckBox { Content = "Dry run" };
-        readonly TextBlock _dryText = new TextBlock { Foreground = Ui.Muted, FontSize = 14, TextWrapping = TextWrapping.Wrap };
+        readonly CheckBox _energy = new CheckBox { Content = "Energy saver" };
         readonly TextBlock _memory = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
-        readonly Button _cleanMemory = new Button { Content = "Clean now", Margin = new Thickness(0), ToolTip = "Remove what Windows keeps of closed games and programs (Laptop, Memory)" };
+        readonly Button _cleanMemory = new Button { Content = "Clean now", Margin = new Thickness(0), ToolTip = PcInfo.Words("Remove what Windows keeps of closed games and programs (Laptop, Memory)", "Remove what Windows keeps of closed games and programs (This PC, Memory)") };
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        FrameworkElement _fanCell;
+        ColumnDefinition _fanColumn;
+        readonly DockPanel _keysLine;
         bool _filling, _closing, _asking;
 
         // Opens the panel, or closes it when it is open. The click on the icon that takes the focus away has already closed it.
@@ -67,6 +69,7 @@ namespace RogControl
                 var cell = Ui.Stack(new TextBlock { Text = values[i].Item1, Foreground = Ui.Muted, FontSize = 14 }, values[i].Item2);
                 Grid.SetColumn(cell, i);
                 now.Children.Add(cell);
+                if (i == 2) { _fanCell = cell; _fanColumn = now.ColumnDefinitions[i]; }
             }
 
             foreach (var k in new[] { Tuple.Create("Leave as it is", FnKeyService.Unchanged), Tuple.Create("Plain F keys (for games)", FnKeyService.PlainFKeys), Tuple.Create("Laptop functions", FnKeyService.SystemKeys) })
@@ -76,20 +79,20 @@ namespace RogControl
                 var item = _keys.SelectedItem as ComboBoxItem;
                 if (!_filling && item != null) _tray.SetFnKeys((string)item.Tag);
             };
-            _profile.SelectionChanged += (s, a) =>
+            // As in ProfilePicker: a profile loads (after the question) only when the list closes on another one or with Enter.
+            // After the popup has closed, so the question does not open over a closing list.
+            _profile.DropDownClosed += (s, a) => Dispatcher.BeginInvoke(new Action(LoadChosen));
+            _profile.PreviewKeyDown += (s, a) =>
             {
-                var item = _profile.SelectedItem as ComboBoxItem;
-                if (!_filling && item != null && item.Tag != null) { _tray.LoadProfile((string)item.Tag); Refresh(); }
+                // With the list open, Enter closes it and DropDownClosed loads.
+                if (a.Key == Key.Enter && !_profile.IsDropDownOpen) { a.Handled = true; LoadChosen(); }
+            };
+            _profile.IsKeyboardFocusWithinChanged += (s, a) =>
+            {
+                if ((bool)a.NewValue) return;
+                Dispatcher.BeginInvoke(new Action(() => { if (!_closing && !_asking && !_profile.IsKeyboardFocusWithin && !_profile.IsDropDownOpen && Chosen() != null) FillProfiles(); }));
             };
             _energy.Click += (s, a) => { _tray.ToggleEnergySaver(); Refresh(); };
-            _dry.Click += (s, a) =>
-            {
-                // The question takes the focus: keep the panel open under it.
-                _asking = true;
-                try { _w.ToggleDryRun(); }
-                finally { _asking = false; }
-                Refresh();
-            };
 
             var open = Ui.Primary(new Button { Content = "Open RogControl" });
             open.Click += (s, a) => { CloseOnce(); _w.ShowFromTray(); };
@@ -115,9 +118,10 @@ namespace RogControl
             memory.Children.Add(_memory);
 
             _energy.Margin = new Thickness(0, 12, 0, 6);
-            _dry.Margin = new Thickness(0, 6, 0, 2);
-            _dryText.Margin = new Thickness(50, 0, 0, 0);
-            var body = Ui.Stack(new ModeSelector(w, Refresh, small: true), now, Line("Profile", _profile), Line("F1-F12", _keys), memory, _energy, _dry, _dryText, foot);
+            // Empty on purpose: the dry run switch was here, where the second click of a double click could hit it.
+            // Nothing moves into its place. Dry run is in the window's left menu and in the right-click menu.
+            var gap = new Border { Height = 47 };
+            var body = Ui.Stack(new ModeSelector(w, Refresh, small: true), now, Line("Profile", _profile), _keysLine = Line("F1-F12", _keys), memory, _energy, gap, foot);
             body.Margin = new Thickness(20, 16, 20, 18);
             Content = new Border
             {
@@ -167,15 +171,40 @@ namespace RogControl
             Close();
         }
 
+        // The selected profile when it is not the active one, else null.
+        string Chosen()
+        {
+            var item = _profile.SelectedItem as ComboBoxItem;
+            string n = item == null ? null : item.Tag as string;
+            return n == null || string.Equals(n, _w.Engine.Settings.ActiveProfile, StringComparison.OrdinalIgnoreCase) ? null : n;
+        }
+
+        void LoadChosen()
+        {
+            // Closing the panel (Esc, a click elsewhere) also closes the list: that is not a choice.
+            if (_closing || _filling || _asking) return;
+            string n = Chosen();
+            if (n == null) return;
+            // The question takes the focus: keep the panel open under it.
+            _asking = true;
+            try { _tray.AskLoadProfile(n); }
+            finally { _asking = false; }
+            if (_closing) return;
+            FillProfiles();
+            Refresh();
+        }
+
+        // The list with the active profile selected.
         void FillProfiles()
         {
             _filling = true;
             try
             {
+                _profile.Items.Clear();
                 string active = _w.Engine.Settings.ActiveProfile ?? "";
                 var names = ProfileStore.Names();
                 if (names.Count == 0 || !names.Exists(n => string.Equals(n, active, StringComparison.OrdinalIgnoreCase)))
-                    _profile.Items.Add(new ComboBoxItem { Content = names.Count == 0 ? "No profiles saved" : "None in use", IsSelected = true });
+                    _profile.Items.Add(new ComboBoxItem { Content = Loc.T(names.Count == 0 ? "No profiles saved" : "None in use"), IsSelected = true });
                 foreach (var n in names) _profile.Items.Add(new ComboBoxItem { Content = n, Tag = n, IsSelected = string.Equals(n, active, StringComparison.OrdinalIgnoreCase) });
                 _profile.IsEnabled = names.Count > 0;
             }
@@ -193,15 +222,19 @@ namespace RogControl
                 _name.Text = NowText.ModeName(e);
                 _why.Text = NowText.Why(e);
                 _cpu.Text = NowText.Temp(e.CpuTemp);
-                _gpu.Text = e.Power.DgpuOff ? Loc.T("Off") : NowText.Temp(e.GpuOk ? e.GpuTemp : double.NaN);
+                _gpu.Text = e.Power.DgpuOff ? Loc.T("Off") : NowText.Gpu(e, out _);
+                // Not for parts this PC does not have.
+                var c = SystemCheck.Now;
+                bool fans = !FanRules.NoReadings(c.Asus, c.MakerFans);
+                _fanCell.Visibility = fans ? Visibility.Visible : Visibility.Collapsed;
+                _fanColumn.Width = fans ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+                _keysLine.Visibility = c.Asus != Support.No ? Visibility.Visible : Visibility.Collapsed;
+                _energy.Visibility = EnergySaverRules.CannotWork(PowerNative.EnergySaverWorksOnAc, c.Battery, PcInfo.Desktop) ? Visibility.Collapsed : Visibility.Visible;
                 int rpm = Math.Max(e.CpuFanRpm, e.GpuFanRpm);
                 _fans.Text = rpm < 0 ? "–" : NowText.Rpm(rpm);
                 var m = StandbyMemory.Read();
-                _memory.Text = Loc.F("Memory: {0} to clean", m.Ok ? MemoryMapRules.Size(m.StandbyMb << 20) : "–");
+                _memory.Text = Loc.F("Memory: {0} kept by Windows", m.Ok ? MemoryMapRules.Size(m.StandbyMb << 20) : "–");
                 _energy.IsChecked = s.UseEnergySaver;
-                _dry.IsChecked = s.DryRun;
-                _dryText.Text = Loc.T(NowText.DryRun(s.DryRun));
-                _dryText.Foreground = s.DryRun ? Ui.Warn : Ui.Muted;
                 string keys = FnKeyService.Normalize(s.FnKeysMode);
                 foreach (ComboBoxItem i in _keys.Items) if ((string)i.Tag == keys) i.IsSelected = true;
             }

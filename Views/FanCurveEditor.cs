@@ -26,7 +26,7 @@ namespace RogControl
         readonly bool[] _valid = { true, true, true };
         readonly RadioButton[] _pick = new RadioButton[3];
         readonly FanCurveGraph _graph;
-        readonly TextBlock _status = Ui.Status();
+        readonly TextBlock _status = Ui.Status(), _weak = Ui.Status();
         readonly DispatcherTimer _live = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.5) };
         readonly AppSettings _probe = new AppSettings();  // only to ask FanLinkService.SafetyTemp about the typed value
         int _cur;
@@ -62,6 +62,8 @@ namespace RogControl
                 texts.Children.Add(_boxes[i]);
             }
             Children.Add(Ui.Beside(_graph, texts));
+            _weak.Foreground = Ui.Warn;
+            Children.Add(_weak);
             Children.Add(Ui.Note("Drag a point, or Tab into the graph and use the arrow keys (1 \u00B0C or 1 %, with Shift 5); Tab moves to the next point. Double-click adds a point, Delete removes the chosen one. The text changes with the graph."));
             Children.Add(_status);
 
@@ -70,10 +72,13 @@ namespace RogControl
                 int k = i;
                 _boxes[i].TextChanged += (s, a) => TextEdited(k);
             }
-            w.tbSafety.TextChanged += (s, a) => _graph.InvalidateVisual();
+            w.tbSafety.TextChanged += (s, a) => { _graph.InvalidateVisual(); ShowWeak(); };
+            // The curves are used only while the fans are linked.
+            w.chkFan.Checked += (s, a) => ShowWeak();
+            w.chkFan.Unchecked += (s, a) => ShowWeak();
             w.chkMid.Click += (s, a) => _graph.InvalidateVisual();
             _pick[0].IsChecked = true;
-            _live.Tick += (s, a) => { if (Shell.OnScreen(this)) _graph.InvalidateVisual(); };
+            _live.Tick += (s, a) => { if (Shell.OnScreen(this)) { _graph.InvalidateVisual(); ShowWeak(); } };
             _live.Start();
         }
 
@@ -91,7 +96,7 @@ namespace RogControl
             get
             {
                 int v;
-                _probe.FanSafetyTemp = int.TryParse((_w.tbSafety.Text ?? "").Trim(), out v) ? Math.Max(60, Math.Min(105, v)) : _w.Engine.Settings.FanSafetyTemp;
+                _probe.FanSafetyTemp = int.TryParse((_w.tbSafety.Text ?? "").Trim(), out v) ? Math.Max(60, Math.Min(95, v)) : _w.Engine.Settings.FanSafetyTemp;
                 return FanLinkService.SafetyTemp(_probe);
             }
         }
@@ -161,8 +166,26 @@ namespace RogControl
             ShowStatus();
         }
 
+        // Only a warning: the curve can still be applied.
+        void ShowWeak()
+        {
+            int safety = (int)SafetyTemp;
+            var l = new List<string>();
+            for (int i = 0; i < 2 && _w.chkFan.IsChecked == true; i++)
+            {
+                var c = FanCurveRules.Check(_curves[i], safety);
+                string name = Loc.T(Names[i]);
+                if (c.StoppedAt70) l.Add(Loc.F("{0}: still stopped at 70 \u00B0C.", name));
+                if (c.At80 >= 0) l.Add(Loc.F("{0}: only {1} % at 80 \u00B0C.", name, c.At80));
+                if (c.FallsFrom >= 0) l.Add(Loc.F("{0}: slows down above {1} \u00B0C although it gets hotter.", name, c.FallsFrom));
+            }
+            if (l.Count > 0) l.Add(Loc.F("The fans start fully only at the safety temperature ({0} \u00B0C). Until then the laptop can get hot and slow down. You can still use this curve.", safety));
+            _weak.Text = string.Join(" ", l);
+        }
+
         void ShowStatus()
         {
+            ShowWeak();
             var bad = Enumerable.Range(0, 3).Where(i => !_valid[i]).Select(i => Names[i]).ToList();
             _status.Foreground = bad.Count > 0 ? Ui.Warn : Ui.Muted;
             _status.Text = bad.Count == 0 ? ""
