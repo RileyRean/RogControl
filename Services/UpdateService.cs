@@ -67,6 +67,10 @@ namespace RogControl.Services
         string _dlError = "";
         // After a check GitHub did not answer (offline, server error): the timer tries again after this time.
         DateTime _retryAt = DateTime.MinValue;
+        // The release whose automatic install waits until the PC is free ("" = none), and the last check before it was found.
+        string _waitTag = "";
+        DateTime _waitLast;
+        const string DryStopped = "Dry run was switched on: the update was not installed.";
 
         public string Status = "not checked";
         public UpdateInfo Latest;
@@ -158,15 +162,54 @@ namespace RogControl.Services
         {
             try
             {
-                if (_busy || !Due()) return;
+                bool waited = _waitTag.Length > 0 && _e.Settings.UpdateMode == "timer" && DateTime.UtcNow >= _retryAt;
+                if (_busy || (!waited && !Due())) return;
+                if (_waitTag.Length == 0) _waitLast = _e.Settings.UpdateLastCheck;
                 var info = await CheckAsync();
-                if (info.Newer)
+                // No answer: a waiting install keeps waiting.
+                if (!info.Found) return;
+                bool known = _waitTag == info.Tag;
+                _waitTag = "";
+                if (!info.Newer) return;
+                if (!known) Log.Info("Update available: " + info.Tag);
+                if (!_e.Settings.UpdateAutoInstall) return;
+                string why = Occupied();
+                if (why == null)
                 {
-                    Log.Info("Update available: " + info.Tag);
-                    if (_e.Settings.UpdateAutoInstall) await InstallAsync();
+                    await InstallAsync(true);
+                    why = _autoWaits;
+                    if (why == null) return;
                 }
+                _waitTag = info.Tag;
+                Set("Update " + info.Tag + " is installed later: " + why + ".");
+                if (!known) Log.Info(Status);
+                // This check does not count, so the timer comes back in 15 minutes, also after a restart of RogControl or the PC.
+                _e.Settings.UpdateLastCheck = _waitLast;
+                ConfigService.Save(_e.Settings);
             }
             catch (Exception ex) { Log.Warn("Update timer failed: " + ex.Message); }
+        }
+
+        // Why InstallAsync(true) stopped before it changed anything because the PC became busy, or null.
+        string _autoWaits;
+
+        // What an automatic install must not interrupt by restarting RogControl, or null.
+        string Occupied()
+        {
+            if (_e.Game != null) return "a game is running";
+            if (CoreTuner.Active) return "a processor test is running"; // the boost comparison too
+            if (GpuTest.Active) return "a GPU test is running";
+            if (_e.Heavy != null) return "heavy work is running";
+            if (_e.Installing != null) return "an installation is running";
+            return DisplayService.FullScreenBusy();
+        }
+
+        // Asked again after every download: the user can switch dry run on while one runs.
+        bool DryRunNow()
+        {
+            if (!_e.Settings.DryRun) return false;
+            Log.Info("[DRYRUN] Update stopped: dry run was switched on meanwhile");
+            return true;
         }
 
         static string Str(JsonElement e, string name)
@@ -576,8 +619,10 @@ namespace RogControl.Services
             catch (System.Globalization.CultureNotFoundException) { return false; }
         }
 
-        public async Task<string> InstallAsync()
+        // auto: started by the timer; gives way to a game, heavy work or a test that started during the download.
+        public async Task<string> InstallAsync(bool auto = false)
         {
+            _autoWaits = null;
             var info = Latest;
             if (_busy) return Set("Another update step is running.");
             if (info == null || !info.Found || !info.Newer) return Set("There is no newer version to install.");
@@ -612,9 +657,11 @@ namespace RogControl.Services
                 string zip = System.IO.Path.Combine(work, "update.zip");
                 Set("Downloading " + info.AssetName + " ...");
                 if (!await Download(info.AssetUrl, s.UpdateToken, zip)) return Set("Download failed: " + _dlError);
+                if (DryRunNow()) return Set(DryStopped);
 
                 string shaFile = System.IO.Path.Combine(work, "update.sha256");
                 if (!await Download(info.ShaUrl, s.UpdateToken, shaFile)) return Set("Checksum download failed: " + _dlError);
+                if (DryRunNow()) return Set(DryStopped);
                 string want = File.ReadAllText(shaFile).Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
                 string got;
                 using (var sha = SHA256.Create())
@@ -629,6 +676,7 @@ namespace RogControl.Services
                     // Verified before unpacking: nothing from an unverified zip touches the disk outside the update folder.
                     string sigFile = System.IO.Path.Combine(work, "update.sig");
                     if (!await Download(info.SigUrl, s.UpdateToken, sigFile)) return Set("Signature download failed: " + _dlError + ". Update cancelled.");
+                    if (DryRunNow()) return Set(DryStopped);
                     string bad = SignatureProblem(zip, sigFile);
                     if (bad != null)
                     {
@@ -679,6 +727,11 @@ namespace RogControl.Services
                     Log.Warn("Update not installed into " + dst + ": " + chars);
                     return Set("Update not installed: " + chars + ". Move RogControl into a folder without these characters and try again.");
                 }
+                string cmdExe = Proc.SystemExe("cmd");
+                if (cmdExe == null) return Set("cmd.exe was not found in System32. Update cancelled.");
+                // Up to here only the update folder was written. The last look before the program folder's backup is replaced.
+                if (DryRunNow()) return Set(DryStopped);
+                if (auto && (_autoWaits = Occupied()) != null) return Status;
                 // A fresh admin-only backup folder: an old one may have been changed by a user, and it is restored if the copy fails.
                 string prev = dst + ".previous";
                 if (Directory.Exists(prev)) Directory.Delete(prev, true);
@@ -686,8 +739,6 @@ namespace RogControl.Services
                 // Restart through the starter: it installs a newer .NET (or other prerequisite) the new version needs before it starts it.
                 string cmd = System.IO.Path.Combine(work, "update.cmd");
                 File.WriteAllLines(cmd, Script(src, dst, exe, Environment.ProcessId), new UTF8Encoding(false));
-                string cmdExe = Proc.SystemExe("cmd");
-                if (cmdExe == null) return Set("cmd.exe was not found in System32. Update cancelled.");
                 // /d: no AutoRun commands from the (user-writable) HKCU Command Processor key; /v:off: no delayed expansion, whatever the registry says.
                 using (Process.Start(new ProcessStartInfo(cmdExe, "/d /v:off /c \"\"" + cmd + "\"\"") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = work })) { }
                 Log.Info("Installing " + info.Tag + ": RogControl exits now; the old version is kept in " + dst + ".previous");

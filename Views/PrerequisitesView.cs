@@ -35,7 +35,7 @@ namespace RogControl
                 Ui.Note("The starter (RogControl.exe) installs the .NET " + Environment.Version.Major + " Desktop Runtime and the PawnIO driver with winget when they are missing."),
                 _state,
                 Ui.Buttons(look, now),
-                GeneralExtras.Warning("Dry run does not apply here: this installs software and changes no laptop setting."),
+                GeneralExtras.Warning(PcInfo.Words("Dry run does not apply here: this installs software and changes no laptop setting.", "Dry run does not apply here: this installs software and changes no hardware setting.")),
                 Ui.Advanced(Ui.Stack(
                     _auto,
                     Ui.Note("Once a day, while RogControl runs, it asks winget whether there are updates (nothing is installed then). Updates it finds are installed by the starter at the next start, before the app runs, so no file or driver is in use and no start is held up. An app update that needs a newer .NET gets it the same way."),

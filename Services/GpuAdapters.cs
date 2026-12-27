@@ -7,7 +7,8 @@ using Microsoft.Win32;
 namespace RogControl.Services
 {
     // The graphics processors of this PC, from the list of PCI devices Windows knows. In Eco mode the NVIDIA GPU is switched off
-    // and Windows does not list it as present, but it stays in this list, so Eco never makes it look missing.
+    // and Windows does not list it as present, but it stays in this list, so Eco never makes it look missing. A desktop has no Eco;
+    // there a card that was taken out would stay in the list too, so only cards that are present count.
     public sealed class GpuAdapters
     {
         const string DisplayClass = "{4d36e968-e325-11ce-bfc1-08002be10318}";
@@ -66,6 +67,33 @@ namespace RogControl.Services
             return found;
         }
 
+        // Which adapters drive a screen now: the NVIDIA GPU, another one. Does not wake the GPU.
+        public static void Screens(out bool nvidia, out bool other)
+        {
+            const int AttachedToDesktop = 1;
+            nvidia = other = false;
+            for (uint i = 0; i < 32; i++)
+            {
+                var dd = new DISPLAY_DEVICE { cb = Marshal.SizeOf(typeof(DISPLAY_DEVICE)) };
+                if (!EnumDisplayDevices(null, i, ref dd, 0)) break;
+                if ((dd.StateFlags & AttachedToDesktop) == 0) continue;
+                string id = dd.DeviceID ?? "";
+                if (id.IndexOf("VEN_10DE", StringComparison.OrdinalIgnoreCase) >= 0) nvidia = true;
+                else if (id.IndexOf("VEN_1002", StringComparison.OrdinalIgnoreCase) >= 0 || id.IndexOf("VEN_8086", StringComparison.OrdinalIgnoreCase) >= 0) other = true;
+            }
+        }
+
+        [DllImport("cfgmgr32.dll", CharSet = CharSet.Unicode, EntryPoint = "CM_Locate_DevNodeW")]
+        static extern int CM_Locate_DevNode(out uint inst, string id, uint flags);
+
+        static bool Present(string id)
+        {
+            uint inst;
+            // CR_NO_SUCH_DEVNODE (13): known to Windows, but not in the PC now. Any other error proves nothing.
+            try { return CM_Locate_DevNode(out inst, id, 0) != 13; }
+            catch { return true; }
+        }
+
         void Read()
         {
             using (var pci = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Enum\PCI"))
@@ -81,6 +109,7 @@ namespace RogControl.Services
                             using (var k = dev.OpenSubKey(inst))
                             {
                                 if (k == null || !string.Equals(k.GetValue("ClassGUID") as string, DisplayClass, StringComparison.OrdinalIgnoreCase)) continue;
+                                if (PcInfo.Desktop && !Present("PCI\\" + id + "\\" + inst)) continue;
                                 if (nv) nvidia = true; else Others++;
                                 // '@oem12.inf,%name%;NVIDIA GeForce ...': the name is the last part.
                                 string name = ((k.GetValue("DeviceDesc") as string) ?? "").Split(';').Last().Trim();

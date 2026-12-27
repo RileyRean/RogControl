@@ -39,6 +39,9 @@ namespace RogControl.Services
         DateTime? _pluggedSince;
         bool _prevAc;
         bool _first = true;
+        // Plugged in already when RogControl started: since when is unknown, so the delay counts as passed. Otherwise every
+        // start (or update) of RogControl would lift the limit for the length of the delay.
+        bool _pluggedBefore;
         int _lastApplied = -1;
         DateTime _failAt = DateTime.MinValue;
         // The limit RogControl really wrote to the laptop in this session (never a dry run), or -1. Reset() keeps it: it is
@@ -65,6 +68,7 @@ namespace RogControl.Services
             if (!b.Present) return "No battery detected";
             if (_first || b.OnAc != _prevAc)
             {
+                _pluggedBefore = _first && b.OnAc;
                 _pluggedSince = b.OnAc ? DateTime.Now : (DateTime?)null;
                 if (!b.OnAc) { FullOverride = false; ApplyOverride = false; }
                 _prevAc = b.OnAc;
@@ -104,6 +108,7 @@ namespace RogControl.Services
                     if (!lift) return "Charge limit disabled (not managed by RogControl)";
                     target = 100; status = "Charge limit disabled - lifting the limit RogControl set to 100%";
                 }
+                else if (_pluggedBefore) { target = Clamp(s.ChargeLimitPercent); status = "Plugged in since before RogControl started - limit " + target + "% active"; }
                 else if (mins >= s.PluggedMinutesBeforeLimit) { target = Clamp(s.ChargeLimitPercent); status = "Plugged " + (int)mins + " min - limit " + target + "% active"; }
                 else { target = 100; status = "Plugged " + (int)mins + " min - limit " + Clamp(s.ChargeLimitPercent) + "% in " + (int)(s.PluggedMinutesBeforeLimit - mins) + " min"; }
             }

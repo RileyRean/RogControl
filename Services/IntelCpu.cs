@@ -45,6 +45,10 @@ namespace RogControl.Services
         public bool CanUndervolt { get; private set; }
         // Null when they could not be read.
         public IntelLimits? Firmware { get; private set; }
+        // What the maker had set: Firmware, unless RogControl's own limits were already on the processor then. Null when not known.
+        public IntelLimits? MakerLimits { get; private set; }
+        // Where the processor slows itself down, null when it was not read.
+        public int? TjMax { get; private set; }
         public IntelLimits Highest { get { return _highest; } }
 
         public static bool IsIntel()
@@ -125,12 +129,26 @@ namespace RogControl.Services
                 _registers = new IntelRegisters(Read, Write);
                 try { Firmware = Locked(() => _registers.ReadLimits()); }
                 catch (IntelException ex) { Log.Warn("Intel power limits could not be read: " + ex.Message); }
+                try { TjMax = Locked(() => _registers.ReadTjMax()); }
+                catch (IntelException ex) { Log.Debug("Intel TjMax not read: " + ex.Message); }
                 _highest = IntelRules.Highest(Name, Firmware);
+                bool ours = TuningGuard.LimitsActive;
+                if (!ours) MakerLimits = Firmware;
+                if (Firmware.HasValue)
+                {
+                    var before = FactoryLimits.Keep(Name, 2, new double[] { Firmware.Value.Pl1, Firmware.Value.Pl2 }, ours);
+                    if (before != null)
+                    {
+                        var stored = new IntelLimits(before[0], before[1]);
+                        _highest = IntelRules.Higher(_highest, IntelRules.Highest(Name, stored));
+                        if (ours && stored.Pl1 > 0 && stored.Pl2 > 0) MakerLimits = stored;
+                    }
+                }
                 CanLimits = Firmware.HasValue;
                 CanUndervolt = volt;
                 Ready = true;
                 Log.Info("Intel processor opened: " + Name + " (model 0x" + model.ToString("X") + "), " + (Firmware.HasValue ? "PL1 " + Firmware.Value.Pl1 + " W, PL2 " + Firmware.Value.Pl2 + " W now" : "power limits not readable")
-                    + ", at most " + _highest.Pl1 + " and " + _highest.Pl2 + " W; voltage offset " + (volt ? "known" : "not offered for this model"));
+                    + ", at most " + _highest.Pl1 + " and " + _highest.Pl2 + " W" + (TjMax.HasValue ? ", TjMax " + TjMax + " C" : "") + "; voltage offset " + (volt ? "known" : "not offered for this model"));
             }
             catch (Exception ex)
             {
@@ -195,7 +213,7 @@ namespace RogControl.Services
             maybeSent = false;
             if (!CanLimits) return Error.Length > 0 ? Error : "not available on this processor";
             // Recorded before the write, like every other limit.
-            TuningGuard.LimitsSending();
+            if (!TuningGuard.LimitsSending()) return "not sent, " + TuningGuard.NoMarker;
             try
             {
                 Locked(() => { _registers.WriteLimits(pl1, pl2, _highest); return 0; });
@@ -265,7 +283,9 @@ namespace RogControl.Services
         string Send(int coreMv, int cacheMv)
         {
             bool before = TuningGuard.CurveActive, changed = false;
-            if (coreMv < 0 || cacheMv < 0) TuningGuard.VoltageSending("voltage offset cores " + coreMv + " mV, cache " + cacheMv + " mV");
+            // Back to the maker's own values is always allowed.
+            bool undo = coreMv == _coreBefore && cacheMv == _cacheBefore;
+            if ((coreMv < 0 || cacheMv < 0) && !TuningGuard.VoltageSending("voltage offset cores " + coreMv + " mV, cache " + cacheMv + " mV") && !undo) return "not sent, " + TuningGuard.NoMarker;
             try
             {
                 // Both planes hang on the same rail on most models, so one alone often changes nothing.

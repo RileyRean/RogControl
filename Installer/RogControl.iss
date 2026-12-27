@@ -65,6 +65,8 @@ en.FixedFolder=RogControl can only be installed to %1.
 sk.FixedFolder=RogControl sa dá nainštalovať iba do %1.
 en.DeleteData=Also delete RogControl's settings, profiles, recordings and logs?%n%n%1%n%nChoose No to keep them for a later installation.
 sk.DeleteData=Odstrániť aj nastavenia, profily, záznamy a logy RogControl?%n%n%1%n%nAk ich chcete ponechať pre neskoršiu inštaláciu, zvoľte Nie.
+en.GpuPowerLeft=The values RogControl wrote for the raised GPU power limit could not be removed. Reinstall RogControl and use "Back to factory" in Tuning, NVIDIA GPU, or the raise stays after the next restart. The settings folder is kept, because RogControl recognises its values by a file in it.
+sk.GpuPowerLeft=Hodnoty, ktoré RogControl zapísal pre zvýšený limit výkonu GPU, sa nepodarilo odstrániť. Nainštalujte RogControl znova a vráťte výrobné nastavenie v časti pre grafickú kartu NVIDIA, inak zvýšenie zostane aj po ďalšom reštarte. Priečinok s nastaveniami zostáva, lebo RogControl podľa súboru v ňom spozná svoje hodnoty.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -177,12 +179,57 @@ begin
   end;
 end;
 
+{ A raised GPU power limit is kept in the graphics driver's registry key. The app knows which values are its own, so it deletes them
+  itself, before its files go. The state file is there only when a raise was ever chosen. }
+var
+  GpuPowerFailed: Boolean;
+
+{ False only for a file that is missing or says that nothing of ours can be in the registry (State 2 = Off and no deletion open, or
+  no records): the app needs .NET, which may be gone. A file that was cut off does not end with a brace and counts as unknown. }
+function MayHaveRecords(Name: String): Boolean;
+var
+  Raw: AnsiString;
+  Text: String;
+begin
+  Name := ExpandConstant('{commonappdata}\RogControl\') + Name;
+  Result := FileExists(Name);
+  if not Result or not LoadStringFromFile(Name, Raw) then Exit;
+  Text := String(Raw);
+  StringChangeEx(Text, ' ', '', True);
+  StringChangeEx(Text, #9, '', True);
+  StringChangeEx(Text, #13, '', True);
+  StringChangeEx(Text, #10, '', True);
+  if (Text = '') or (Text[Length(Text)] <> '}') then Exit;
+  Result := (Pos('"Records":[]', Text) = 0) and ((Pos('"State":2,', Text) = 0) or (Pos('"Deleting":false', Text) = 0));
+end;
+
+procedure RemoveGpuPower;
+var
+  App: String;
+  Code: Integer;
+begin
+  App := ExpandConstant('{app}\RogControl.App.exe');
+  if not MayHaveRecords('gpu-power-override.json') and not MayHaveRecords('gpu-power-override.json.bak') then Exit;
+  if FileExists(App) and Exec(App, '--remove-gpu-power', '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0) then
+    Log('GPU power limit: nothing of RogControl is left in the registry')
+  else
+  begin
+    GpuPowerFailed := True;
+    SuppressibleMsgBox(CustomMessage('GpuPowerLeft'), mbError, MB_OK, IDOK);
+  end;
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Data: String;
 begin
-  if CurUninstallStep = usUninstall then DeleteTask;
-  if CurUninstallStep = usPostUninstall then
+  if CurUninstallStep = usUninstall then
+  begin
+    DeleteTask;
+    RemoveGpuPower;
+  end;
+  { Without the state file nobody could recognise the values that are left. }
+  if (CurUninstallStep = usPostUninstall) and not GpuPowerFailed then
   begin
     Data := ExpandConstant('{commonappdata}\RogControl');
     if DirExists(Data) and (SuppressibleMsgBox(FmtMessage(CustomMessage('DeleteData'), [Data]), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES) then

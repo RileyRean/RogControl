@@ -57,6 +57,19 @@ namespace RogControl.Services
         public static List<TopoCore> Cores { get { Load(); return _cores; } }
         public static List<TopoCcd> Ccds { get { Load(); return _ccds; } }
 
+        [DllImport("kernel32.dll")]
+        static extern uint GetActiveProcessorCount(ushort group);
+
+        // Windows puts more than 64 threads into several groups; Cores holds only the threads of the group RogControl runs in.
+        public static bool OtherGroups
+        {
+            get
+            {
+                try { int here = Cores.Sum(c => c.Threads.Count); return FromWindows && GetActiveProcessorCount(0xFFFF) > here; }
+                catch { return false; }
+            }
+        }
+
         static List<int> Bits(ulong mask)
         {
             var l = new List<int>();

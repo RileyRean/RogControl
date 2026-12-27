@@ -44,6 +44,8 @@ namespace RogControl
 
         // Shown only when the samples hold frame rates (FPS counter).
         readonly StackPanel _fps;
+        // Hidden on a PC without readable fans, unless the samples (a recording from another PC) hold fan speeds.
+        readonly StackPanel _fans = new StackPanel();
         readonly List<Chart> _charts = new List<Chart>();
         readonly TextBlock _atHead = new TextBlock { FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
         readonly TextBlock _atLine = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
@@ -71,7 +73,7 @@ namespace RogControl
             var delete = new Button { Content = "Delete this recording" };
             Children.Add(Ui.Card(Ui.Stack(
                 Ui.Title("Recording", _record, _saveRecent),
-                Ui.Note("At every poll RogControl measures temperatures, clocks, load, power and fan speeds. The last hour is kept in memory. A recording saves every sample to a CSV file that also opens in Excel."),
+                Ui.Note(PcInfo.Words("At every poll RogControl measures temperatures, clocks, load, power and fan speeds. The last hour is kept in memory. A recording saves every sample to a CSV file that also opens in Excel.", "At every poll RogControl measures temperatures, clocks, load and power. The last hour is kept in memory. A recording saves every sample to a CSV file that also opens in Excel.")),
                 Ui.Row("Show", _source, _range),
                 _replayRow = Ui.Row(null, _play, _speed, _seek, _posText),
                 _auto,
@@ -94,7 +96,8 @@ namespace RogControl
             AddChart(_fps, "Frames per second", "FPS", "0",
                 new Series("Average", s => s.Fps), new Series("1% low", s => s.FpsLow1));
             charts.Children.Add(_fps);
-            AddChart(charts, "Fan speed", "RPM", "0",
+            charts.Children.Add(_fans);
+            AddChart(_fans, "Fan speed", "RPM", "0",
                 new Series("CPU fan", s => s.CpuFan), new Series("GPU fan", s => s.GpuFan), new Series("Mid fan", s => s.MidFan));
             Children.Add(Ui.Card(Ui.Stack(
                 Ui.Title("Graphs"),
@@ -345,8 +348,24 @@ namespace RogControl
                 _posText.Text = _pos.ToString("HH:mm:ss") + "  (" + Dur(_pos - Data[0].Time) + " of " + Dur(Data[Data.Count - 1].Time - Data[0].Time) + ")";
             }
             _fps.Visibility = Data.Any(x => !double.IsNaN(x.Fps)) ? Visibility.Visible : Visibility.Collapsed;
+            HideMissing();
             foreach (var c in _charts) c.InvalidateVisual();
             ShowValues();
+        }
+
+        // What this PC does not have and the shown samples hold no value for.
+        void HideMissing()
+        {
+            var now = SystemCheck.Now;
+            _fans.Visibility = now.Asus == Support.No && now.MakerFans != Support.Yes && !Data.Any(x => !double.IsNaN(x.CpuFan) || !double.IsNaN(x.GpuFan) || !double.IsNaN(x.MidFan)) ? Visibility.Collapsed : Visibility.Visible;
+            foreach (var c in _charts)
+                foreach (var se in c.Series)
+                {
+                    bool fan = se.Name == "Fan control", gpu = se.Name == "GPU" || se.Name == "GPU fan";
+                    if (!fan && !gpu) continue;
+                    se.Hidden = (fan ? now.Asus : now.Nvidia) == Support.No && !Data.Any(x => !double.IsNaN(se.Get(x)));
+                    ((UIElement)se.Label.Parent).Visibility = se.Hidden ? Visibility.Collapsed : Visibility.Visible;
+                }
         }
 
         void ShowValues()
@@ -395,6 +414,8 @@ namespace RogControl
         public readonly Func<Sample, double> Get;
         public Brush Color;
         public TextBlock Label;
+        // Not on this PC and without a value (StatsView.HideMissing).
+        public bool Hidden;
         public Series(string name, Func<Sample, double> get) { Name = name; Get = get; }
     }
 
@@ -519,7 +540,7 @@ namespace RogControl
             if (smp == null) return;
             var lines = new List<Tuple<Brush, FormattedText>>();
             lines.Add(Tuple.Create((Brush)null, Text(smp.Time.ToString("HH:mm:ss"), Ui.Muted)));
-            foreach (var s in Series) lines.Add(Tuple.Create(s.Color, Text(s.Name + "  " + Format(s.Get(smp)), Ui.Text)));
+            foreach (var s in Series) if (!s.Hidden) lines.Add(Tuple.Create(s.Color, Text(s.Name + "  " + Format(s.Get(smp)), Ui.Text)));
             const double pad = 7, swatch = 12, gap = 2;
             double tw = lines.Max(l => l.Item2.Width + (l.Item1 != null ? swatch + 5 : 0));
             double th = lines.Sum(l => l.Item2.Height + gap) - gap;

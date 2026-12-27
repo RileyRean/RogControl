@@ -20,6 +20,20 @@ namespace StandbyCore
         int StandbyFreeBelowMb { get; set; }
         // Off: the app does not know when a game runs, so the two rules for games do nothing.
         bool GameDetectionEnabled { get; }
+        // What happens to Windows' own files (StandbyFiles.WindowsOwn): one of StandbyWindowsFiles, and the minutes without input for
+        // OwnTime. An app without this choice does not need these two: then they are cleaned with everything else.
+        int StandbyWindows { get { return StandbyWindowsFiles.WithTheRest; } set { } }
+        int StandbyWindowsMinutes { get { return 60; } set { } }
+    }
+
+    // The values of IStandbySettings.StandbyWindows.
+    public static class StandbyWindowsFiles
+    {
+        // OwnTime: only when no game runs, after a time of their own.
+        public const int WithTheRest = 0, OwnTime = 1, Never = 2;
+
+        // Every other clean-up leaves them.
+        public static bool Kept(IStandbySettings s) { return s != null && (s.StandbyWindows == OwnTime || s.StandbyWindows == Never); }
     }
 
     // The games that run now. Read from other threads, also while a clean-up works.
@@ -43,6 +57,8 @@ namespace StandbyCore
             s.StandbyIdleMinutes = Math.Max(1, Math.Min(240, s.StandbyIdleMinutes));
             s.StandbyLeastMb = Math.Max(256, Math.Min(1048576, s.StandbyLeastMb));
             s.StandbyFreeBelowMb = Math.Max(128, Math.Min(1048576, s.StandbyFreeBelowMb));
+            if (!StandbyWindowsFiles.Kept(s)) s.StandbyWindows = StandbyWindowsFiles.WithTheRest;
+            s.StandbyWindowsMinutes = Math.Max(1, Math.Min(480, s.StandbyWindowsMinutes));
         }
     }
 

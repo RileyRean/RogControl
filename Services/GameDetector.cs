@@ -64,10 +64,22 @@ namespace RogControl.Services
 
         public int RootCount { get { return _roots.Count; } }
 
+        // The folder that is scanned for a saved one. The setting itself is never changed.
+        public static string SteamFolder(string saved)
+        {
+            string found = null;
+            try
+            {
+                using (var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\WOW6432Node\Valve\Steam")) found = k == null ? null : k.GetValue("InstallPath") as string;
+            }
+            catch (Exception ex) { Log.Debug("Steam folder in the registry: " + ex.Message); }
+            return SteamRules.Folder(saved, found, Directory.Exists);
+        }
+
         // rescanSteam reads the Steam library files even when the Steam folder is unchanged ('Rescan Steam games').
         public void Configure(AppSettings s, bool rescanSteam = false)
         {
-            string steam = (s.SteamPath ?? "").Trim();
+            string steam = SteamFolder(s.SteamPath);
             List<string> steamRoots, steamGames;
             lock (_gate)
             {

@@ -27,6 +27,38 @@ namespace RogControl.Services
         DateTime _lastWrite = DateTime.MinValue;
         bool _tookOver, _midTouched;
         int _failures, _midFailures, _restoreFailures;
+        // Written before the first fan curve and deleted once the firmware has its fans back: the next start hands back what a
+        // crash left behind. The mode is only written again, so it does no harm when Windows was restarted in between.
+        bool _markRead;
+        // Restore gave up: the last curve may still be in use.
+        bool _lost;
+        static string MarkPath { get { return System.IO.Path.Combine(Log.Dir, "fans-taken.txt"); } }
+
+        void ReadMark()
+        {
+            if (_markRead) return;
+            _markRead = true;
+            try
+            {
+                if (!System.IO.File.Exists(MarkPath)) return;
+                _tookOver = true;
+                _midTouched = System.IO.File.ReadAllText(MarkPath).Contains("mid");
+                Log.Info("RogControl's fan curves from the last session were not handed back to the firmware (it ended unexpectedly)");
+            }
+            catch (Exception ex) { Log.Warn("Fan takeover note not readable: " + ex.Message); }
+        }
+
+        static void Mark(bool mid)
+        {
+            try { ConfigService.WriteAtomic(MarkPath, mid ? "cpu gpu mid" : "cpu gpu"); }
+            catch (Exception ex) { Log.Warn("Fan takeover not noted; after a crash the last fan curve could stay until Windows restarts: " + ex.Message); }
+        }
+
+        static void Unmark()
+        {
+            try { System.IO.File.Delete(MarkPath); }
+            catch (Exception ex) { Log.Warn("Fan takeover note not deleted: " + ex.Message); }
+        }
         public double EffectiveTemp = double.NaN;
         public int CpuPct, GpuPct, MidPct;
         public bool MidSupported;
@@ -84,6 +116,7 @@ namespace RogControl.Services
             bool raise;
             lock (_sync)
             {
+                ReadMark();
                 r = TickCore(cpuT, gpuT, s, acpi, dry);
                 raise = _safetyChanged;
                 _safetyChanged = false;
@@ -164,16 +197,19 @@ namespace RogControl.Services
                 return head + " (dry run)";
             }
             if (!acpi.TryOpen()) return head + " (ATKACPI unavailable)";
+            if (!_tookOver) Mark(false);
             int r1 = acpi.DeviceSet(AsusAcpi.DEV_CPU_FAN_CURVE, Failsafe(CpuPct, t));
             int r2 = acpi.DeviceSet(AsusAcpi.DEV_GPU_FAN_CURVE, Failsafe(GpuPct, t));
             // One accepted curve is enough to need a Restore later.
             if ((r1 == 1 || r2 == 1) && !_tookOver) { _tookOver = true; _restoreFailures = 0; Log.Info("Fan takeover (firmware curves replaced)"); }
+            if (!_tookOver) Unmark();
             if (r1 == 1 && r2 == 1)
             {
                 _failures = 0;
                 string midNote = "";
                 if (midOn)
                 {
+                    if (!_midTouched) Mark(true);
                     int r3 = acpi.DeviceSet(AsusAcpi.DEV_MID_FAN_CURVE, Failsafe(MidPct, tMid));
                     if (r3 == 1) { _midFailures = 0; _lastMid = MidPct; _midTouched = true; }
                     else
@@ -238,13 +274,15 @@ namespace RogControl.Services
 
         // Writing the performance mode again makes the firmware reload all of its fan curves.
         // Runs even when dry is true: it only undoes curves RogControl really wrote (_tookOver is set only by a real write).
-        public void Restore(AsusAcpi acpi, bool dry)
+        // Returns true when the firmware has the fans; false while they are still RogControl's.
+        public bool Restore(AsusAcpi acpi, bool dry)
         {
             lock (_sync)
             {
-                if (!_tookOver) return;
+                ReadMark();
+                if (!_tookOver) return !_lost;
                 _lastCpu = -100; _lastGpu = -100; _lastMid = -100;
-                if (!acpi.TryOpen()) return; // still taken over; tried again on the next call
+                if (!acpi.TryOpen()) return false; // still taken over; tried again on the next call
                 // Read now, not at takeover: the power manager may have changed the mode since.
                 int read = acpi.GetMode();
                 // Not simply the readback: the G614PW reports 3 in every mode.
@@ -255,13 +293,16 @@ namespace RogControl.Services
                 if (r != 1 && ++_restoreFailures < 5)
                 {
                     Log.Warn("Handing the fans back to the firmware failed (mode " + mode + ", result " + r + ") attempt " + _restoreFailures + "; trying again on the next poll");
-                    return; // still taken over
+                    return false; // still taken over
                 }
                 if (r != 1) Log.Error("The firmware did not take the fans back after 5 attempts. RogControl's last fan curve may stay until Windows restarts.");
                 _tookOver = false; _midTouched = false; _restoreFailures = 0;
-                if (r != 1) return;
+                _lost = r != 1;
+                if (_lost) return false;
+                Unmark();
                 Log.Info((dry ? "Dry run or fan lock on, but undoing RogControl's own fan curves: " : "")
                     + "Fans returned to firmware curves (mode " + mode + (mode != read ? ", read " + read : "") + ", result " + r + ")");
+                return true;
             }
         }
     }

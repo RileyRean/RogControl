@@ -10,6 +10,7 @@ namespace RogControl.Services
         public bool OnAc;
         public double Watts = double.NaN;
         public bool Weak;
+        public bool Discharging;    // the battery is being used, also while plugged in
         public bool UsbC;
         public int ChargerMode = -1;
         public bool IsLow;
@@ -117,6 +118,9 @@ namespace RogControl.Services
             }
         }
 
+        // Without a separate GPU the USB-C charger is the normal one (ChargerRules).
+        public static bool Slim { get { var g = GpuAdapters.Now; return ChargerRules.Slim(PcInfo.Desktop, g.Nvidia, g.Others); } }
+
         public ChargerInfo Read(AppSettings s, bool gaming, AsusAcpi acpi)
         {
             var r = new ChargerInfo();
@@ -126,6 +130,7 @@ namespace RogControl.Services
                 if (CallNtPowerInformation(5, IntPtr.Zero, 0, b, b.Length) != 0) { r.Text = "state unavailable"; return r; }
                 r.OnAc = b[0] != 0;
                 bool discharging = b[3] != 0;
+                r.Discharging = discharging;
                 if (!r.OnAc)
                 {
                     _dischargingSince = null;
@@ -133,6 +138,8 @@ namespace RogControl.Services
                     r.Text = "none (on battery)";
                     return r;
                 }
+                // The battery of a desktop is a UPS, which has no charger.
+                if (PcInfo.Desktop) { r.Text = "AC"; return r; }
                 r.Watts = ReadContractWatts();
 
                 if (acpi != null && acpi.IsOpen)
@@ -153,11 +160,13 @@ namespace RogControl.Services
                 else _dischargingSince = null;
 
                 bool known = !double.IsNaN(r.Watts);
-                bool lowByWatts = known && r.Watts < s.LowChargerWatts;
-                bool lowByUsb = s.UsbCCountsAsLow && r.UsbC;
-                r.Weak = useFallback && _latched && (!known || r.Watts < s.LowChargerWatts);
+                bool slim = Slim;
+                int limit = ChargerRules.Limit(s.LowChargerWatts, slim);
+                bool lowByWatts = known && r.Watts < limit;
+                bool lowByUsb = ChargerRules.UsbCountsAsLow(s.UsbCCountsAsLow, r.UsbC, slim);
+                r.Weak = useFallback && _latched && (!known || r.Watts < limit);
                 r.IsLow = lowByWatts || lowByUsb || r.Weak;
-                r.LowReason = lowByUsb ? "USB-C charger" : lowByWatts ? r.Watts.ToString("0") + " W (below " + s.LowChargerWatts + " W)" : r.Weak ? "battery drains while plugged in" : null;
+                r.LowReason = lowByUsb ? "USB-C charger" : lowByWatts ? r.Watts.ToString("0") + " W (below " + limit + " W)" : r.Weak ? "battery drains while plugged in" : null;
                 string kind = r.ChargerMode == 2 ? "USB-C" : r.ChargerMode == 1 ? "barrel" : r.ChargerMode >= 0 ? "type " + r.ChargerMode : "type unknown";
                 r.Text = "AC, " + kind + ", " + (known ? r.Watts.ToString("0") + " W" : "wattage not reported by this laptop") + (r.Weak ? ", battery draining" : "");
                 if (s.LowChargerFallback && !useFallback) r.Text += " - drain detection paused while gaming";

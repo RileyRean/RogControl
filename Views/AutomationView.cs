@@ -21,7 +21,7 @@ namespace RogControl
         static readonly string[] BoostItems = { "Don't change", "Disabled", "Enabled", "Aggressive", "Efficient enabled", "Efficient aggressive" };
         static readonly string[] OvLabels = { "Don't change", "Best power efficiency", "Balanced", "Higher performance", "Best performance" };
         static readonly string[] OvValues = { "", "OVERLAY_SCHEME_MIN", "OVERLAY_SCHEME_NONE", "OVERLAY_SCHEME_HIGH", "OVERLAY_SCHEME_MAX" };
-        static readonly string[] Heads = { "On battery", "Weak charger", "Everyday", "Gaming", "Heavy work" };
+        static readonly string[] Heads = { PcInfo.Words("On battery", "On UPS"), "Weak charger", "Everyday", "Gaming", "Heavy work" };
 
         readonly MainWindow _w;
         readonly Engine _e;
@@ -45,8 +45,11 @@ namespace RogControl
         readonly TextBlock _hzNote = Ui.Status();
         readonly TextBlock _hzHeavy = CellText("Same as everyday");
         readonly TextBlock[] _es = { CellText(""), CellText(""), CellText(""), CellText(""), CellText("") };
-        readonly TextBlock _batteryNote = Ui.Note("A game on battery stays in Silent, but gets Turbo's settings and the gaming refresh rate. A weak charger keeps its own refresh rate.");
-        Expander _chargerFold;
+        readonly TextBlock _batteryNote = Ui.Note(PcInfo.Words("A game on battery stays in Silent, but gets Turbo's settings and the gaming refresh rate. A weak charger keeps its own refresh rate.", "A game on the UPS stays in Silent, but gets Turbo's settings and the gaming refresh rate."));
+        // The same for a screen with one refresh rate.
+        readonly TextBlock _batteryNoteOneHz = Ui.Note(PcInfo.Words("A game on battery stays in Silent, but gets Turbo's settings.", "A game on the UPS stays in Silent, but gets Turbo's settings."));
+        readonly TextBlock _lowNote = Ui.Status();
+        Expander _chargerFold, _saverFold;
         readonly TextBlock _state = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
 
         // What each mode does
@@ -69,7 +72,9 @@ namespace RogControl
         readonly Grid _modes = new Grid();
         Expander _ecoFold;
         readonly TextBlock _fwNote = Ui.Note("Experimental: the ASUS firmware mode is the same control G-Helper uses."),
-            _ecoNote = Ui.Note("Eco switches the NVIDIA GPU off in Silent and on again when a game starts; a game that is already running stays on the AMD graphics until you restart it. Eco is not possible in Ultimate GPU mode.");
+            _ecoNote = Ui.Note(RyzenSmu.IsAmd() ? "Eco switches the NVIDIA GPU off in Silent and on again when a game starts; a game that is already running stays on the AMD graphics until you restart it. Eco is not possible in Ultimate GPU mode."
+                : "Eco switches the NVIDIA GPU off in Silent and on again when a game starts; a game that is already running stays on the built-in graphics until you restart it. Eco is not possible in Ultimate GPU mode."),
+            _makerNote = Ui.Note("The laptop's own power mode can follow Silent, Balanced and Turbo too. Switch it on in Tuning, Fans.");
 
         // Energy saver
         readonly CheckBox _chkEsSilent = Ui.Check("Only in Silent (off in Balanced and Turbo)");
@@ -88,9 +93,12 @@ namespace RogControl
         readonly CheckBox _chkCpu = Ui.Check("Sustained CPU load above the threshold means Turbo (CPU-heavy games such as Stellaris)");
         readonly TextBox _tbCpu = Ui.Number(), _tbToIdle = Ui.Number(), _tbToPerf = Ui.Number();
         readonly CheckBox _chkNoCap = Ui.Check("In Silent, use Turbo's settings while a game or heavy work is running");
-        readonly CheckBox _gamePref = Ui.Check("Games use the NVIDIA GPU (Windows graphics preference). Saved at once.");
+        // Without an NVIDIA GPU, 'High performance' is the faster one of the two.
+        static readonly bool NoNvidia = GpuAdapters.Now.Nvidia == Support.No;
+        readonly CheckBox _gamePref = Ui.Check(NoNvidia ? "Games use the faster GPU (Windows graphics preference). Saved at once." : "Games use the NVIDIA GPU (Windows graphics preference). Saved at once.");
         readonly TextBlock _gamePrefState = Ui.Status();
         StackPanel _gamePrefBox;
+        readonly TextBlock _steamNote = Ui.Status();
         readonly TextBox _tbSteam = new TextBox { VerticalContentAlignment = VerticalAlignment.Center };
         readonly TextBox _tbFolders = Lines(80), _tbManual = Lines(80), _tbIgnore = Lines(80), _tbHeavy = Lines(140), _tbInstall = Lines(140);
         readonly CheckBox _chkInstall = Ui.Check("Installations and updates do not switch to Turbo");
@@ -102,7 +110,6 @@ namespace RogControl
             _e = w.Engine;
             Children.Add(BuildTable());
             Children.Add(BuildModes());
-            Children.Add(new BoostCard(w));
             Children.Add(BuildDetection());
             Children.Add(BuildGames());
 
@@ -270,8 +277,9 @@ namespace RogControl
                     v => Loc.F("refresh rate {0}, energy saver {1}", v.Hz > 1 ? v.Hz + " Hz" : Loc.T("not reported"), Loc.T(v.Saver == null ? "not reported" : v.Saver == true ? "on" : "off"))
                         + (v.Light == -2 ? "" : ", " + (v.Light < 0 ? Loc.T("keyboard light not reported") : Loc.F("keyboard light {0} (last set)", Loc.T(KeyboardLevels.Name(v.Light))))), 3),
                 _batteryNote,
+                _batteryNoteOneHz,
                 _kbNote,
-                Ui.Advanced(Ui.Stack(
+                _saverFold = Ui.Advanced(Ui.Stack(
                     Ui.Row("Turn it on after a game ends (also after RogControl starts)", _tbEsDelay, Unit("min")),
                     _chkEsSilent,
                     _chkEsLoad,
@@ -330,7 +338,8 @@ namespace RogControl
         {
             var rates = _e.Display.Rates;
             var missing = rates.Count == 0 ? new List<int>() : _hzWant.Where(x => x > 0 && !rates.Contains(x)).Distinct().OrderByDescending(x => x).ToList();
-            _hzNote.Text = SupportRules.Switching(rates) == Support.No ? Loc.F("This screen has only one refresh rate ({0} Hz), so there is none to choose.", rates[0])
+            // With only one rate the row is hidden, so there is nothing to explain.
+            _hzNote.Text = SupportRules.Switching(rates) == Support.No ? ""
                 : missing.Count > 0 ? Loc.F("This screen does not offer {0} Hz, so the table shows the rate used instead. The saved choice is kept for a screen that has it.", string.Join(", ", missing))
                 : "";
         }
@@ -340,25 +349,35 @@ namespace RogControl
         void ShowSupported()
         {
             var c = SystemCheck.Now;
+            // Energy saver cannot work on a desktop before Windows 11 24H2.
+            var saver = EnergySaverRules.CannotWork(PowerNative.EnergySaverWorksOnAc, c.Battery, PcInfo.Desktop) ? Support.No : Support.Yes;
             RowShown(_table, 2, c.RateSwitching);
+            RowShown(_table, 3, saver);
             RowShown(_table, 4, c.KeyboardLevel);
+            Shown(_saverFold, saver);
+            _makerNote.Visibility = c.MakerModes == Support.Yes ? Visibility.Visible : Visibility.Collapsed;
             Shown(_kbNote, c.KeyboardLevel);
             RowShown(_modes, 4, c.FirmwareMode);
             RowShown(_modes, 5, c.Eco);
             Shown(_fwNote, c.FirmwareMode);
             Shown(_ecoNote, c.Eco);
             Shown(_ecoFold, c.Eco);
-            Shown(_chkUsbC, c.ChargerType);
-            Shown(_gamePrefBox, c.Nvidia);
+            Shown(_chkUsbC, ChargerService.Slim ? Support.No : c.ChargerType);
+            var gpus = GpuAdapters.Now;
+            Shown(_gamePrefBox, GpuRules.CanChoose(PcInfo.Desktop, gpus.Nvidia, gpus.Others) ? Support.Yes : Support.No);
             ShowGamesCard();
             // Without a battery neither of the first two situations can come up. After the rows: hidden wins.
-            Shown(_batteryNote, c.Battery);
-            Shown(_chargerFold, c.Battery);
+            Shown(_batteryNote, c.RateSwitching == Support.No ? Support.No : c.Battery);
+            Shown(_batteryNoteOneHz, c.RateSwitching == Support.No ? c.Battery : Support.No);
+            // The battery of a desktop is a UPS, which has no charger.
+            var charger = PcInfo.Desktop ? Support.No : c.Battery;
+            Shown(_chargerFold, charger);
             for (int col = 1; col <= 2; col++)
             {
-                _table.ColumnDefinitions[col].Width = c.Battery == Support.No ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
+                var there = col == 1 ? c.Battery : charger;
+                _table.ColumnDefinitions[col].Width = there == Support.No ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
                 foreach (UIElement el in _table.Children)
-                    if (el != _mark && Grid.GetColumn(el) == col) Shown(el, c.Battery == Support.No || (Grid.GetRow(el) == 2 && c.RateSwitching == Support.No) || (Grid.GetRow(el) == 4 && c.KeyboardLevel == Support.No) ? Support.No : Support.Yes);
+                    if (el != _mark && Grid.GetColumn(el) == col) Shown(el, there == Support.No || (Grid.GetRow(el) == 2 && c.RateSwitching == Support.No) || (Grid.GetRow(el) == 3 && saver == Support.No) || (Grid.GetRow(el) == 4 && c.KeyboardLevel == Support.No) ? Support.No : Support.Yes);
             }
         }
 
@@ -397,11 +416,14 @@ namespace RogControl
                 ShowCcd();
                 var now = NowText.Now(_e);
                 Grid.SetColumn(_mark, (int)now + 1);
-                string low = Loc.F("under {0} W", PI(_tbLowW, 120, 10, 400));
+                bool slim = ChargerService.Slim;
+                int limit = ChargerRules.Limit(PI(_tbLowW, 120, 10, 400), slim);
+                string low = Loc.F("under {0} W", limit);
+                _lowNote.Text = slim ? Loc.F("This laptop has no separate GPU, so its USB-C charger is the normal one and does not count as weak by itself. The limit in use is {0} W.", limit) : "";
                 for (int i = 0; i < 5; i++)
                 {
                     bool here = i == (int)now;
-                    _sub[i].Text = here ? Loc.T("Now") : i == 1 ? low : i == 2 ? Loc.T("plugged in") : "";
+                    _sub[i].Text = here ? Loc.T("Now") : i == 1 ? low : i == 2 && SystemCheck.Now.Battery != Support.No ? Loc.T("plugged in") : "";
                     _sub[i].Foreground = here ? Ui.ModeText(_e.Power.Current) : Ui.Muted;
                     _sub[i].FontWeight = here ? FontWeights.SemiBold : FontWeights.Normal;
                 }
@@ -484,9 +506,13 @@ namespace RogControl
             return Ui.Card(Ui.Stack(
                 Ui.Title("What each mode does"),
                 grid,
-                Ui.Note("'Don't change' leaves the Windows value alone. The card below explains the CPU boost choices."),
-                Ui.Note("A lower highest clock keeps the processor cooler and quieter and costs some speed. If Silent uses Turbo's settings in games (switch below), that includes this clock. A Curve Optimizer test runs without these limits."),
+                Ui.Note("'Don't change' leaves the Windows value alone."),
+                Ui.Advanced(new BoostChoices(), "What each CPU boost choice does"),
+                Ui.Note(RyzenSmu.IsAmd() ? "A lower highest clock keeps the processor cooler and quieter and costs some speed. If Silent uses Turbo's settings in games (switch below), that includes this clock. A Curve Optimizer test runs without these limits."
+                    : "A lower highest clock keeps the processor cooler and quieter and costs some speed. If Silent uses Turbo's settings in games (switch below), that includes this clock."),
+                _chkNoCap,
                 _fwNote,
+                _makerNote,
                 _ecoNote,
                 Ui.Advanced(Ui.Stack(
                     _chkBoostOv,
@@ -628,6 +654,7 @@ namespace RogControl
 
             _chargerFold = Ui.Advanced(Ui.Stack(
                 Ui.Row("A charger counts as weak below", _tbLowW, Unit("W")),
+                _lowNote,
                 Now.Line(() => _e.ChargerNow, c => !c.OnAc ? Loc.T("no charger connected") : (c.Watts > 0 ? c.Watts.ToString("0", CultureInfo.InvariantCulture) + " W" : Loc.T("wattage not reported")) + ", " + Loc.T(c.IsLow ? "counts as weak" : "counts as strong"), 3),
                 _chkUsbC,
                 _chkFb,
@@ -640,6 +667,7 @@ namespace RogControl
                     Ui.Note("Steam games are found by themselves. A program in the list below always counts as a game while it runs."),
                     Label("Steam folder"),
                     _tbSteam,
+                    _steamNote,
                     Ui.Buttons(rescan),
                     rescanStatus,
                     Label("Games added by hand (one per line, without .exe, for example stellaris)"),
@@ -670,8 +698,7 @@ namespace RogControl
                     Indent(Ui.Row("CPU load threshold", _tbCpu, Unit("%"))),
                     Now.Line(() => _e.Power.CpuAverage, Percent, 2, 50),
                     Ui.Row("Go to Turbo after the load starts", _tbToPerf, Unit("min")),
-                    Ui.Row("Leave Turbo after the load is gone", _tbToIdle, Unit("min")),
-                    _chkNoCap),
+                    Ui.Row("Leave Turbo after the load is gone", _tbToIdle, Unit("min"))),
                     "Sustained load and delays")));
         }
 
@@ -690,7 +717,7 @@ namespace RogControl
             };
 
             _gamePrefBox = Ui.Stack(
-                Ui.Section("Games and the NVIDIA GPU"),
+                Ui.Section(NoNvidia ? "Games and the faster GPU" : "Games and the NVIDIA GPU"),
                 _gamePref,
                 _gamePrefState,
                 Ui.Note("Each detected game gets 'High performance' in the Windows graphics settings, the same setting Windows writes. It counts from the next start of the game. RogControl writes each game once; if you change a game's setting in Windows afterwards, your choice stays. Switching this off puts back the values from before."));
@@ -699,7 +726,7 @@ namespace RogControl
                 Ui.Section("Games on one part of the processor"),
                 Ui.Row("Games run on", _ccd),
                 _ccdState,
-                Ui.Note("Your processor is built from separate groups of cores (CCDs), each with its own cache. A game that stays on one of them can run smoother; one that needs more cores than that can get slower. Try both and compare with the FPS counter in History, Graphs. It counts at once, also for a running game, and ends with the game."));
+                Ui.Note("Your processor is built from separate groups of cores (CCDs), each with its own cache. A game that stays on one of them can run smoother; one that needs more cores than that can get slower. Try both and compare with the FPS counter in History, Graphs. After Apply it also counts for a running game, and it ends with the game."));
 
             return _gamesCard = Ui.Card(Ui.Stack(
                 Ui.Title("Games"),
@@ -707,7 +734,7 @@ namespace RogControl
                 _ccdBox));
         }
 
-        // Without an NVIDIA GPU and with one group of cores there is nothing to choose.
+        // With one GPU and with one group of cores there is nothing to choose.
         void ShowGamesCard()
         {
             _gamesCard.Visibility = _gamePrefBox.Visibility == Visibility.Visible || _ccdBox.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
@@ -716,6 +743,8 @@ namespace RogControl
         void ShowInstalled(List<string> games = null)
         {
             games = games ?? _e.Games.Installed;
+            string saved = (_e.Settings.SteamPath ?? "").Trim(), used = GameDetector.SteamFolder(saved);
+            _steamNote.Text = used == saved ? "" : Loc.F("The saved folder does not exist, so RogControl uses the one Steam is installed in: {0}", used);
             _tbInstalled.Text = games.Count == 0 ? Loc.T("None found - check the Steam folder path") : Join(games);
         }
 
@@ -726,7 +755,7 @@ namespace RogControl
             string st = GpuPreference.Status;
             _gamePrefState.Text = st.Length > 0 ? st
                 : Loc.T(s.GameGpuPreference ? (s.GameDetectionEnabled ? "Set when a detected game runs." : "Game detection is off, so no game is set.")
-                : "Off: Windows (or the NVIDIA app) decides which GPU a game uses.");
+                : NoNvidia ? "Off: Windows decides which GPU a game uses." : "Off: Windows (or the NVIDIA app) decides which GPU a game uses.");
         }
 
         // ---------- load and collect ----------

@@ -27,7 +27,8 @@ namespace RogControl
         readonly TextBlock _noticeText = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap };
         readonly TempGraph _graph = new TempGraph();
         readonly TextBlock[] _value = new TextBlock[5], _one = new TextBlock[5], _two = new TextBlock[5];
-        readonly ColumnDefinition _battery = new ColumnDefinition();
+        readonly ColumnDefinition _battery = new ColumnDefinition(), _fans = new ColumnDefinition();
+        readonly FrameworkElement _gpuKey = Key("GPU", TempGraph.GpuBrush, new DoubleCollection { 3, 2 });
         readonly Border[] _cell = new Border[5];
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
 
@@ -55,7 +56,7 @@ namespace RogControl
 
             var legend = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
             legend.Children.Add(Key("CPU", TempGraph.CpuBrush, null));
-            legend.Children.Add(Key("GPU", TempGraph.GpuBrush, new DoubleCollection { 3, 2 }));
+            legend.Children.Add(_gpuKey);
             var head = new DockPanel { Margin = new Thickness(0, 0, 0, 6) };
             DockPanel.SetDock(legend, Dock.Right);
             head.Children.Add(legend);
@@ -63,10 +64,10 @@ namespace RogControl
             Children.Add(Ui.Card(Ui.Stack(head, _graph)));
 
             var strip = new Grid();
-            string[] labels = { "CPU", "GPU", "Fans", "Battery", "Screen" };
+            string[] labels = { "CPU", "GPU", "Fans", PcInfo.Words("Battery", "UPS"), "Screen" };
             for (int i = 0; i < 5; i++)
             {
-                strip.ColumnDefinitions.Add(i == 3 ? _battery : new ColumnDefinition());
+                strip.ColumnDefinitions.Add(i == 3 ? _battery : i == 2 ? _fans : new ColumnDefinition());
                 _value[i] = new TextBlock { FontSize = 30, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 2) };
                 _one[i] = new TextBlock { Foreground = Ui.Muted, FontSize = 14, TextWrapping = TextWrapping.Wrap };
                 _two[i] = new TextBlock { Foreground = Ui.Muted, FontSize = 14, TextWrapping = TextWrapping.Wrap };
@@ -133,8 +134,17 @@ namespace RogControl
             var cpu = e.Cpu;
             double load = cpu == null ? double.NaN : cpu.TotalLoad;
             Set(0, NowText.Temp(e.CpuTemp), Loc.F("{0} load", Pct(load)), NowText.Watts(cpu == null ? double.NaN : cpu.PackageW));
-            if (e.Power.DgpuOff) Set(1, Loc.T("Off"), Loc.T("Eco, AMD graphics only"), "");
-            else Set(1, NowText.Temp(e.GpuOk ? e.GpuTemp : double.NaN), Loc.F("{0} load", Pct(e.GpuOk ? e.GpuUtil : double.NaN)), NowText.Watts(e.GpuPowerW));
+            if (e.Power.DgpuOff) Set(1, Loc.T("Off"), Loc.T(RyzenSmu.IsAmd() ? "Eco, AMD graphics only" : "Eco, built-in graphics only"), "");
+            else
+            {
+                bool gpuLoad;
+                string gpu = NowText.Gpu(e, out gpuLoad);
+                Set(1, gpu, gpuLoad ? Loc.T("Load") : Loc.F("{0} load", Pct(e.GpuOk ? e.GpuUtil : double.NaN)), NowText.Watts(e.GpuPowerW));
+            }
+            var c = SystemCheck.Now;
+            _graph.NoGpu = GpuRules.NoTemperature(c.Nvidia, e.GpuTempSeen);
+            _gpuKey.Visibility = _graph.NoGpu ? Visibility.Collapsed : Visibility.Visible;
+            Tile(2, _fans, !FanRules.NoReadings(c.Asus, c.MakerFans));
 
             bool live = s.FanLinkEnabled && s.FanWritesEnabled && !s.DryRun && SelfTestGate.FanOk();
             string fans = e.CpuFanRpm < 0 && e.GpuFanRpm < 0 ? "–" : NowText.Rpm(Math.Max(e.CpuFanRpm, e.GpuFanRpm));
@@ -142,17 +152,21 @@ namespace RogControl
 
             var b = e.Battery;
             // A desktop has no such tile, unless a UPS reports itself as a battery.
-            bool tile = b.Present || !PcInfo.Desktop;
-            _battery.Width = tile ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
-            // In a column without width its texts would still wrap, letter by letter, and make the card tall.
-            _cell[3].Visibility = tile ? Visibility.Visible : Visibility.Collapsed;
+            Tile(3, _battery, b.Present || (!PcInfo.Desktop && c.Battery != Support.No));
             if (!b.Present) Set(3, "–", Loc.T("No battery found"), "");
             else
             {
-                string source = !e.ChargerNow.OnAc ? Loc.T("On battery") : e.ChargerNow.IsLow ? Loc.T("Weak charger") : Loc.T("Plugged in");
+                string source = !e.ChargerNow.OnAc ? Loc.T(PcInfo.Words("On battery", "On UPS")) : e.ChargerNow.IsLow ? Loc.T("Weak charger") : Loc.T("Plugged in");
                 Set(3, b.Percent + " %", source, s.ChargeLimitEnabled && SystemCheck.Now.Asus != Support.No ? Loc.F("Charges up to {0} %", s.ChargeLimitPercent) : "");
             }
             Set(4, e.Display.CurrentHz > 0 ? e.Display.CurrentHz + " Hz" : "–", Loc.T(s.DisplayEnabled ? "Follows the situation" : "Not switched by RogControl"), "");
+        }
+
+        void Tile(int i, ColumnDefinition column, bool shown)
+        {
+            column.Width = shown ? new GridLength(1, GridUnitType.Star) : new GridLength(0);
+            // In a column without width its texts would still wrap, letter by letter, and make the card tall.
+            _cell[i].Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         }
 
         static string Pct(double v) { return double.IsNaN(v) ? "–" : v.ToString("0") + " %"; }
@@ -177,6 +191,8 @@ namespace RogControl
         const double Left = 48, Top = 8, Bottom = 44, Minutes = 30, Low = 30, High = 100;
         List<Sample> _data = new List<Sample>();
         double _mouse = double.NaN;
+        // The graphics report no temperature, so there is no line and nothing to say about it.
+        public bool NoGpu;
 
         public TempGraph()
         {
@@ -254,7 +270,7 @@ namespace RogControl
             if (!double.IsNaN(at.CpuTemp)) dc.DrawEllipse(CpuBrush, null, new Point(cx, Y(at.CpuTemp)), 4, 4);
             if (!double.IsNaN(at.GpuTemp)) dc.DrawEllipse(GpuBrush, null, new Point(cx, Y(at.GpuTemp)), 4, 4);
             string mode = Ui.ModeName(ModeOf(at.Mode));
-            var tip = Text(at.Time.ToString("HH:mm") + "   CPU " + NowText.Temp(at.CpuTemp) + "   GPU " + NowText.Temp(at.GpuTemp) + (mode.Length > 0 ? "   " + Loc.T(mode) : ""), Ui.Text, 14);
+            var tip = Text(at.Time.ToString("HH:mm") + "   CPU " + NowText.Temp(at.CpuTemp) + (NoGpu ? "" : "   GPU " + NowText.Temp(at.GpuTemp)) + (mode.Length > 0 ? "   " + Loc.T(mode) : ""), Ui.Text, 14);
             double tx = Math.Min(Left + w - tip.Width - 16, Math.Max(Left, cx - tip.Width / 2 - 8));
             dc.DrawRoundedRectangle(UiExtras.Br("#16181B"), null, new Rect(tx, Top, tip.Width + 16, tip.Height + 8), 6, 6);
             dc.DrawText(tip, new Point(tx + 8, Top + 4));

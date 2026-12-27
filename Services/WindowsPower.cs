@@ -17,7 +17,9 @@ namespace RogControl.Services
         public sealed class Item
         {
             public readonly string Sub, Setting;
-            public Item(string sub, string setting) { Sub = sub; Setting = setting; }
+            // Only for settings PowerNative does not know by name.
+            public readonly string Id;
+            public Item(string sub, string setting, string id = null) { Sub = sub; Setting = setting; Id = id; }
         }
 
         public static readonly Item LinkState = new Item("SUB_PCIEXPRESS", "ASPM");                 // 0 off, 1 moderate, 2 maximum savings
@@ -30,13 +32,22 @@ namespace RogControl.Services
         public static readonly Item[] MaxClock = { new Item("SUB_PROCESSOR", "PROCFREQMAX"), new Item("SUB_PROCESSOR", "PROCFREQMAX1") }; // MHz, 0 no limit
         public static readonly Item[] MinCores = { new Item("SUB_PROCESSOR", "CPMINCORES"), new Item("SUB_PROCESSOR", "CPMINCORES1") };   // % never parked
         public static readonly Item[] MaxCores = { new Item("SUB_PROCESSOR", "CPMAXCORES"), new Item("SUB_PROCESSOR", "CPMAXCORES1") };   // % used at most
-        static Item[] CpuItems { get { return MaxClock.Concat(MinCores).Concat(MaxCores).ToArray(); } }
+        // The CPU cap of the power modes (SaverCpuCap): maximum processor state in % and energy preference. Also written to the
+        // power mode's overlay, whose name then stands in place of the plan in the saved file. The second pair is for the faster
+        // kind of cores (processor power efficiency class 1). Ids: Microsoft, 'Processor power management options'.
+        public static readonly Item MaxState1 = new Item("SUB_PROCESSOR", "PROCTHROTTLEMAX1", "bc5038f7-23e0-4960-96da-33abaf5935ed"); // %
+        public static readonly Item Epp1 = new Item("SUB_PROCESSOR", "PERFEPP1", "36687f9e-e3a5-4dbf-b1dc-15eb381c6864");              // 0 performance .. 100 efficiency
+        static readonly Item[] Cap = { new Item("SUB_PROCESSOR", "PROCTHROTTLEMAX"), new Item("SUB_PROCESSOR", "PERFEPP"), MaxState1, Epp1 };
+        static Item[] CpuItems { get { return MaxClock.Concat(MinCores).Concat(MaxCores).Concat(Cap).ToArray(); } }
+
+        // Performance and efficiency cores in one processor.
+        public static bool TwoKinds { get { return CpuTopology.Cores.Select(c => c.Kind).Distinct().Count() > 1; } }
 
         static readonly object Gate = new object();
         static string FilePath { get { return Path.Combine(Log.Dir, "windows-power-original.json"); } }
 
         // {plugged in, battery} or null.
-        public static int[] Read(Item i) { return PowerNative.Read("SCHEME_CURRENT", i.Sub, i.Setting); }
+        public static int[] Read(Item i) { return PowerNative.Read("SCHEME_CURRENT", i.Sub, i.Id ?? i.Setting); }
 
         // Key: "<plan> <setting>", value {plugged in, battery}.
         static Dictionary<string, int[]> Load()
@@ -52,6 +63,8 @@ namespace RogControl.Services
             lock (Gate) { try { return Load().Keys.Any(k => k.EndsWith(" " + i.Setting, StringComparison.Ordinal)); } catch { return false; } }
         }
 
+        static bool IsOverlay(string plan) { return plan.StartsWith("OVERLAY_", StringComparison.OrdinalIgnoreCase); }
+
         static bool Send(string plan, Item i, int? ac, int? dc)
         {
             bool ok = true;
@@ -59,7 +72,7 @@ namespace RogControl.Services
             {
                 if (!x.v.HasValue) continue;
                 string o;
-                int c = Proc.Run("powercfg", x.verb + " " + plan + " " + PowerNative.Id(i.Sub) + " " + PowerNative.Id(i.Setting) + " " + x.v.Value, out o);
+                int c = Proc.Run("powercfg", x.verb + " " + plan + " " + PowerNative.Id(i.Sub) + " " + (i.Id ?? PowerNative.Id(i.Setting)) + " " + x.v.Value, out o);
                 if (c != 0) { ok = false; Log.Warn("powercfg " + x.verb + " " + i.Setting + " failed (" + c + "): " + o); }
             }
             string a;
@@ -67,20 +80,30 @@ namespace RogControl.Services
         }
 
         // null = leave that half alone. The caller checks dry run.
-        public static bool Write(Item i, int? ac, int? dc)
+        public static bool Write(Item i, int? ac, int? dc) { return WriteTo(null, i, ac, dc); }
+
+        // overlay: a powercfg alias such as OVERLAY_SCHEME_MAX, or null for the active plan.
+        static bool WriteTo(string overlay, Item i, int? ac, int? dc)
         {
             lock (Gate)
             {
                 try
                 {
-                    string plan = PowerNative.ActivePlan();
-                    var now = Read(i);
-                    if (plan == null || now == null) { Log.Warn("Windows does not report " + i.Setting + ", so it is not changed"); return false; }
+                    string plan = overlay ?? PowerNative.ActivePlan();
+                    var now = PowerNative.Read(overlay ?? "SCHEME_CURRENT", i.Sub, i.Id ?? i.Setting);
+                    if (plan == null || now == null) { Log.Warn("Windows does not report " + i.Setting + (overlay != null ? " of " + overlay : "") + ", so it is not changed"); return false; }
                     var d = Load();
                     string key = plan + " " + i.Setting;
-                    if (!d.ContainsKey(key)) { d[key] = now; Save(d); }
+                    bool first = !d.ContainsKey(key);
+                    if (first) { d[key] = now; Save(d); }
                     bool ok = Send(plan, i, ac, dc);
-                    Log.Info("Windows power plan, " + i.Setting + ": " + now[0] + "/" + now[1] + " -> " + (ac ?? now[0]) + "/" + (dc ?? now[1]) + " (plugged in/battery)" + (ok ? "" : " FAILED"));
+                    if (!ok && first)
+                    {
+                        // Refused and still the same: nothing to put back later.
+                        var after = PowerNative.Read(overlay ?? "SCHEME_CURRENT", i.Sub, i.Id ?? i.Setting);
+                        if (after != null && after.SequenceEqual(now)) { d.Remove(key); Save(d); }
+                    }
+                    Log.Info("Windows " + (overlay ?? "power plan") + ", " + i.Setting + ": " + now[0] + "/" + now[1] + " -> " + (ac ?? now[0]) + "/" + (dc ?? now[1]) + " (plugged in/battery)" + (ok ? "" : " FAILED"));
                     return ok;
                 }
                 catch (Exception ex) { Log.Warn("Windows power plan, " + i.Setting + ": " + ex.Message); return false; }
@@ -90,8 +113,7 @@ namespace RogControl.Services
         // Sets a limit of a power mode for plugged in and battery; 0 puts the user's own value back if RogControl changed it.
         public static void Keep(Item[] pair, int value)
         {
-            bool twoKinds = CpuTopology.Cores.Select(c => c.Kind).Distinct().Count() > 1;
-            foreach (var i in pair.Take(twoKinds ? 2 : 1))
+            foreach (var i in pair.Take(TwoKinds ? 2 : 1))
             {
                 if (value <= 0) { if (Changed(i)) Restore(i); continue; }
                 var now = Read(i);
@@ -100,9 +122,40 @@ namespace RogControl.Services
             }
         }
 
+        // True once RogControl wrote the CPU cap or put it back in this session: the user's own values are known.
+        public static bool CapKnown { get { return _capKnown || Cap.Any(Changed); } }
+        static volatile bool _capKnown;
+
+        // The CPU cap in the active plan and, when given, in the overlay of the power mode. What Windows does not report is not
+        // changed, because it could not be put back.
+        public static void KeepCap(string overlay, int maxState, int preference)
+        {
+            _capKnown = true;
+            foreach (var scheme in overlay == null ? new string[] { null } : new[] { null, overlay })
+                for (int n = 0; n < (TwoKinds ? 4 : 2); n++)
+                {
+                    int value = n % 2 == 0 ? maxState : preference;
+                    var now = PowerNative.Read(scheme ?? "SCHEME_CURRENT", Cap[n].Sub, Cap[n].Id ?? Cap[n].Setting);
+                    if (now == null) { Log.Debug("Windows does not report " + Cap[n].Setting + (scheme != null ? " of " + scheme : "") + ", so it is not changed"); continue; }
+                    if (now[0] != value || now[1] != value) WriteTo(scheme, Cap[n], value, value);
+                }
+        }
+
+        // The user's own maximum processor state and energy preference, everywhere RogControl changed them.
+        public static bool RestoreCap()
+        {
+            bool ok = true;
+            foreach (var i in Cap) if (Changed(i)) { _capKnown = true; ok &= Restore(i); }
+            return ok;
+        }
+
         public static bool CpuChanged { get { return CpuItems.Any(Changed); } }
 
-        public static void RestoreCpu() { foreach (var i in CpuItems) if (Changed(i)) Restore(i); }
+        public static void RestoreCpu()
+        {
+            foreach (var i in CpuItems.Except(Cap)) if (Changed(i)) Restore(i);
+            RestoreCap();
+        }
 
         // Puts the user's own values back in every plan RogControl changed. Undoing its own write, so also in dry run.
         public static bool Restore(Item i)
@@ -119,6 +172,8 @@ namespace RogControl.Services
                         string plan = kv.Key.Split(' ')[0];
                         if (!Send(plan, i, kv.Value[0], kv.Value[1]))
                         {
+                            // An overlay is never in the list of plans; it is tried again later.
+                            if (IsOverlay(plan)) { ok = false; continue; }
                             // A plan deleted since then has nothing to put back.
                             if (plans == null && Proc.Run("powercfg", "/list", out plans) != 0) plans = "";
                             if (!ExtraRules.PlanGone(plans, plan)) { ok = false; continue; }
@@ -127,7 +182,7 @@ namespace RogControl.Services
                             continue;
                         }
                         d.Remove(kv.Key);
-                        Log.Info("Windows power plan, " + i.Setting + ": your values " + kv.Value[0] + "/" + kv.Value[1] + " are back");
+                        Log.Info("Windows " + (IsOverlay(plan) ? plan : "power plan") + ", " + i.Setting + ": your values " + kv.Value[0] + "/" + kv.Value[1] + " are back");
                     }
                     Save(d);
                     return ok;

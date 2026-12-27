@@ -131,6 +131,7 @@ namespace RogControl.Services
             if (s.DryRun) { Status = Loc.T("Dry run is on, so the curve is not sent."); return; }
             if (_failed == key && now - _failedAt < RetryAfter) return;
             if (!s.UvCrashGuard) { Status = NeedsGuard; return; }
+            if (_e.GpuPower.HoldsTuning != null) { Status = _e.GpuPower.HoldsTuning; return; }
             if (_stock == null) { Status = NeedsLoad; return; }
             // A crash now would count against the processor value under test.
             if (CoreTuner.Active) { Status = NeedsTestEnd; return; }
@@ -156,6 +157,7 @@ namespace RogControl.Services
             if (!Wanted(s)) { Status = Loc.T("Switch the curve on and press Apply at the bottom first."); return; }
             if (s.DryRun) { Log.Info("[DRYRUN] Would send the GPU undervolt curve " + Key(s.GpuCurve)); Status = Loc.T("Dry run is on, so the curve is not sent."); return; }
             if (!s.UvCrashGuard) { Status = NeedsGuard; return; }
+            if (_e.GpuPower.HoldsTuning != null) { Status = _e.GpuPower.HoldsTuning; return; }
             if (CoreTuner.Active) { Status = NeedsTestEnd; return; }
             if (GpuOff()) { Status = Loc.T("The GPU is off (Eco). The curve is sent when it is on."); return; }
             if (_stock == null) { Status = NeedsLoad; return; }
@@ -271,7 +273,7 @@ namespace RogControl.Services
             string words = ExtraRules.GpuCurveName + " up to " + top + " MHz at " + curve[curve.Count - 1].Mv + " mV" + (most == null ? "" : ", at most " + most.OffsetMhz + " MHz above stock");
 
             // Armed before the first write: a crash during or right after it is put down to the curve.
-            TuningGuard.GpuCurve(words);
+            if (!TuningGuard.GpuCurve(words)) return Loc.T(TuningGuard.NoMarker);
             // The steps drift apart a little with the temperature; without the limit the GPU would use the highest voltage for the
             // few MHz more there (GpuCurveLab).
             string limit;

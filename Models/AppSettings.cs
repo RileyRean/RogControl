@@ -133,6 +133,10 @@ namespace RogControl.Models
         // The risk box for raised NVIDIA clock offsets (Tuning, NVIDIA GPU). Never taken from a profile.
         public bool GpuClockAck { get; set; } = false;
 
+        // The risk box for the raised power limit of an RTX 50 laptop GPU (Services/GpuPowerService.cs). Never taken from a profile;
+        // the watts are kept in gpu-power-override.json and not here.
+        public bool GpuPowerAck { get; set; } = false;
+
         // Updates from GitHub Releases. UpdateMode is "off" or "timer"; UpdateUnit is hours, days, weeks or months.
         public string UpdateMode { get; set; } = "off";
         public int UpdateEvery { get; set; } = 1;
@@ -271,6 +275,16 @@ namespace RogControl.Models
         public bool StandbyInGame { get; set; } = false;
         public int StandbyLeastMb { get; set; } = 1024;
         public int StandbyFreeBelowMb { get; set; } = 1024;
+        // Windows' own files are left alone, unless the owner of the PC wants them cleaned too: then only while no game runs, after
+        // these minutes without input.
+        public bool StandbyWindowsToo { get; set; } = false;
+        public int StandbyWindowsMinutes { get; set; } = 60;
+        // The cleaner's third choice, 'with everything else', does not exist here. Not a public property, so it is not saved.
+        int StandbyCore.IStandbySettings.StandbyWindows
+        {
+            get { return StandbyWindowsToo ? StandbyCore.StandbyWindowsFiles.OwnTime : StandbyCore.StandbyWindowsFiles.Never; }
+            set { }
+        }
 
         // Laptops of other makers (Services/MakerControl.cs). MakerControl is the owner's tick that RogControl may send anything
         // to them at all; no model is confirmed yet. Never taken from a profile.

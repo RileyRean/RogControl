@@ -20,10 +20,14 @@ namespace RogControl
         static readonly FontFamily TextFont = Ui.Font, NumberFont = Ui.Font;
         readonly int _cols;
         readonly List<TextBlock[]> _rows = new List<TextBlock[]>();
+        readonly TextBlock[] _heads;
+        // A column that says nothing on this PC.
+        int _hidden = -1;
 
         public TextTable(params string[] headers)
         {
             _cols = headers.Length;
+            _heads = new TextBlock[_cols];
             Margin = new Thickness(0, 6, 0, 0);
             for (int c = 0; c < _cols; c++) ColumnDefinitions.Add(new ColumnDefinition { Width = c == _cols - 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
             RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -31,8 +35,14 @@ namespace RogControl
             {
                 var t = new TextBlock { Text = headers[c], Foreground = Ui.Muted, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 14, 4) };
                 SetColumn(t, c);
-                Children.Add(t);
+                Children.Add(_heads[c] = t);
             }
+        }
+
+        public void Hide(int column)
+        {
+            _hidden = column;
+            _heads[column].Visibility = Visibility.Collapsed;
         }
 
         public void SetRows(IList<string[]> rows)
@@ -60,15 +70,15 @@ namespace RogControl
                 bool shown = r < rows.Count;
                 for (int c = 0; c < _cols; c++)
                 {
-                    _rows[r][c].Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+                    _rows[r][c].Visibility = shown && c != _hidden ? Visibility.Visible : Visibility.Collapsed;
                     if (shown) _rows[r][c].Text = c < rows[r].Length ? rows[r][c] : "";
                 }
             }
         }
     }
 
-    // Tuning, Core tests: statistics per core and thread, preferred cores, a single-core boost test, an all-core test and the
-    // Curve Optimizer tester.
+    // Tuning, Core tests: statistics per core and thread, preferred cores, a single-core boost test, an all-core test, the
+    // Curve Optimizer tester and the CPU boost comparison (Views/BoostCard.cs).
     public class CpuTestView : StackPanel
     {
         readonly Engine _e;
@@ -123,6 +133,15 @@ namespace RogControl
         // A unit after a number box ("s", "min").
         static TextBlock Unit(string t) { return new TextBlock { Text = t, Foreground = Ui.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) }; }
 
+        readonly Border _qualityCard;
+
+        // 'Core 5', with its kind where the cores differ. Without it when the sensors count other cores than Windows.
+        static string CoreName(int index, int count)
+        {
+            var topo = CpuTopology.Cores;
+            return CpuTopology.CoreName(index + 1, topo.Count == count && index >= 0 && index < count ? topo[index].Kind : CoreKind.Standard);
+        }
+
         public Border CoreStatsCard { get; private set; }
 
         public CpuTestView(MainWindow w)
@@ -139,7 +158,8 @@ namespace RogControl
                 _statHead,
                 _stats,
                 Ui.Advanced(_threads, "Threads"),
-                Ui.Advanced(Ui.Note("Readings come once per poll, every few seconds. Temperatures are per CCD when the CPU has no per-core sensor. 'Preferred' is the order Windows uses to place work on the fastest cores (CPPC preferred cores, set by the firmware); Ryzen Master's 'best core' stars are a different, electrical ranking, so the two can differ."),
+                Ui.Advanced(Ui.Note(IntelCpu.IsIntel() ? "Readings come once per poll, every few seconds. 'Preferred' is the order Windows uses to place work on the fastest cores (CPPC preferred cores, set by the firmware)."
+                    : "Readings come once per poll, every few seconds. Temperatures are per CCD when the CPU has no per-core sensor. 'Preferred' is the order Windows uses to place work on the fastest cores (CPPC preferred cores, set by the firmware); Ryzen Master's 'best core' stars are a different, electrical ranking, so the two can differ."),
                     "About these numbers"),
                 _prefNote));
 
@@ -171,8 +191,8 @@ namespace RogControl
                     Ui.Row("", _ycPath, browse),
                     Ui.Buttons(_ycDownload),
                     _ycStatus,
-                    Ui.Note("Download y-cruncher gets the latest release from its author's GitHub page (about 45 MB), checks it against the checksum GitHub publishes, unpacks it to %ProgramData%\\RogControl\\y-cruncher and picks the binary built for this processor (Zen 5: '24-ZN5 ~ Komari.exe'). y-cruncher is free software by Alexander J. Yee."),
-                    Ui.Note("Because RogControl runs as administrator, it only starts a y-cruncher from that folder or from Program Files (a copy in Downloads could be swapped by another program). Or pick a file from its Binaries folder there, for example '24-ZN5 ~ Komari.exe' (AVX-512, heaviest on this CPU), '19-ZN2 ~ Kagari.exe' (AVX2) or '00-x86.exe' (lightest, highest boost). RogControl runs its stress test pinned to the core and notices an error when y-cruncher stops working or ends; it cannot read y-cruncher's own messages.")),
+                    Ui.Note("Download y-cruncher gets the latest release from its author's GitHub page (about 45 MB), checks it against the checksum GitHub publishes, unpacks it to %ProgramData%\\RogControl\\y-cruncher and picks the binary built for this processor. y-cruncher is free software by Alexander J. Yee."),
+                    Ui.Note("Because RogControl runs as administrator, it only starts a y-cruncher from that folder or from Program Files (a copy in Downloads could be swapped by another program). Or pick a file from its Binaries folder there, for example the one named after the generation of your processor (heaviest), '19-ZN2 ~ Kagari.exe' (AVX2) or '00-x86.exe' (lightest, highest boost). RogControl runs its stress test pinned to the core and notices an error when y-cruncher stops working or ends; it cannot read y-cruncher's own messages.")),
                     "Test load (built-in or y-cruncher)"),
                 Ui.Advanced(Ui.Note("One core at a time runs a single-thread load at a more negative value while the other cores stay at values that already passed, so a failure points at that core. A step fails on a wrong calculation, a WHEA hardware error in the Windows log, a stalled core, or a freeze or restart of the PC. After a failure the core gets its last passed value plus the safety margin (less negative). Then the next core goes on."),
                     "How the test works"),
@@ -180,6 +200,7 @@ namespace RogControl
                     "Core quality and the final check"),
                 _estimate,
                 Ui.Buttons(_start, _stop, _continue, _use, Ui.Danger(_clear)),
+                _tuneStatus,
                 _tuneTable,
                 Ui.Row("", _floorCores, new TextBlock { Text = "down to", VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0) }, _extendFloor, _extendBtn),
                 Ui.Buttons(_compareBtn),
@@ -187,26 +208,28 @@ namespace RogControl
                 _compare,
                 Ui.Advanced(Ui.Note("Runs the same load at 0, with all results active, and at 0 again: once on a few cores, about like a game, and once on every core. It takes about 6 to 10 minutes and also runs by itself after a test with the final check. 'Power for the same work' is what the undervolted processor needs for the speed it had at 0. At a power limit the watts stay the same and the clock rises instead, so this line shows the real saving. Watts are the processor's own estimate, without the graphics card, screen and charger losses. The temperature is the average of the hottest sensor."),
                     "How power and heat are compared"),
-                Ui.Advanced(_tuneLog, "Test log"),
-                _tuneStatus));
+                Ui.Advanced(_tuneLog, "Test log")));
             Children.Add(curve);
 
             // ---- boost and all-core tests ----
             Children.Add(Ui.Card(Ui.Stack(
                 Ui.Title("Core tests"),
                 Ui.Note("Nothing is written to the CPU; Auto switches to Turbo while a test runs."),
+                CpuTopology.OtherGroups ? Ui.Note("Windows splits more than 64 threads into groups. Only the cores of the group RogControl runs in are shown and tested.") : (UIElement)new StackPanel(),
                 Ui.Buttons(_scanBtn, _allBtn, _stopTests),
+                _testStatus,
                 Ui.Advanced(Ui.Stack(
                     Ui.Row("Single-core boost test, per core", _scanSec, Unit("s")),
                     Ui.Row("All-core test", _allSec, Unit("s")),
                     Ui.Note("Single-core boost test: a light load runs on one core at a time and the clock it holds is recorded; the fastest cores are usually the preferred ones. All-core test: every thread is loaded with RogControl's checked calculations, which shows the all-core clock, temperatures and power and finds cores that calculate wrongly under full load.")),
                     "Test length and how the tests work"),
                 _resultHead,
-                _results,
-                _testStatus)));
+                _results)));
             _scanBtn.Click += (s, a) => { SaveChoices(); Show(_testStatus, CoreTuner.StartScan(_e.Settings.CpuScanSecondsPerCore)); };
             _allBtn.Click += (s, a) => { SaveChoices(); Show(_testStatus, CoreTuner.StartAllCore(_e.Settings.CpuAllCoreSeconds)); };
             _stopTests.Click += (s, a) => CoreTuner.Stop();
+
+            Children.Add(new BoostCard(w));
 
             // ---- chip quality ----
             var quality = Ui.Card(Ui.Stack(
@@ -218,8 +241,12 @@ namespace RogControl
                 _qualityNote));
             Children.Add(quality);
             // Both read or write what only AMD processors have; the core tests run on every PC.
+            _qualityCard = quality;
             quality.Visibility = IntelCpu.IsIntel() ? Visibility.Collapsed : Visibility.Visible;
-            Action showCurve = () => curve.Visibility = SystemCheck.Now.Undervolt == Support.No ? Visibility.Collapsed : Visibility.Visible;
+            // CCDs only mean something with more than one group of cores.
+            if (CpuTopology.Ccds.Count < 2 || IntelCpu.IsIntel()) foreach (var t in new[] { _stats, _tuneTable, _quality }) t.Hide(1);
+            // The test sends one offset per core, so it needs a chip that takes those (No there too without any undervolt).
+            Action showCurve = () => curve.Visibility = SystemCheck.Now.PerCoreCurve == Support.No ? Visibility.Collapsed : Visibility.Visible;
             SystemCheck.Changed += () => Dispatcher.BeginInvoke(showCurve);
             showCurve();
             _qualityBtn.Click += (s, a) => ReadQuality();
@@ -288,6 +315,7 @@ namespace RogControl
             Task.Run(() => ChipQuality.Read()).ContinueWith(t => Dispatcher.BeginInvoke(new Action(() =>
             {
                 _qualityBtn.IsEnabled = true;
+                if (!IntelCpu.IsIntel()) _qualityCard.Visibility = ChipQuality.NotOffered ? Visibility.Collapsed : Visibility.Visible;
                 UpdateQuality();
             })));
         }
@@ -309,7 +337,7 @@ namespace RogControl
                 if (tune != null) lock (res) ct = tune.Cores.FirstOrDefault(x => x.Core == c.Index);
                 rows.Add(new[]
                 {
-                    "Core " + (c.Index + 1),
+                    CoreName(c.Index, topo.Count),
                     (c.Ccd + 1) + (c.Ccd == big ? " V-Cache" : ""),
                     cq == null ? "-" : cq.Highest >= 0 ? cq.Highest.ToString(CultureInfo.InvariantCulture) : cq.Error ?? "-",
                     cq == null || cq.Highest < 0 ? "-" : "#" + cq.Rank,
@@ -478,7 +506,7 @@ namespace RogControl
                 var rank = _ranks.FirstOrDefault(r => r.Core == c.Index);
                 rows.Add(new[]
                 {
-                    "Core " + (c.Index + 1),
+                    CoreName(c.Index, cores.Count),
                     t == null ? "-" : (t.Ccd + 1) + (t.Ccd == big ? " V-Cache" : ""),
                     rank == null ? "-" : "#" + rank.Position + " (" + rank.Value + ")",
                     t == null ? "-" : string.Join(", ", t.Threads.Select(x => "CPU " + x)),
@@ -487,7 +515,7 @@ namespace RogControl
             }
             _stats.SetRows(rows);
             _prefNote.Text = "Preferred cores: " + _rankSource + ". Clocks in GHz.";
-            _threads.SetRows(CpuStats.Threads.Select(t => new[] { "CPU " + t.Cpu, "Core " + (t.Core + 1), Pct(t.NowLoad), Pct(t.AvgLoad), Pct(t.MaxLoad), "" }).ToList());
+            _threads.SetRows(CpuStats.Threads.Select(t => new[] { "CPU " + t.Cpu, CoreName(t.Core, cores.Count), Pct(t.NowLoad), Pct(t.AvgLoad), Pct(t.MaxLoad), "" }).ToList());
         }
 
         void UpdateTests()
@@ -495,9 +523,11 @@ namespace RogControl
             bool busy = CoreTuner.Active;
             _scanBtn.IsEnabled = !busy;
             _allBtn.IsEnabled = !busy;
-            _stopTests.IsEnabled = busy && !CoreTuner.LastJobIsTune;
-            if (CoreTuner.LastJob.Length > 0 && !CoreTuner.LastJobIsTune) { _testStatus.Text = CoreTuner.Status; _testStatus.Foreground = Ui.Text; }
-            else if (busy) { _testStatus.Text = "The Curve Optimizer test is running (below)."; _testStatus.Foreground = Ui.Muted; }
+            _stopTests.IsEnabled = busy && !CoreTuner.LastJobIsTune && !CoreTuner.LastJobIsBoost;
+            // The comparison has its own card with its status and Stop.
+            if (CoreTuner.LastJobIsBoost) { _testStatus.Text = busy ? "The CPU boost comparison is running (below)." : ""; _testStatus.Foreground = Ui.Muted; }
+            else if (CoreTuner.LastJob.Length > 0 && !CoreTuner.LastJobIsTune) { _testStatus.Text = CoreTuner.Status; _testStatus.Foreground = Ui.Text; }
+            else if (busy) { _testStatus.Text = "The Curve Optimizer test is running (above)."; _testStatus.Foreground = Ui.Muted; }
 
             var res = CoreTuner.Results;
             var scan = res.Scan ?? new List<CoreScanResult>();
@@ -513,7 +543,7 @@ namespace RogControl
                 string errs = string.Join("; ", new[] { s1 != null ? s1.Error : null, a1 != null ? a1.Error : null }.Where(x => !string.IsNullOrEmpty(x)));
                 rows.Add(new[]
                 {
-                    "Core " + (i + 1),
+                    CoreName(i, n),
                     s1 == null ? "-" : Ghz(s1.AvgMhz), s1 == null ? "-" : Ghz(s1.MaxMhz), rank < 0 ? "-" : "#" + (rank + 1),
                     s1 == null ? "-" : Deg(s1.MaxTemp), s1 == null ? "-" : W(s1.MaxWatts),
                     a1 == null ? "-" : Ghz(a1.AvgMhz), a1 == null ? "-" : Ghz(a1.MaxMhz), a1 == null ? "-" : Deg(a1.MaxTemp),
@@ -586,7 +616,7 @@ namespace RogControl
             string why = CoreTuner.CannotTune(s);
             if (!tuning && (DateTime.Now - _tuneMsgAt).TotalSeconds < 20) { } // keep the message a button just showed
             else if (tuning) { _tuneStatus.Text = CoreTuner.Status; _tuneStatus.Foreground = Ui.Text; }
-            else if (CoreTuner.Active) { _tuneStatus.Text = "A core test is running (above); start the Curve Optimizer test when it is done."; _tuneStatus.Foreground = Ui.Muted; }
+            else if (CoreTuner.Active) { _tuneStatus.Text = "A core test is running (below); start the Curve Optimizer test when it is done."; _tuneStatus.Foreground = Ui.Muted; }
             else if (t != null && t.WaitingAfterCrash) { _tuneStatus.Text = CoreTuner.Status.Length > 0 ? CoreTuner.Status : "Waiting after a crash: press Continue."; _tuneStatus.Foreground = Ui.Bad; }
             else if (why != null && (t == null || t.Finished)) { _tuneStatus.Text = why; _tuneStatus.Foreground = Ui.Warn; }
             else if (t != null && t.Finished) { _tuneStatus.Text = "Finished " + history.LastOrDefault(); _tuneStatus.Foreground = Ui.Text; }
@@ -602,7 +632,7 @@ namespace RogControl
                     bool now = t.RunningCore == c.Core && tuning;
                     rows.Add(new[]
                     {
-                        "Core " + (c.Core + 1),
+                        CoreName(c.Core, t.Cores.Count),
                         c.Core < topo.Count ? (topo[c.Core].Ccd + 1).ToString() : "-",
                         QualityText(c),
                         c.Stable.ToString(CultureInfo.InvariantCulture),

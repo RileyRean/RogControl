@@ -56,6 +56,8 @@ namespace RogControl.Services
 
         public override int ModeFor(MakerMode m) { return !HasModes ? -1 : m == MakerMode.Quiet ? Quiet : m == MakerMode.Turbo ? Turbo : Balanced; }
 
+        public override bool CanRestore(int mode) { return HasModes && (mode == Performance || base.CanRestore(mode)); }
+
         public override bool WriteMode(int mode)
         {
             if (!HasModes || mode != Quiet && mode != Balanced && mode != Performance && mode != Turbo) return false;

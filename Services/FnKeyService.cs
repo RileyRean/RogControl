@@ -8,7 +8,8 @@ namespace RogControl.Services
     // Source: G-Helper app/Input/InputDispatcher.cs (HardwareFnLock) and app/AsusACPI.cs (FnLock = 0x00100023):
     // the firmware device 0x00100023 is set to 1 for 'functions without Fn' and 0 for 'plain F keys', and the same choice
     // goes to the keyboard's input report 0x5A as D0 4E 00 (functions) / D0 4E 01 (plain F keys). G-Helper inverts the
-    // firmware value only on TUF and a few Vivobook/Zenbook models (IsInvertedFNLock); the ROG Strix G614 is not one of them.
+    // firmware value only on TUF and a few Vivobook/Zenbook models (IsInvertedFNLock, here FnLockRules); the ROG Strix G614 is
+    // not one of them.
     // G-Helper sends this only when the firmware answers 0x00100023, and so does RogControl. Fn+Esc on the keyboard can
     // still switch it; RogControl sets the chosen value again at start, after sleep, after a profile load and when dry run
     // is turned off.
@@ -84,6 +85,8 @@ namespace RogControl.Services
             mode = Normalize(mode);
             if (mode == Unchanged) { StopSoftware(); return Status; }
             bool plain = mode == PlainFKeys;
+            // The key codes and the software remapping are those of ASUS laptops.
+            if (SystemCheck.NoAsus) { FnKeyHook.Stop(); return Set("Not sent: this PC is not an ASUS laptop. Path: " + PathNone + ".", PathNone); }
             string what = plain ? "F1-F12 as plain F keys" : "F1-F12 as laptop functions";
             try
             {
@@ -114,10 +117,10 @@ namespace RogControl.Services
                 FnKeyHook.Stop();
                 if (dry)
                 {
-                    Log.Info("[DRYRUN] Would set " + what + " (ACPI 0x00100023 = " + (plain ? 0 : 1) + ", HID 5A D0 4E " + (plain ? "01" : "00") + ")");
+                    Log.Info("[DRYRUN] Would set " + what + " (ACPI 0x00100023 = " + FnLockRules.Value(plain, PcInfo.Model) + ", HID 5A D0 4E " + (plain ? "01" : "00") + ")");
                     return Set("Dry run: would set " + what + ". Path: " + PathFirmware + ".", PathFirmware);
                 }
-                int a = acpi.DeviceSet(DEV_FN_LOCK, plain ? 0 : 1);
+                int a = acpi.DeviceSet(DEV_FN_LOCK, FnLockRules.Value(plain, PcInfo.Model));
                 int h = KeyboardLightingService.SendInputReport(new byte[] { 0x5A, 0xD0, 0x4E, (byte)(plain ? 0x01 : 0x00) });
                 string r = (a == int.MinValue ? "firmware write failed" : "firmware set") + ", keyboard " + (h > 0 ? "set (" + h + " device(s))" : "report not sent (no ASUS HID input device)");
                 return Set(char.ToUpperInvariant(what[0]) + what.Substring(1) + ": " + r + " at " + DateTime.Now.ToString("HH:mm:ss") + ". Path: " + PathFirmware + ".", PathFirmware);

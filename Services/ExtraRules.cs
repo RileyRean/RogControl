@@ -173,6 +173,10 @@ namespace RogControl.Services
         public const string GpuCurveName = "NVIDIA GPU curve";
         public static bool HasGpuCurve(string values) { return (values ?? "").Contains(GpuCurveName); }
 
+        // The same for the raised power limit (Services/GpuPowerService.cs).
+        public const string GpuPowerName = "NVIDIA GPU power limit raised";
+        public static bool HasGpuPower(string values) { return (values ?? "").Contains(GpuPowerName); }
+
         // Only the raised offsets of the values in words, "" when there are none.
         static readonly Regex Offset = new Regex("(" + CoreOffsetName + "|" + MemoryOffsetName + ") -?[0-9]+ MHz");
         public static string RaisedClocks(string values) { return string.Join(", ", Offset.Matches(values ?? "").Cast<Match>().Select(m => m.Value).Where(GpuClockRaised)); }

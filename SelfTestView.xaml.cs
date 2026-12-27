@@ -19,6 +19,20 @@ namespace RogControl
             InitializeComponent();
             icResults.ItemsSource = _rows;
             Loaded += OnLoaded;
+            SystemCheck.Changed += () => Dispatcher.BeginInvoke(new Action(ShowSupported));
+            ShowSupported();
+        }
+
+        // The write tests are for ASUS laptops; elsewhere they, their results and 'Reset test results' are hidden.
+        bool HasFanTest { get { return SystemCheck.Now.Asus != Support.No; } }
+        bool HasChargeTest { get { return HasFanTest && SystemCheck.Now.Battery != Support.No; } }
+
+        void ShowSupported()
+        {
+            Func<bool, Visibility> v = on => on ? Visibility.Visible : Visibility.Collapsed;
+            btnFan.Visibility = txGateFan.Visibility = btnReset.Visibility = txIntro.Visibility = v(HasFanTest);
+            btnCharge.Visibility = txGateCharge.Visibility = v(HasChargeTest);
+            txIntroReadOnly.Visibility = v(!HasFanTest);
         }
 
         void OnLoaded(object sender, RoutedEventArgs ev)
@@ -113,7 +127,8 @@ namespace RogControl
         {
             var sb = new StringBuilder();
             sb.AppendLine("RogControl self-test report " + DateTime.Now.ToString("yyyy-MM-dd HH:mm"));
-            if (_e != null) { sb.AppendLine("Charge limit: " + SelfTestGate.ChargeInfo(_e.Settings)); sb.AppendLine("Fan writes: " + SelfTestGate.FanInfo()); }
+            if (_e != null && HasChargeTest) sb.AppendLine("Charge limit: " + SelfTestGate.ChargeInfo(_e.Settings));
+            if (_e != null && HasFanTest) sb.AppendLine("Fan writes: " + SelfTestGate.FanInfo());
             foreach (var r in _rows) sb.AppendLine("[" + r.Icon + "] " + r.Area + " / " + r.Name + ": " + r.Message);
             try { Clipboard.SetText(sb.ToString()); txSummary.Text = "Report copied to the clipboard"; }
             catch (Exception ex) { txSummary.Text = "Copy failed: " + ex.Message; }
@@ -121,7 +136,8 @@ namespace RogControl
 
         void BtnReset_Click(object sender, RoutedEventArgs ev)
         {
-            if (System.Windows.MessageBox.Show("Reset the self-test results?\n\nThe charge limit and fan writes are locked again until their tests pass once more.",
+            if (System.Windows.MessageBox.Show(HasChargeTest ? "Reset the self-test results?\n\nThe charge limit and fan writes are locked again until their tests pass once more."
+                : Loc.T("Reset the self-test results? Fan writes are locked again until the fan test passes once more."),
                 "Reset test results", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
             SelfTestGate.Reset();
             UpdateGates();
