@@ -4,7 +4,7 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Next release
 
-Fixes from a full review of the functions and safeguards, a memory cleaner that spares Windows' own files, and settings in better places. None of it has been run on a real laptop yet.
+Fixes from a full review of the functions and safeguards, a memory cleaner that notices demanding programs by itself and spares Windows' own files, and settings in better places. None of it has been run on a real laptop yet.
 
 **New**
 - **GPU power limit above factory** (Tuning, NVIDIA GPU; experimental, RTX 50 laptops only, off by default): raises the highest power the NVIDIA driver allows by 5 to 25 W. Nothing is flashed: the driver reads three registry values when Windows starts. The raise is on trial after the restart and ends at factory by itself unless you press **Keep** after 10 minutes under load; a crash, a driver restart, too much heat, a draining battery, or switching the crash guard or **Start with Windows** off take it back. It can damage the laptop, and a higher limit does not promise more power in games. **It has never run on a real laptop.**
@@ -62,6 +62,7 @@ Fixes from a full review of the functions and safeguards, a memory cleaner that 
 - **Security:** driver libraries are no longer looked for in the folders of the user's PATH.
 
 **Memory and places**
+- **Cleaning memory no longer needs to know your games.** RogControl notices by itself every program that works the graphics card (40%) or the processor (25%) hard for a minute, such as games, renders and benchmarks. The switch is now called **After I close a game or a demanding program** (Laptop, Memory): 2 minutes after such a program closes, the files in its own folder leave memory. While it runs, its files stay; while it works, the other clean-ups wait for it. The card shows which programs are demanding now. No program is opened for this. Not yet tried on real Windows.
 - **Cleaning memory leaves Windows' own files alone** (Laptop, Memory). **Clean now** and the automatic clean-ups remove only what games and programs left, file by file, which frees less than before. If you want Windows' files cleaned too, a new switch, off by default, does it only while no game runs, after a time of its own (60 minutes without mouse or keyboard at first). Cleaning stops when a game starts, and the card says when Windows let go of little or another clean-up is still running. Not yet tried on real Windows.
 - **Some settings moved to where you look for them.** The CPU boost comparison is in Tuning, Core tests; what each choice does is a fold-out in Automation, What each mode does, and the switch for Turbo's settings in Silent is there too. Display colour has its own group. On a desktop, sleep and keyboard share one tab and Fans is the last tab of Tuning. Status lines stand next to the buttons they answer, and texts name the present places.
 

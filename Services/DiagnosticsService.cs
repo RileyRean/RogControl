@@ -56,6 +56,8 @@ namespace RogControl.Services
             var mem = StandbyMemory.Read();
             sb.AppendLine("Memory: " + (mem.Ok ? mem.TotalMb + " MB, in use " + mem.InUseMb + ", standby " + mem.StandbyMb + ", free " + mem.FreeMb + " MB" : "lists not readable") + "; standby cleaning: after a game " + (s.StandbyClosedGame ? "on" : "off") + ", idle " + (s.StandbyIdle ? "on" : "off") + ", during a game " + (s.StandbyInGame ? "on" : "off")
                 + ", Windows' own files " + (s.StandbyWindowsToo ? "after " + s.StandbyWindowsMinutes + " min idle" : "never"));
+            List<string> demanding = BusyPrograms.HotNames(), closed = BusyPrograms.ClosedNames();
+            sb.AppendLine("Demanding programs: " + (!StandbyRules.AnyOn(s) ? "not looked for, every memory rule is off" : (demanding.Count == 0 ? "none" : string.Join(", ", demanding)) + "; closed, files not cleaned yet: " + (closed.Count == 0 ? "none" : string.Join(", ", closed))));
             sb.AppendLine("RogControl saver limits: CPU cap " + (s.SaverCpuCap ? "ON (" + s.SaverMaxCpuPercent + "%)" : "off") + ", saver boost mode " + s.SaverBoostMode + ", never limit in games: " + s.NoCapInGame);
             sb.AppendLine();
 

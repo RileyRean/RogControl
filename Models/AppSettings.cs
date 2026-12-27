@@ -279,6 +279,8 @@ namespace RogControl.Models
         // these minutes without input.
         public bool StandbyWindowsToo { get; set; } = false;
         public int StandbyWindowsMinutes { get; set; } = 60;
+        // Demanding programs count as well (StandbyCore/BusyRules.cs). No choice of its own, so not a public property either.
+        bool StandbyCore.IStandbySettings.StandbyDemanding { get { return true; } }
         // The cleaner's third choice, 'with everything else', does not exist here. Not a public property, so it is not saved.
         int StandbyCore.IStandbySettings.StandbyWindows
         {

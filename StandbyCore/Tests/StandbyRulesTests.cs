@@ -300,5 +300,127 @@ namespace StandbyCore.Tests
             Assert.Equal(256, s.StandbyLeastMb);
             Assert.Equal(1048576, s.StandbyFreeBelowMb);
         }
+
+        static StandbyNow With(StandbyNow n, bool demanding = false, bool gpu = false, bool closed = false) { n.Demanding = demanding; n.DemandingByGpu = gpu; n.ProgramClosed = closed; return n; }
+
+        [Fact]
+        public void AnAppThatDoesNotKnowDemandingPrograms_WorksAsBefore()
+        {
+            Assert.False(((IStandbySettings)new Settings()).StandbyDemanding);
+        }
+
+        [Fact]
+        public void AClosedDemandingProgram_IsCleaned_AlsoWithoutGameDetectionOrLittleMemory()
+        {
+            var r = new StandbyRules();
+            Assert.Equal(StandbyClean.ClosedProgram, r.Decide(new Settings { StandbyClosedGame = true, GameDetectionEnabled = false }, With(At(0, standby: 100, free: 20000), closed: true)));
+            Assert.Equal(StandbyClean.None, r.Decide(new Settings { StandbyIdle = true }, With(At(0), closed: true)));
+        }
+
+        [Fact]
+        public void AClosedDemandingProgram_WaitsForGamesOthersAndCleanUps()
+        {
+            var s = new Settings { StandbyClosedGame = true };
+            var r = new StandbyRules();
+            Assert.Equal(StandbyClean.None, r.Decide(s, With(At(0, game: true), closed: true)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, With(At(1), demanding: true, closed: true)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, With(At(2, cleaning: true), closed: true)));
+            // The game's own turn comes first.
+            Assert.Equal(StandbyClean.ClosedGame, r.Decide(s, With(At(4), closed: true)));
+            Assert.Equal(StandbyClean.ClosedProgram, r.Decide(s, With(At(5), closed: true)));
+        }
+
+        [Fact]
+        public void WhileADemandingProgramWorks_NothingIsCleanedForABreak()
+        {
+            IStandbySettings s = new WindowsSettings { StandbyIdle = true, StandbyWindows = StandbyWindowsFiles.OwnTime };
+            var r = new StandbyRules();
+            Assert.Equal(StandbyClean.None, r.Decide(s, With(At(0, idle: 90), demanding: true)));
+            Assert.Equal(StandbyClean.All, r.Decide(s, At(1, idle: 91)));
+        }
+
+        [Fact]
+        public void AProgramFoundByItsGpuUse_IsAGameForWhileIPlay()
+        {
+            var s = new Settings { StandbyInGame = true, GameDetectionEnabled = false };
+            var r = new StandbyRules();
+            Assert.Equal(StandbyClean.None, r.Decide(s, With(At(0), demanding: true)));
+            Assert.Equal(StandbyClean.NotTheGame, r.Decide(s, With(At(1), demanding: true, gpu: true)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, With(At(2), demanding: true, gpu: true)));
+            Assert.Equal(StandbyClean.NotTheGame, r.Decide(s, With(At(16), demanding: true, gpu: true)));
+        }
+
+        [Fact]
+        public void WhileADemandingProgramRuns_EvenAQuietOne_TheWholeListIsNeverCleaned()
+        {
+            // Windows' files wait and keep their turn; the idle rule goes on file by file.
+            IStandbySettings s = new WindowsSettings { StandbyIdle = true, StandbyWindows = StandbyWindowsFiles.OwnTime };
+            var r = new StandbyRules();
+            var n = At(0, idle: 90);
+            n.DemandingRuns = true;
+            Assert.Equal(StandbyClean.NotWindows, r.Decide(s, n));
+            n = At(1, idle: 91);
+            n.DemandingRuns = true;
+            Assert.Equal(StandbyClean.None, r.Decide(s, n));
+            Assert.Equal(StandbyClean.All, r.Decide(s, At(2, idle: 92)));
+
+            // An app that cleans Windows' files with the rest.
+            n = At(0, idle: 90);
+            n.DemandingRuns = true;
+            Assert.Equal(StandbyClean.NotWindows, new StandbyRules().Decide(new Settings { StandbyIdle = true }, n));
+            Assert.Equal(StandbyClean.NotWindows, StandbyRules.Asked(false, false, true));
+            foreach (bool folder in new[] { false, true })
+                foreach (bool list in new[] { false, true })
+                    foreach (bool refused in new[] { false, true })
+                        Assert.NotEqual(StandbyClean.All, StandbyRules.AfterClosedGame(folder, list, refused, false, false, false, true));
+        }
+
+        [Fact]
+        public void AProgramThatNeverRests_DoesNotBlockTheCleanUpOfAClosedOneForEver()
+        {
+            var s = new Settings { StandbyClosedGame = true };
+            var r = new StandbyRules();
+            var n = With(At(0), demanding: true, gpu: true, closed: true);
+            Assert.Equal(StandbyClean.None, r.Decide(s, n));
+            n.ProgramWaited = true;
+            Assert.Equal(StandbyClean.ClosedProgram, r.Decide(s, n));
+            n.Game = true;
+            Assert.Equal(StandbyClean.None, r.Decide(s, n));
+        }
+
+        [Fact]
+        public void ABreakWhoseCleanUpWasStopped_IsNotUsedUp()
+        {
+            var s = new Settings { StandbyIdle = true };
+            var r = new StandbyRules();
+            Assert.Equal(StandbyClean.All, r.Decide(s, At(0, idle: 20)));
+            Assert.Equal(StandbyClean.None, r.Decide(s, At(1, idle: 21)));
+            r.BreakStopped();
+            Assert.Equal(StandbyClean.All, r.Decide(s, At(2, idle: 22)));
+        }
+
+        [Fact]
+        public void PlayedGames_CoverProgramsInTheirFolders_UntilTheyAreCleanedOrNotDetected()
+        {
+            const string game = @"D:\SteamLibrary\steamapps\common\Doom\doom.exe", launcher = @"d:\steamlibrary\steamapps\common\Doom\tool\l.exe";
+            var s = new Settings { StandbyClosedGame = true };
+            var p = new PlayedGames();
+            p.See(s, true, new[] { game, "" }, null);
+            p.See(s, false, new string[0], null);
+            Assert.True(p.Covers(launcher));
+            Assert.False(p.Covers(@"D:\Tools\a.exe"));
+            Assert.Equal(new[] { @"D:\SteamLibrary\steamapps\common\Doom\" }, p.Take());
+            Assert.False(p.Covers(launcher));
+
+            p.See(s, true, new[] { game }, null);
+            s.GameDetectionEnabled = false;
+            p.See(s, false, new string[0], null);
+            Assert.False(p.Covers(launcher));
+            s = new Settings { StandbyClosedGame = true };
+            p.See(s, true, new[] { game }, null);
+            s.StandbyClosedGame = false;
+            p.See(s, true, new[] { game }, null);
+            Assert.Empty(p.Take());
+        }
     }
 }

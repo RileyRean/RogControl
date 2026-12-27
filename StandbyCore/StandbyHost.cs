@@ -18,8 +18,11 @@ namespace StandbyCore
         bool StandbyInGame { get; set; }
         int StandbyLeastMb { get; set; }
         int StandbyFreeBelowMb { get; set; }
-        // Off: the app does not know when a game runs, so the two rules for games do nothing.
+        // Off: the app does not know when a game runs, so the two rules for games know only demanding programs (StandbyDemanding).
         bool GameDetectionEnabled { get; }
+        // Notice by themselves the programs that use the GPU or the processor hard for a minute (StandbyCore/BusyRules.cs), and treat them
+        // like games: their files go after they close and stay while they run. An app that does not know this works as before.
+        bool StandbyDemanding { get { return false; } }
         // What happens to Windows' own files (StandbyFiles.WindowsOwn): one of StandbyWindowsFiles, and the minutes without input for
         // OwnTime. An app without this choice does not need these two: then they are cleaned with everything else.
         int StandbyWindows { get { return StandbyWindowsFiles.WithTheRest; } set { } }
@@ -46,6 +49,8 @@ namespace StandbyCore
         bool PathMissing { get; }
         // The user's own folders with one game per subfolder.
         IEnumerable<string> Folders { get; }
+        // Programs (full path of the .exe) that never count as demanding, for example installers. Asked in the background.
+        bool Ignored(string exe) { return false; }
     }
 
     public static class StandbyLimits

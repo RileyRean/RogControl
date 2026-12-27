@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
@@ -23,9 +24,9 @@ namespace RogControl
         readonly Engine _e;
         readonly Grid _bar = new Grid { Height = 18, Margin = new Thickness(0, 8, 0, 8) };
         readonly TextBlock _inUse = Value(), _standby = Value(), _free = Value();
-        readonly CheckBox _afterGame = Ui.Check("After I close a game"), _idle = Ui.Check("When I am away from the PC"), _inGame = Ui.Check("While I play"), _windows = Ui.Check("Windows' own files too");
+        readonly CheckBox _afterGame = Ui.Check("After I close a game or a demanding program"), _idle = Ui.Check("When I am away from the PC"), _inGame = Ui.Check("While I play"), _windows = Ui.Check("Windows' own files too");
         readonly TextBox _afterMinutes = Ui.Number(), _idleMinutes = Ui.Number(), _least = Ui.Number(80), _below = Ui.Number(80), _windowsMinutes = Ui.Number();
-        readonly TextBlock _hint = Ui.Status(), _status = Ui.Status(), _verdict = Ui.Status();
+        readonly TextBlock _hint = Ui.Status(), _demanding = Ui.Status(), _status = Ui.Status(), _verdict = Ui.Status();
         readonly Button _clean = new Button { Content = "Clean now" };
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         bool _reading;
@@ -34,7 +35,7 @@ namespace RogControl
         {
             _e = w.Engine;
             GeneralExtras.Style(this);
-            AutomationProperties.SetName(_afterMinutes, "Minutes after a game closes");
+            AutomationProperties.SetName(_afterMinutes, "Minutes after a game or a demanding program closes");
             AutomationProperties.SetName(_idleMinutes, "Minutes without input");
             AutomationProperties.SetName(_least, "Least memory to clean in MB");
             AutomationProperties.SetName(_below, "Empty memory limit in MB");
@@ -70,13 +71,14 @@ namespace RogControl
                 Ui.Section("Clean by itself"),
                 Ui.AtOnce(),
                 _afterGame,
-                Detail(Ui.Row("Wait", _afterMinutes, Unit("minutes, then remove that game's files from memory."))),
+                Detail(Ui.Row("Wait", _afterMinutes, Unit("minutes, then remove its files from memory.")),
+                    Ui.Note("RogControl also notices programs that work the graphics card or processor hard for a minute, such as games, renders and benchmarks."), _demanding),
                 _idle,
                 Detail(Ui.Row("After", _idleMinutes, Unit("minutes without mouse or keyboard, if empty memory is low.")), Ui.Note("Removes what games and programs left, once per break. Windows' own files stay.")),
                 gameRow,
-                Detail(Ui.Note("If empty memory is low, removes files of other games and programs. The game you play and anti-cheat programs are left alone.")),
+                Detail(Ui.Note("If empty memory is low, removes files of other games and programs. The game you play and anti-cheat programs are left alone. A program that works the graphics card hard for a minute counts as a game here.")),
                 _windows,
-                Detail(Ui.Row("After", _windowsMinutes, Unit("minutes without mouse or keyboard, if empty memory is low, and never during a game.")), Ui.Note("Removes everything Windows kept, once per break. When this is off, Windows' own files are never cleaned. Clean now always leaves them alone.")),
+                Detail(Ui.Row("After", _windowsMinutes, Unit("minutes without mouse or keyboard, if empty memory is low, and never during a game.")), Ui.Note("Removes everything Windows kept, once per break. Waits until every program that was demanding is closed. When this is off, Windows' own files are never cleaned. Clean now always leaves them alone.")),
                 _hint,
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("For the last three switches, and for the line under the bar:"),
@@ -85,7 +87,8 @@ namespace RogControl
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("While a game runs, only big files of other things are removed: other games, closed programs, downloads and videos. This also goes for Clean now. The game's folder, anti-cheat programs, Windows, drivers, saves, mods, shaders and files that are open stay."),
                     Ui.Note("While you play, RogControl looks at most every 15 minutes, or every hour when the last time freed little. It takes a few seconds in the background and never opens the game's process."),
-                    Ui.Note("When you are away, it waits while heavy work, an installation, a core test or a full-screen program runs, or the graphics card is working. Add games RogControl does not know under Automation, Which programs are games."),
+                    Ui.Note("A program is demanding when it used at least 40% of a graphics card or 25% of the whole processor for a minute. Only files in its own folder are removed after it closes, not your projects or other files elsewhere. RogControl waits while a game it detects runs, and up to 30 minutes longer while another demanding program is working or was in the last 5 minutes. As long as a demanding program runs, its files stay."),
+                    Ui.Note("When you are away, it waits while heavy work, an installation, a core test or a full-screen or demanding program runs, or the graphics card is working. Add games RogControl does not know under Automation, Which programs are games."),
                     Ui.Note("After a game, if RogControl does not know the game's folder, the files of all games and programs are removed instead, but not Windows' own. If Windows does not let go of the files, they stay, and this card says so."),
                     Ui.Note("Windows' own files are the Windows folder, the page file, and what Windows and Microsoft's Store apps keep in other folders."),
                     Ui.Note("Files are removed one by one, so small files, program code, anti-cheat programs and files that are open stay. Only the switch for Windows' own files removes everything at once."),
@@ -154,8 +157,11 @@ namespace RogControl
         void ShowState()
         {
             var s = _e.Settings;
-            _hint.Text = (s.StandbyClosedGame || s.StandbyInGame || s.StandbyWindowsToo) && !s.GameDetectionEnabled ? Loc.T("Games are not detected, so RogControl does not notice them here: in Automation, set the power mode under Gaming to Turbo.")
+            _hint.Text = (s.StandbyClosedGame || s.StandbyInGame || s.StandbyWindowsToo) && !s.GameDetectionEnabled ? Loc.T("Games are not detected, so a game counts here only after it worked the graphics card hard for a minute. To have games noticed at once: in Automation, set the power mode under Gaming to Turbo.")
                 : s.DryRun && StandbyRules.AnyOn(s) ? Loc.T("Dry run is on: clean-ups are only written to the log.") : "";
+            List<string> demanding = BusyPrograms.HotNames(), waiting = BusyPrograms.ClosedNames(s.StandbyAfterGameMinutes);
+            _demanding.Text = demanding.Count == 0 ? "" : waiting.Count == 0 ? Loc.F("Demanding now: {0}", string.Join(", ", demanding))
+                : Loc.F("Demanding now: {0}. Cleaning up after {1} waits for this.", string.Join(", ", demanding), string.Join(", ", waiting));
             _status.Text = StandbyMemory.Last(Loc.F);
         }
 

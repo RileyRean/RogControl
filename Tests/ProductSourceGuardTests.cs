@@ -36,8 +36,16 @@ namespace RogControl.Tests
         public void TheSharedMemoryCleaner_UsesNothingOfRogControl()
         {
             var files = Directory.GetFiles(Path.Combine(Root(), "StandbyCore"), "*.cs", SearchOption.AllDirectories);
-            Assert.True(files.Length >= 9, "StandbyCore has only " + files.Length + " files");
+            Assert.True(files.Length >= 12, "StandbyCore has only " + files.Length + " files");
             foreach (var f in files) Assert.False(Regex.IsMatch(File.ReadAllText(f), @"\bRogControl\.\w|\busing RogControl\b"), Path.GetFileName(f) + " uses RogControl");
+        }
+
+        // An anti-cheat may watch who opens the game's process.
+        [Fact]
+        public void NoticingDemandingPrograms_OpensNoProcess()
+        {
+            foreach (var f in new[] { "StandbyCore/BusyPrograms.cs", "StandbyCore/BusyRules.cs" })
+                Assert.DoesNotMatch(new Regex(@"OpenProcess|GetProcess|Process\.|ProcessName|MainModule"), Source(f));
         }
 
         [Fact]

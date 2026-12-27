@@ -223,8 +223,8 @@ namespace StandbyCore
             finally { NtClose(device); }
         }
 
-        // From a volume's device path, or its serial number, to its drive letter.
-        static Func<string, uint, string> Drives()
+        // From a volume's device path, or its serial number (serials), to its drive letter.
+        internal static Func<string, uint, string> Drives(bool serials = true)
         {
             var byPath = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             var bySerial = new Dictionary<uint, string>();
@@ -237,7 +237,7 @@ namespace StandbyCore
                     var sb = new StringBuilder(1024);
                     if (QueryDosDeviceW(letter, sb, sb.Capacity) > 0) byPath[sb.ToString()] = letter;
                     uint serial;
-                    if (GetVolumeInformationW(d.Name, IntPtr.Zero, 0, out serial, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0)) bySerial[serial] = letter;
+                    if (serials && GetVolumeInformationW(d.Name, IntPtr.Zero, 0, out serial, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, 0)) bySerial[serial] = letter;
                 }
                 catch (Exception ex) { StandbyLog.Debug("Memory map: drive " + d.Name + ": " + ex.Message); }
             }

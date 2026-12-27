@@ -25,6 +25,14 @@ namespace StandbyCore
         static readonly string[] AntiCheats = { "anticheat", "battleye", "beservice", "beclient", "bedaisy", "punkbuster", "gameguard", "nprotect", "xigncode", "riotvanguard", "faceit", "equ8", "blackcipher", "hoyokprotect", "mhyprot" };
         // In the top folder of a drive.
         static readonly string[] WindowsFolders = { "Windows", "Windows.old", "System Volume Information", "Recovery" };
+        // Under Program Files: folders with one app per subfolder, or with programs of one maker that have nothing else in common.
+        static readonly string[] ManyPrograms = { "WindowsApps", "ModifiableWindowsApps", "Microsoft", "Adobe", "Autodesk" };
+        // Places for many things. A program that lies directly in one does not own it.
+        static readonly string[] Places = { "Users", "Local", "Roaming", "LocalLow", "Temp", "Packages", "Programs", "Program Files", "Program Files (x86)", "Windows", "steamapps", "common" };
+        // Folders people and launchers collect games and programs in, also under Program Files: one level deeper is one of them.
+        static readonly string[] Collections = { "Games", "Hry", "Tools", "Apps", "Portable", "PortableApps", "Programy", "Software", "Utilities", "Benchmarks", "Emulators", "Projects", "Projekty", "Epic Games", "Riot Games", "EA Games", "Origin Games", "Ubisoft Games", "Rockstar Games" };
+        // Inside a program's folder, not its name: Unreal games lie in Game\Binaries\Win64.
+        static readonly string[] Technical = { "Binaries", "Win64", "Win32", "WinGDK", "x64", "x86", "amd64", "arm64", "64bit", "32bit", "bin", "bin64", "bin32", "Release", "Retail", "Shipping", "Debug" };
         // How the names of Windows' and Microsoft's Store apps start.
         static readonly string[] WindowsPackages = { "Microsoft.", "MicrosoftWindows.", "windows." };
         static readonly string[] Code = { ".exe", ".dll", ".sys" };
@@ -44,6 +52,66 @@ namespace StandbyCore
             else if (Is(p[1], "Users")) parts = 4;
             // The last part is the program itself.
             return string.Join("\\", p.Take(Math.Min(parts, p.Length - 1))) + "\\";
+        }
+
+        // The folder that is a demanding program's own, with a backslash at the end. Unlike Root it takes the narrower one, because its
+        // files go although nobody said that it is a game: its folder in a known game place or under Program Files, else the one the .exe
+        // is in, above technical ones such as bin. When that is a place for many things, only the .exe itself. null: not a full path.
+        public static string Own(string exe, IEnumerable<string> gameFolders)
+        {
+            if (!Full(exe)) return null;
+            var p = exe.Split('\\');
+            Func<int, string> first = n => string.Join("\\", p.Take(Math.Min(n, p.Length - 1))) + "\\";
+            string own = GamePlace(exe, gameFolders);
+            if (own == null && ProgramFiles(p[1])) own = first(Any(ManyPrograms, p[2]) || Any(Collections, p[2]) ? 4 : Any(SharedPrograms, p[2]) ? p.Length : 3);
+            if (own != null && !ForMany(own)) return own;
+            int parts = p.Length - 1;
+            while (Any(Technical, p[parts - 1]) && !ForMany(first(parts - 1))) parts--;
+            own = first(parts);
+            return ForMany(own) ? exe : own;
+        }
+
+        static bool ForMany(string folder)
+        {
+            var p = folder.TrimEnd('\\').Split('\\');
+            string name = p[p.Length - 1];
+            return p.Length < 2 || (p.Length == 3 && Is(p[1], "Users")) || new[] { Places, Stores, Personal, MediaFolders, SharedPrograms, ManyPrograms, Collections }.Any(l => Any(l, name));
+        }
+
+        // Below one of these folders, but not a game that only has its place there: Steam's folder holds a whole library.
+        static bool Below(string path, IEnumerable<string> roots, IEnumerable<string> gameFolders)
+        {
+            var near = roots.Where(r => r != null && path.StartsWith(r, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (near.Count == 0) return false;
+            string place = GamePlace(path, gameFolders);
+            return near.Any(r => place == null || r.Length >= place.Length);
+        }
+
+        // Demanding programs that were closed: the files in their own folders, but never Windows' or an anti-cheat's, down to 1 MB.
+        public static List<MapFile> OfPrograms(IEnumerable<MapFile> files, ICollection<string> exes, IEnumerable<string> gameFolders)
+        {
+            var folders = (gameFolders ?? new string[0]).ToList();
+            var roots = exes.Select(e => Own(e, folders)).ToList();
+            return files.Where(f => f.Bytes >= LeastClosedBytes && Below(f.Path, roots, folders) && !AntiCheat(f.Path) && !WindowsOwn(f.Path)).OrderByDescending(f => f.Bytes).Take(Most).ToList();
+        }
+
+        // Leaves out the files of programs that still run: the whole folder Root finds. After something was closed (closed: its
+        // folders) that would keep too much, because both can lie side by side. Then it is Own, and of a closed folder they are in the
+        // part below it that is theirs.
+        public static List<MapFile> Without(IEnumerable<MapFile> files, ICollection<string> exes, IEnumerable<string> gameFolders, ICollection<string> closed = null)
+        {
+            var folders = (gameFolders ?? new string[0]).ToList();
+            var roots = closed == null ? exes.Select(e => Root(e, folders)).ToList()
+                : exes.Select(e => Own(e, folders)).Concat(exes.SelectMany(e => closed.Where(c => c != null && e.StartsWith(c, StringComparison.OrdinalIgnoreCase)).Select(c => Part(e, c)))).ToList();
+            return files.Where(f => !Below(f.Path, roots, folders)).ToList();
+        }
+
+        // D:\Stuff\B\ for D:\Stuff\B\sub\b.exe in D:\Stuff\, and deeper when that is a place for many things. null: no folder of its own there.
+        static string Part(string exe, string root)
+        {
+            for (int cut = exe.IndexOf('\\', root.Length); cut > 0; cut = exe.IndexOf('\\', cut + 1))
+                if (!ForMany(exe.Substring(0, cut + 1))) return exe.Substring(0, cut + 1);
+            return null;
         }
 
         // The files to drop, the biggest first. Nothing at all when the folder of any running game is not known.
@@ -119,6 +187,16 @@ namespace StandbyCore
             if (ProgramFiles(p[1])) return p.Length > 3 && !Any(SharedPrograms, p[2]);
             if (Is(p[1], "Users")) return p.Length > 4 && Any(MediaFolders, p[3]);
             return !Any(SharedPrograms, p[1]);
+        }
+
+        // The folder of one game in one of the user's game folders or in a store's, or null.
+        static string GamePlace(string path, IEnumerable<string> gameFolders)
+        {
+            string own = InGameFolders(path, gameFolders);
+            if (own != null) return own;
+            var p = path.Split('\\');
+            int store = Store(p);
+            return store > 0 ? string.Join("\\", p.Take(store + 1)) + "\\" : null;
         }
 
         // Where in the path the name of a store's game is, or 0.

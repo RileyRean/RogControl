@@ -211,6 +211,108 @@ namespace StandbyCore.Tests
             Assert.Equal(StandbyFiles.Most, StandbyFiles.NotWindows(many).Count);
         }
 
+        // The folder of a demanding program is as narrow as it can be told; null: only the .exe itself.
+        [Theory]
+        [InlineData(@"D:\SteamLibrary\steamapps\common\ELDEN RING\Game\eldenring.exe", @"D:\SteamLibrary\steamapps\common\ELDEN RING\")]
+        [InlineData(@"E:\My library\Doom\bin\doom.exe", @"E:\My library\Doom\")]
+        [InlineData(@"C:\Program Files\Epic Games\Fortnite\Binaries\f.exe", @"C:\Program Files\Epic Games\Fortnite\")]
+        [InlineData(@"C:\Program Files\Blender Foundation\Blender 4.2\blender.exe", @"C:\Program Files\Blender Foundation\")]
+        [InlineData(@"C:\Program Files (x86)\Steam\steam.exe", @"C:\Program Files (x86)\Steam\")]
+        [InlineData(@"C:\Program Files\Adobe\Adobe Premiere Pro 2025\Adobe Premiere Pro.exe", @"C:\Program Files\Adobe\Adobe Premiere Pro 2025\")]
+        [InlineData(@"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", @"C:\Program Files (x86)\Microsoft\Edge\")]
+        [InlineData(@"C:\Program Files\WindowsApps\Some.Game_1.0_x64__8we\bin\g.exe", @"C:\Program Files\WindowsApps\Some.Game_1.0_x64__8we\")]
+        [InlineData(@"C:\Program Files\Common Files\Adobe\Helper\a.exe", @"C:\Program Files\Common Files\Adobe\Helper\")]
+        [InlineData(@"C:\Program Files\NVIDIA Corporation\NVIDIA App\CEF\a.exe", @"C:\Program Files\NVIDIA Corporation\NVIDIA App\CEF\")]
+        [InlineData(@"C:\Users\me\AppData\Local\Programs\Tool\tool.exe", @"C:\Users\me\AppData\Local\Programs\Tool\")]
+        [InlineData(@"C:\Users\me\AppData\Local\Roblox\Versions\v1\RobloxPlayerBeta.exe", @"C:\Users\me\AppData\Local\Roblox\Versions\v1\")]
+        [InlineData(@"C:\Users\me\Downloads\bench\bench.exe", @"C:\Users\me\Downloads\bench\")]
+        [InlineData(@"D:\Stuff\Game\game.exe", @"D:\Stuff\Game\")]
+        [InlineData(@"D:\Stuff\Game\Binaries\Win64\x.exe", @"D:\Stuff\Game\")]
+        [InlineData(@"C:\Epic\Fortnite\FortniteGame\Binaries\Win64\f.exe", @"C:\Epic\Fortnite\FortniteGame\")]
+        [InlineData(@"D:\Tools\obs\bin\64bit\obs64.exe", @"D:\Tools\obs\")]
+        [InlineData(@"C:\Program Files\Riot Games\VALORANT\live\v.exe", @"C:\Program Files\Riot Games\VALORANT\")]
+        [InlineData(@"C:\Program Files\Epic Games\Launcher\Portal\Binaries\Win64\e.exe", @"C:\Program Files\Epic Games\Launcher\")]
+        [InlineData(@"D:\Games\bin\a.exe", @"D:\Games\bin\")]
+        [InlineData(@"D:\Release\a.exe", @"D:\Release\")]
+        [InlineData(@"C:\Users\me\Downloads\x64\a.exe", @"C:\Users\me\Downloads\x64\")]
+        [InlineData(@"D:\Games\a.exe", null)]
+        [InlineData(@"D:\Tools\a.exe", null)]
+        [InlineData(@"C:\Program Files\Riot Games\a.exe", null)]
+        [InlineData(@"C:\Program Files\Common Files\a.exe", null)]
+        [InlineData(@"C:\Program Files\Common Files\Adobe\a.exe", null)]
+        [InlineData(@"C:\Program Files\WindowsApps\a.exe", null)]
+        [InlineData(@"C:\Program Files\Adobe\a.exe", null)]
+        [InlineData(@"C:\Program Files\a.exe", null)]
+        [InlineData(@"C:\ProgramData\a.exe", null)]
+        [InlineData(@"C:\Users\me\a.exe", null)]
+        [InlineData(@"C:\Users\a.exe", null)]
+        [InlineData(@"C:\Users\me\Downloads\a.exe", null)]
+        [InlineData(@"C:\Users\me\Desktop\a.exe", null)]
+        [InlineData(@"C:\Users\me\OneDrive\Documents\a.exe", null)]
+        [InlineData(@"C:\Users\me\AppData\a.exe", null)]
+        [InlineData(@"C:\Users\me\AppData\Local\a.exe", null)]
+        [InlineData(@"C:\Users\me\AppData\LocalLow\a.exe", null)]
+        [InlineData(@"C:\Users\me\AppData\Roaming\a.exe", null)]
+        [InlineData(@"C:\Users\me\AppData\Local\Temp\a.exe", null)]
+        [InlineData(@"C:\Users\me\AppData\Local\Programs\a.exe", null)]
+        [InlineData(@"D:\SteamLibrary\steamapps\common\a.exe", null)]
+        [InlineData(@"D:\a.exe", null)]
+        public void ADemandingProgram_OwnsOnlyItsOwnFolder(string exe, string folder)
+        {
+            Assert.Equal(folder ?? exe, StandbyFiles.Own(exe, Folders));
+        }
+
+        [Fact]
+        public void AWholeProfileAsAGameFolder_StaysNarrow()
+        {
+            Assert.Equal(@"C:\Users\me\AppData\Local\Tool\", StandbyFiles.Own(@"C:\Users\me\AppData\Local\Tool\a.exe", new[] { @"C:\Users\me" }));
+            Assert.Null(StandbyFiles.Own("a.exe", Folders));
+        }
+
+        static MapFile[] Big(params string[] paths) { return paths.Select(p => new MapFile { Path = p, Bytes = 1 << 30 }).ToArray(); }
+
+        [Fact]
+        public void AfterADemandingProgram_OnlyItsOwnFilesGo()
+        {
+            const string scene = @"C:\Program Files\Blender Foundation\Blender 4.2\a.dat";
+            var files = Big(scene, @"C:\Program Files\Adobe\a.dat", @"D:\Projects\film.blend", @"C:\Program Files\Blender Foundation\EasyAntiCheat\a.bin", @"C:\Windows\a.bin");
+            Assert.Equal(new[] { scene }, StandbyFiles.OfPrograms(files, new[] { @"C:\Program Files\Blender Foundation\Blender 4.2\blender.exe" }, Folders).Select(f => f.Path));
+            Assert.Empty(StandbyFiles.OfPrograms(files, new[] { "" }, Folders));
+        }
+
+        [Fact]
+        public void SteamItself_DoesNotOwnItsLibrary()
+        {
+            var steam = new[] { @"C:\Program Files (x86)\Steam\steam.exe" };
+            string own = @"C:\Program Files (x86)\Steam\package\a.zip", game = @"C:\Program Files (x86)\Steam\steamapps\common\ELDEN RING\Game\a.bdt";
+            Assert.Equal(new[] { own }, StandbyFiles.OfPrograms(Big(own, game), steam, Folders).Select(f => f.Path));
+            Assert.Equal(new[] { game }, StandbyFiles.Without(Big(own, game), steam, Folders).Select(f => f.Path));
+        }
+
+        [Fact]
+        public void FilesOfDemandingProgramsThatRun_Stay()
+        {
+            const string running = @"D:\Stuff\B\Binaries\Win64\b.exe", own = @"D:\Stuff\B\Binaries\Win64\a.pak", content = @"D:\Stuff\B\Content\a.pak", beside = @"D:\Stuff\A\a.pak", other = @"D:\Films\a.mkv";
+            var files = Big(own, content, beside, other);
+            Assert.Equal(new[] { other }, StandbyFiles.Without(files, new[] { running }, Folders).Select(f => f.Path));
+            // After A was closed, whose folder is taken to be the wide one.
+            Assert.Equal(new[] { beside, other }, StandbyFiles.Without(files, new[] { running }, Folders, new[] { @"D:\Stuff\" }).Select(f => f.Path));
+            Assert.Equal(4, StandbyFiles.Without(files, new string[0], Folders).Count);
+        }
+
+        [Theory]
+        // The .exe is deeper than its own folder can be told.
+        [InlineData(@"D:\Stuff\", @"D:\Stuff\B\Engine\Extras\b.exe", @"D:\Stuff\B\Content\a.pak", @"D:\Stuff\A\a.pak")]
+        // Next to each other in AppData: not all of it stays.
+        [InlineData(@"C:\Users\me\AppData\", @"C:\Users\me\AppData\Local\Discord\app-1\Discord.exe", @"C:\Users\me\AppData\Local\Discord\a.dat", @"C:\Users\me\AppData\Local\Roblox\a.dat")]
+        // Straight in the closed folder: that one is its own too.
+        [InlineData(@"D:\Stuff\", @"D:\Stuff\b.exe", @"D:\Stuff\A\a.pak", null)]
+        public void AProgramThatRunsInAClosedFolder_KeepsItsPart(string closed, string running, string stays, string goes)
+        {
+            var left = StandbyFiles.Without(Big(goes == null ? new[] { stays } : new[] { stays, goes }), new[] { running }, Folders, new[] { closed });
+            Assert.Equal(goes == null ? new string[0] : new[] { goes }, left.Select(f => f.Path));
+        }
+
         [Fact]
         public void Files_WithSeveralKeysAreAddedUp()
         {
