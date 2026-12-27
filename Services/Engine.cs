@@ -556,7 +556,8 @@ namespace RogControl.Services
                 }
                 else if (testChanged || Power.RecheckDue(s) || Power.OverlayPending && PowerNative.EnergySaverOn() != true)
                     await Task.Run(() => Power.Apply(Power.Current, s, dry, Acpi, true));
-                // Eco waits a few minutes after a game or heavy work ended (PowerManager.EcoHold), then comes on here.
+                // Eco waits a few minutes after a game or heavy work ended (PowerManager.EcoHold), or for a monitor on the NVIDIA
+                // GPU to be unplugged, then comes on here.
                 else if (Power.EcoDue)
                     await Task.Run(() => Power.EcoAgain(s, dry, Acpi));
                 PowerReason = Power.Reason;
@@ -571,6 +572,8 @@ namespace RogControl.Services
                     _gpuOnAgain = DateTime.UtcNow.AddMinutes(5);
                     await Task.Run(() => Power.RestoreGpu(dry, Acpi));
                 }
+                // The power mode from before had to wait for energy saver to go off.
+                else if (Power.ModeLocked && PowerNative.EnergySaverOn() != true) await Task.Run(() => Power.WindowsModeBack(false));
                 PowerReason = "Power manager disabled (Auto changes nothing; Silent, Balanced and Turbo still apply when picked)";
             }
             _manageLast = manage;
@@ -591,6 +594,9 @@ namespace RogControl.Services
             try { TuningGuard.AppExit(); } catch (Exception ex) { Log.Warn("Crash guard at exit: " + ex.Message); }
             try { SystemEvents.PowerModeChanged -= OnPowerMode; } catch { }
             try { Fans.Restore(Acpi, Settings.DryRun); } catch { }
+            // After the fans, whose way back writes the last mode RogControl set: the mode from before RogControl has to be the last one.
+            try { string mode; bool ok = AsusMode.PutBack(Acpi, true, out mode); if (mode != null) { if (ok) Log.Info(mode); else Log.Warn(mode); } }
+            catch (Exception ex) { Log.Warn("ASUS firmware mode at exit: " + ex.Message); }
             try { Maker.Undo(); } catch (Exception ex) { Log.Warn("Laptop's own control at exit: " + ex.Message); }
             try { WinKeyLock.Stop(); RogKey.Stop(); } catch { }
             try { KeyboardTimeout.Stop(); KeyboardAuto.Stop(Settings); } catch { }
@@ -610,6 +616,8 @@ namespace RogControl.Services
             try { Power.RestoreGpu(Settings.DryRun, Acpi); } catch { }
             try { Display.PutBack(true); } catch { }
             try { BoostGuard.RestoreOnExit(Power.Applied); } catch { }
+            // Last of the Windows values: energy saver has to be off (above), and it needs a moment.
+            try { Power.WindowsModeBack(true); } catch (Exception ex) { Log.Warn("Windows power mode at exit: " + ex.Message); }
             Sensors.Dispose();
             RyzenSmu.Close();
             IntelCpu.Close();

@@ -81,7 +81,7 @@ namespace RogControl.Services
             bool a = asus != Support.No;
             if (a) l.AddRange(new[] { "ASUS services", "boot sound", "status LEDs" });
             if (a && igpuMemory != Support.No) l.Add("memory for the AMD graphics");
-            if (a) l.AddRange(new[] { "optimal display brightness", "ASUS firmware performance mode", "keyboard lighting" });
+            if (a) l.AddRange(new[] { "optimal display brightness", "keyboard lighting" });
             l.Add("VRR flag");
             if (cpuLimits != Support.No || a) l.Add("power limits already sent (they reset at the next restart)");
             return "Not touched: " + string.Join(", ", l) + ".";

@@ -72,8 +72,9 @@ namespace RogControl
         readonly Grid _modes = new Grid();
         Expander _ecoFold;
         readonly TextBlock _fwNote = Ui.Note("Experimental: the ASUS firmware mode is the same control G-Helper uses."),
-            _ecoNote = Ui.Note(RyzenSmu.IsAmd() ? "Eco switches the NVIDIA GPU off in Silent and on again when a game starts; a game that is already running stays on the AMD graphics until you restart it. Eco is not possible in Ultimate GPU mode."
-                : "Eco switches the NVIDIA GPU off in Silent and on again when a game starts; a game that is already running stays on the built-in graphics until you restart it. Eco is not possible in Ultimate GPU mode."),
+            _ecoNote = Ui.Note(RyzenSmu.IsAmd() ? "Eco switches the NVIDIA GPU off in Silent and on again when a game starts; a game that is already running stays on the AMD graphics until you restart it. Eco is not possible in Ultimate GPU mode. It waits while a monitor is connected to the NVIDIA GPU. A monitor connected while the GPU is off stays dark until you pick Balanced or Turbo."
+                : "Eco switches the NVIDIA GPU off in Silent and on again when a game starts; a game that is already running stays on the built-in graphics until you restart it. Eco is not possible in Ultimate GPU mode. It waits while a monitor is connected to the NVIDIA GPU. A monitor connected while the GPU is off stays dark until you pick Balanced or Turbo."),
+            _ecoState = Ui.Status(),
             _makerNote = Ui.Note("The laptop's own power mode can follow Silent, Balanced and Turbo too. Switch it on in Tuning, Fans.");
 
         // Energy saver
@@ -427,6 +428,8 @@ namespace RogControl
                     _sub[i].Foreground = here ? Ui.ModeText(_e.Power.Current) : Ui.Muted;
                     _sub[i].FontWeight = here ? FontWeights.SemiBold : FontWeights.Normal;
                 }
+                string eco = _e.Power.EcoBlocked;
+                _ecoState.Text = eco == null ? "" : Loc.F("Eco waits, the NVIDIA GPU stays on: {0}.", Loc.T(eco));
                 string mode = NowText.ModeName(_e);
                 _state.Text = NowText.ByHand(_e)
                     ? Loc.F("You picked {0} yourself, so the power mode row waits. Pick Auto on Home to use it again.", mode)
@@ -514,6 +517,7 @@ namespace RogControl
                 _fwNote,
                 _makerNote,
                 _ecoNote,
+                _ecoState,
                 Ui.Advanced(Ui.Stack(
                     _chkBoostOv,
                     _chkCap,

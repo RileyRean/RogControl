@@ -23,6 +23,17 @@ namespace RogControl.Services
         [DllImport("powrprof.dll", EntryPoint = "PowerGetEffectiveOverlayScheme")]
         static extern uint PowerGetEffectiveOverlayScheme(out Guid overlay);
 
+        // The mode the user chose for one power source, Windows 11 (Microsoft, powrprof.h). Another signal can override it, for
+        // example energy saver, so it is not always the one in effect.
+        [DllImport("powrprof.dll")]
+        static extern uint PowerGetUserConfiguredACPowerMode(out Guid mode);
+        [DllImport("powrprof.dll")]
+        static extern uint PowerGetUserConfiguredDCPowerMode(out Guid mode);
+        [DllImport("powrprof.dll")]
+        static extern uint PowerSetUserConfiguredACPowerMode(ref Guid mode);
+        [DllImport("powrprof.dll")]
+        static extern uint PowerSetUserConfiguredDCPowerMode(ref Guid mode);
+
         [DllImport("kernel32.dll")]
         static extern IntPtr LocalFree(IntPtr mem);
 
@@ -73,6 +84,15 @@ namespace RogControl.Services
             { new Guid("961cc777-2547-4f9d-8174-7d86181b8a7a"), "Best power efficiency" },
             { Guid.Empty, "Balanced" },
             { new Guid("ded574b5-45a0-4f42-8737-46345c09c238"), "Best performance" }
+        };
+
+        // powercfg's names of them, with 'Better performance' of Windows 10 (Microsoft, Customize the Windows performance power slider).
+        static readonly Dictionary<string, Guid> Aliases = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase)
+        {
+            { "OVERLAY_SCHEME_MIN", new Guid("961cc777-2547-4f9d-8174-7d86181b8a7a") },
+            { "OVERLAY_SCHEME_NONE", Guid.Empty },
+            { "OVERLAY_SCHEME_HIGH", new Guid("3af9b8d9-7c97-431d-ad78-34a8bfea439f") },
+            { "OVERLAY_SCHEME_MAX", new Guid("ded574b5-45a0-4f42-8737-46345c09c238") }
         };
 
         static readonly Regex HexValue = new Regex("0x[0-9a-fA-F]{8}");
@@ -142,6 +162,47 @@ namespace RogControl.Services
             }
             catch { return null; }
         }
+
+        // The id of a powercfg alias; another text comes back as it is.
+        public static string ModeId(string alias) { Guid g; return Aliases.TryGetValue(alias, out g) ? g.ToString() : alias; }
+        public static string ModeAlias(string id) { foreach (var a in Aliases) if (a.Value.ToString() == id) return a.Key; return id; }
+        public static string ModeName(string id) { Guid g; string n; return Guid.TryParse(id, out g) && Overlays.TryGetValue(g, out n) ? n : id; }
+
+        // The id of the Windows power mode in effect, or null.
+        public static string ModeInEffect()
+        {
+            try { Guid g; return PowerGetEffectiveOverlayScheme(out g) == 0 ? g.ToString() : null; }
+            catch { return null; }
+        }
+
+        // The id of the mode chosen for plugged in or battery, or null when Windows does not say. Before Windows 11 only in the
+        // registry, and there only once a mode was chosen.
+        public static string ChosenMode(bool pluggedIn)
+        {
+            Guid g;
+            try { if ((pluggedIn ? PowerGetUserConfiguredACPowerMode(out g) : PowerGetUserConfiguredDCPowerMode(out g)) == 0) return g.ToString(); }
+            catch (EntryPointNotFoundException) { }
+            catch (DllNotFoundException) { }
+            try
+            {
+                var v = Registry.GetValue(@"HKEY_LOCAL_MACHINE\System\CurrentControlSet\Control\Power\User\PowerSchemes", pluggedIn ? "ActiveOverlayAcPowerScheme" : "ActiveOverlayDcPowerScheme", null) as string;
+                return Guid.TryParse(v, out g) ? g.ToString() : null;
+            }
+            catch { return null; }
+        }
+
+        // False when this Windows version cannot do it, or refuses. The caller only puts a mode back.
+        public static bool SetChosenMode(bool pluggedIn, string id)
+        {
+            Guid g;
+            if (!Guid.TryParse(id, out g)) return false;
+            try { return (pluggedIn ? PowerSetUserConfiguredACPowerMode(ref g) : PowerSetUserConfiguredDCPowerMode(ref g)) == 0; }
+            catch (EntryPointNotFoundException) { return false; }
+            catch (DllNotFoundException) { return false; }
+        }
+
+        // The power source in use; plugged in when Windows does not say.
+        public static bool PluggedIn { get { SystemPowerStatus st; return !GetSystemPowerStatus(out st) || st.ACLineStatus != 0; } }
 
         // Whether Windows energy saver (battery saver) is on right now. Windows 11 24H2 and later keep it in
         // EnergySaverState (also while plugged in); older versions report it in the power status flag. Source: G-Helper.

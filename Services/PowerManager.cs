@@ -54,7 +54,17 @@ namespace RogControl.Services
         static readonly TimeSpan EcoHold = TimeSpan.FromMinutes(3);
         // Eco was held back by EcoHold and is due once it has passed (Engine calls EcoAgain).
         bool _ecoWaiting;
-        public bool EcoDue { get { return _ecoWaiting && !_gameRunning && !_installing && DateTime.UtcNow - _busyEndedAt >= EcoHold; } }
+        public bool EcoDue { get { return !_gameRunning && !_installing && (_ecoWaiting && DateTime.UtcNow - _busyEndedAt >= EcoHold || DateTime.UtcNow >= _ecoAgainAt); } }
+        // Silent wants the NVIDIA GPU off and this is why it stays on (MuxSwitch.EcoRefused), or null. Shown in Automation.
+        public string EcoBlocked { get { return _ecoBlocked; } }
+        volatile string _ecoBlocked;
+        // A monitor on the NVIDIA GPU is looked for again soon, so Eco comes on by itself once it is unplugged.
+        readonly ScreenHold _screenHold = new ScreenHold();
+        DateTime _ecoAgainAt = DateTime.MaxValue;
+        // The mode from before could not be put back because energy saver was on (Engine tries again once it is off).
+        public bool ModeLocked;
+        // Uptime (ms) when RogControl switched energy saver off to end; Windows needs a moment for it.
+        long _saverOffAt = long.MinValue / 2;
         // The power mode could not be set because energy saver was on; it is set again once energy saver is off.
         public bool OverlayPending;
         double _cpuAvg = double.NaN, _gpuAvg = double.NaN;
@@ -208,30 +218,29 @@ namespace RogControl.Services
         {
             // The NVIDIA GPU stays on while a game runs, also when Silent is forced by hand.
             bool want = s.EcoInSaver && st == PState.Saver && !GameRunning;
-            if (!want) _ecoWaiting = false;
+            if (!want) { _ecoWaiting = false; EcoFree(); }
             if (!s.EcoInSaver && !DgpuOff) return;
             if (want == DgpuOff && !recheck) return;
             if (want && !DgpuOff && (Installing || DateTime.UtcNow - _busyEndedAt < EcoHold))
             {
                 if (!_ecoWaiting) Log.Info("Eco mode waits " + EcoHold.TotalMinutes.ToString("0") + " min after a game, heavy work or an installation ended before the NVIDIA GPU is switched off");
                 _ecoWaiting = true;
+                EcoFree();
                 return;
             }
             _ecoWaiting = false;
             if (dry)
             {
+                EcoFree();
                 if (!recheck) Log.Info("[DRYRUN] Would switch the NVIDIA GPU " + (want ? "OFF (Eco mode, " + BuiltIn + " only)" : "ON (Standard mode)"));
                 return;
             }
             if (acpi == null || !acpi.TryOpen()) return;
             bool curOn = acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1;
-            if (curOn == want) { DgpuOff = want; if (!want) NvidiaServices.StartAgainSoon(); return; }
+            if (curOn == want) { DgpuOff = want; EcoFree(); if (!want) NvidiaServices.StartAgainSoon(); return; }
             string refused = want ? MuxSwitch.EcoRefused(acpi) : null;
-            if (refused != null)
-            {
-                if (!recheck) Log.Info("Eco mode skipped: " + refused);
-                return;
-            }
+            if (want && _screenHold.Waits(MuxSwitch.IsScreen(refused), DateTime.UtcNow) && refused == null) refused = _ecoBlocked ?? MuxSwitch.ScreenByFirmware;
+            if (refused != null) { EcoHeld(refused); return; }
             // Both make it easier for the firmware to switch the GPU off (settings of the card 'When Eco switches the NVIDIA GPU off').
             if (want && s.EcoCloseGpuApps) NvidiaClocks.CloseApps();
             if (want && s.EcoStopNvServices) NvidiaServices.Stop();
@@ -243,7 +252,8 @@ namespace RogControl.Services
                 r = refused != null ? 0 : MuxSwitch.EcoOn(acpi, out refused);
                 if (refused != null)
                 {
-                    Log.Info("Eco mode skipped: " + refused);
+                    if (MuxSwitch.IsScreen(refused)) _screenHold.Waits(true, DateTime.UtcNow);
+                    EcoHeld(refused);
                     NvidiaServices.StartAgainSoon();
                     return;
                 }
@@ -252,6 +262,7 @@ namespace RogControl.Services
             if (r == 1)
             {
                 DgpuOff = want;
+                EcoFree();
                 Log.Info("NVIDIA GPU " + (want ? "switched OFF (Eco mode, " + BuiltIn + " only)" : "switched ON (Standard mode)"));
                 // A game that started while the NVIDIA GPU was off chose the AMD graphics when it started and keeps them.
                 if (!want && GameRunning)
@@ -265,7 +276,17 @@ namespace RogControl.Services
             if (r != 1) Log.Warn("BIOS did not accept GPU " + (want ? "Eco" : "Standard") + " mode (result " + r + "). Close apps that use the NVIDIA GPU; will retry at the next re-check.");
         }
 
-        // Eco held back by EcoHold: switch the NVIDIA GPU off now, if Silent still wants it.
+        void EcoFree() { _ecoBlocked = null; _ecoAgainAt = DateTime.MaxValue; }
+
+        // Logged once for each reason, because this is asked again and again.
+        void EcoHeld(string refused)
+        {
+            if (refused != _ecoBlocked) Log.Info("Eco mode waits, the NVIDIA GPU stays on: " + refused);
+            _ecoBlocked = refused;
+            _ecoAgainAt = MuxSwitch.IsScreen(refused) ? DateTime.UtcNow + ScreenHold.Again : DateTime.MaxValue;
+        }
+
+        // Eco held back by EcoHold or a monitor: switch the NVIDIA GPU off now, if Silent still wants it.
         public void EcoAgain(AppSettings s, bool dry, AsusAcpi acpi)
         {
             _ecoWaiting = false;
@@ -277,10 +298,8 @@ namespace RogControl.Services
         {
             if (!s.FirmwareModeEnabled) return;
             if (acpi == null || !acpi.TryOpen()) { Log.Warn("Firmware performance mode not set: ATKACPI is not available"); return; }
-            int cur = acpi.GetMode();
+            int cur, now, r = AsusMode.Set(acpi, fw, out cur, out now);
             if (cur == fw) { Log.Debug("Firmware performance mode already " + FwName(fw)); return; }
-            int r = acpi.SetMode(fw);
-            int now = acpi.GetMode();
             Log.Info("ASUS firmware performance mode set to " + FwName(fw) + " (was " + cur + ", write result " + r + ", readback " + now + ")");
             if (now != fw) Log.Warn("Firmware performance mode readback " + now + " differs from the requested " + fw + ".");
         }
@@ -308,6 +327,8 @@ namespace RogControl.Services
                 // Dry run was switched on after a real write: only undoing it (AI_README rule 3).
                 WindowsPower.RestoreCpu();
                 if (!p.KeepBoost) BoostGuard.Undo();
+                ModesBack(acpi);
+                if (ModeLocked) OverlayPending = true;
                 ApplyGpu(st, s, dry, acpi, recheck);
                 return;
             }
@@ -345,7 +366,7 @@ namespace RogControl.Services
             else if (useOverlay)
             {
                 string o;
-                int c = Proc.Run("powercfg", "/overlaysetactive " + overlay, out o);
+                int c = WindowsMode.Set(overlay, out o);
                 if (c != 0) Log.Warn("powercfg /overlaysetactive " + overlay + " failed (" + c + "): " + o);
                 else _overlayWritten = overlay;
             }
@@ -509,37 +530,52 @@ namespace RogControl.Services
         }
 
         // The power manager stopped (Auto with the manager off): put back once what Apply changed. Boost goes back to the
-        // saved Windows values, the CPU cap to the user's values, the power mode to Balanced, the NVIDIA GPU on.
+        // saved Windows values, the CPU cap to the user's values, the Windows power mode and the ASUS firmware mode to the ones
+        // from before, the NVIDIA GPU on.
         public void RestoreNeutral(bool dry, AsusAcpi acpi)
         {
             Current = PState.Unknown;
             _pending = false;
             OverlayPending = false;
+            _ecoWaiting = false;
+            EcoFree();
             if (!Applied && !DgpuOff) return;
             if (dry)
             {
                 // The processor's own values are put back in dry run too (AI_README rule 3).
                 WindowsPower.RestoreCpu();
                 BoostGuard.Undo();
-                Log.Info("[DRYRUN] Power manager off: boost and CPU limits are your own again; would put back the power mode and the NVIDIA GPU");
+                ModesBack(acpi);
+                Log.Info("[DRYRUN] Power manager off: boost, CPU limits and modes are your own again" + (DgpuOff ? "; would switch the NVIDIA GPU on" : ""));
                 return;
             }
             WindowsPower.RestoreCpu();
             RestoreGpu(false, acpi);
-            string mode = "power mode unchanged";
-            if (_overlayWritten != null && !string.Equals(_overlayWritten, "OVERLAY_SCHEME_NONE", StringComparison.OrdinalIgnoreCase))
-            {
-                if (PowerNative.EnergySaverOn() == true) mode = "power mode left as it is (Windows locks it while energy saver is on)";
-                else
-                {
-                    string o;
-                    int c = Proc.Run("powercfg", "/overlaysetactive OVERLAY_SCHEME_NONE", out o);
-                    mode = c == 0 ? "Windows power mode Balanced" : "power mode Balanced FAILED (" + c + "): " + o;
-                }
-            }
-            _overlayWritten = null;
-            Log.Info("Power manager off: " + BoostGuard.RestoreKeep() + "; " + mode);
+            Log.Info("Power manager off: " + BoostGuard.RestoreKeep());
+            ModesBack(acpi);
             Applied = false;
+        }
+
+        // The ASUS firmware mode and the Windows power mode from before RogControl's first change. Only undoes RogControl's own
+        // writes, so also in dry run.
+        void ModesBack(AsusAcpi acpi)
+        {
+            string text;
+            bool ok = AsusMode.PutBack(acpi, false, out text);
+            if (text != null) { if (ok) Log.Info(text); else Log.Warn(text); }
+            WindowsModeBack(false);
+        }
+
+        // text (may be null) is logged too. ending, unknownBalanced: see WindowsMode.PutBack.
+        public void WindowsModeBack(bool ending) { string text; WindowsModeBack(_overlayWritten != null, ending, out text); }
+        public bool WindowsModeBack(bool unknownBalanced, bool ending, out string text)
+        {
+            // Energy saver that RogControl switched off a moment ago still locks the mode for some tenths of a second.
+            while (Environment.TickCount64 - _saverOffAt < 1000 && PowerNative.EnergySaverOn() == true) System.Threading.Thread.Sleep(50);
+            bool ok = WindowsMode.PutBack(unknownBalanced, ending, out text, out ModeLocked);
+            if (ok) _overlayWritten = null;
+            if (text != null) { if (ok) Log.Info(text); else Log.Warn(text); }
+            return ok;
         }
 
         // Transparency and animation effects follow energy saver. Switching them back on by hand in Windows Settings is
@@ -571,6 +607,7 @@ namespace RogControl.Services
         {
             if (!_esByUs || PowerNative.EnergySaverOn() != true) return "Energy saver: left as it is";
             try { PowerNative.SetEnergySaver(false); } catch (Exception ex) { return "Energy saver: FAILED (" + ex.Message + ")"; }
+            _saverOffAt = Environment.TickCount64;
             _esByUs = false;
             _esLast = null;
             return "Energy saver turned off (RogControl had turned it on): done";
@@ -583,7 +620,7 @@ namespace RogControl.Services
             if (!_esByUs && !_thByUs) return;
             if (_esByUs && PowerNative.EnergySaverOn() == true)
             {
-                try { PowerNative.SetEnergySaver(false); Log.Info("Energy saver turned off (" + when + "; RogControl had turned it on)"); }
+                try { PowerNative.SetEnergySaver(false); _saverOffAt = Environment.TickCount64; Log.Info("Energy saver turned off (" + when + "; RogControl had turned it on)"); }
                 catch (Exception ex) { Log.Warn("Energy saver could not be switched off: " + ex.Message); }
             }
             _esByUs = false;

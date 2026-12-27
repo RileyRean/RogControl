@@ -81,5 +81,62 @@ namespace RogControl.Tests
             Assert.Equal(WakeState.Watching, new WakeWatch().Next(19, "Microsoft basic display driver"));
             Assert.Equal(WakeState.Failed, new WakeWatch().Next(20, "Microsoft basic display driver"));
         }
+
+        [Fact]
+        public void PowerMode_TheOneFromBeforeRogControl_GoesBack()
+        {
+            var m = new ModeMemory();
+            m.Changed("ac", "own", "turbo");
+            m.Changed("ac", "turbo", "silent");
+            Assert.Equal("own", m.Back("ac", "silent", null));
+            Assert.Equal("own", m.Back("ac", "other", "silent"));   // one reading is enough
+            Assert.Equal("own", m.Back("ac", null, null));
+            Assert.Null(m.Back("dc", "silent"));                    // the other power source was never changed
+            Assert.Null(m.Back("ac", "chosen", "chosen"));          // chosen by the user since
+            m.Changed("ac", "chosen", "turbo");                     // and changed again by RogControl
+            Assert.Equal("chosen", m.Back("ac", "turbo"));
+            m.Changed("ac", "turbo", "chosen");                     // back by itself: nothing is owed
+            Assert.Empty(m.Slots);
+            m.Changed("ac", "turbo", "turbo");                      // no change
+            Assert.Empty(m.Slots);
+        }
+
+        [Fact]
+        public void PowerMode_WindowsTookAnotherOne()
+        {
+            var m = new ModeMemory();
+            m.Changed("ac", "own", "high");
+            m.Took("ac", "turbo");
+            Assert.Equal("own", m.Back("ac", "turbo"));
+            m.Took("ac", "own");
+            Assert.Empty(m.Slots);
+        }
+
+        [Theory]
+        [InlineData(0x11, true)]
+        [InlineData(0x32, true)]
+        [InlineData(0x21, false)]          // in use, but not an output that counts
+        [InlineData(0x10, false)]
+        [InlineData(0x01, false)]
+        [InlineData(0, false)]
+        [InlineData(-65536, false)]        // not supported
+        [InlineData(-65519, false)]
+        [InlineData(int.MinValue, false)]  // no answer
+        public void Eco_FirmwareReportsAMonitor(int answer, bool there) { Assert.Equal(there, ScreenHold.Connected(answer)); }
+
+        [Fact]
+        public void Eco_ComesOnOnceTheMonitorIsGoneForAMoment()
+        {
+            var t = new DateTime(2026, 1, 1);
+            var h = new ScreenHold();
+            Assert.False(h.Waits(false, t));                    // never a monitor: at once
+            Assert.True(h.Waits(true, t));
+            Assert.True(h.Waits(false, t.AddHours(8)));         // first look after a wake
+            Assert.True(h.Waits(false, t.AddHours(8).AddSeconds(5)));
+            Assert.True(h.Waits(true, t.AddHours(8).AddSeconds(8)));
+            Assert.True(h.Waits(false, t.AddHours(9)));
+            Assert.False(h.Waits(false, t.AddHours(9) + ScreenHold.Again));
+            Assert.False(h.Waits(false, t.AddHours(10)));
+        }
     }
 }

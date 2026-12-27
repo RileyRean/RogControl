@@ -61,6 +61,67 @@ namespace RogControl.Services
         public static bool WithoutMarker(string key, int value) { return value == 0 && (key == "NV_Core" || key == "NV_Mem"); }
     }
 
+    // The Windows power modes to put back, one for each power source (WindowsMode in Services/ModeBack.cs keeps it on disk).
+    // Modes are ids as Windows gives them.
+    public sealed class ModeMemory
+    {
+        public static readonly string Balanced = Guid.Empty.ToString();
+
+        // {the mode from before RogControl's first change, the one RogControl set last} per power source.
+        public readonly Dictionary<string, string[]> Slots = new Dictionary<string, string[]>();
+
+        // RogControl changes the mode of this source from now to set. A mode that is not the one it set last is the user's own.
+        public void Changed(string source, string now, string set)
+        {
+            string[] slot;
+            string before = Slots.TryGetValue(source, out slot) && slot[1] == now ? slot[0] : now;
+            if (before == set) Slots.Remove(source);
+            else Slots[source] = new[] { before, set };
+        }
+
+        // Windows took another mode than the one asked for.
+        public void Took(string source, string set)
+        {
+            string[] slot;
+            if (!Slots.TryGetValue(source, out slot)) return;
+            if (slot[0] == set) Slots.Remove(source);
+            else slot[1] = set;
+        }
+
+        // The mode to put back, or null for none: only while Windows still has the one RogControl set. now: the readings, null =
+        // not known; without any the mode goes back.
+        public string Back(string source, params string[] now)
+        {
+            string[] slot;
+            if (!Slots.TryGetValue(source, out slot)) return null;
+            return Array.TrueForAll(now, n => n == null) || Array.IndexOf(now, slot[1]) >= 0 ? slot[0] : null;
+        }
+    }
+
+    // Eco waits while a monitor hangs on the NVIDIA GPU, and until none was seen for Gone: a cable that is moved, or a monitor
+    // that comes back a moment after a wake, must not lose its GPU.
+    public sealed class ScreenHold
+    {
+        public static readonly TimeSpan Gone = TimeSpan.FromSeconds(10), Again = TimeSpan.FromSeconds(15);
+        bool _seen;
+        DateTime _goneAt;
+
+        // there: a monitor was found just now. True: Eco has to wait.
+        public bool Waits(bool there, DateTime now)
+        {
+            if (there) { _seen = true; _goneAt = DateTime.MinValue; return true; }
+            if (!_seen) return false;
+            if (_goneAt == DateTime.MinValue) _goneAt = now;
+            if ((now - _goneAt).Duration() < Gone) return true;
+            _seen = false;
+            return false;
+        }
+
+        // The firmware's answer to 0x00090030: the low four bits are the outputs in use, the next four the ones that count
+        // (G-Helper AsusACPI.IsExternalDisplayConnected). Negative: not supported or no answer, which never holds Eco back.
+        public static bool Connected(int answer) { return answer >= 0 && ((answer >> 4) & answer & 0xF) != 0; }
+    }
+
     public enum WakeState { Watching, Healthy, Failed }
 
     // The verdict of the watch after a wake (GpuWakeGuard). Only the newest probe decides, and only the time the PC was awake

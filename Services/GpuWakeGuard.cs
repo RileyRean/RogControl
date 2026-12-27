@@ -353,6 +353,11 @@ namespace RogControl.Services
             }
         }
 
+        // The refusals for a monitor, by who reports it; PowerManager asks again soon after one of these.
+        public const string ScreenByFirmware = "a monitor is connected to the NVIDIA GPU (the laptop's firmware reports it) and would go dark",
+            ScreenByWindows = "a screen runs on the NVIDIA GPU (Windows reports it) and would go dark";
+        public static bool IsScreen(string refused) { return refused == ScreenByFirmware || refused == ScreenByWindows; }
+
         // Why Eco must not be sent now, or null.
         public static string EcoRefused(AsusAcpi acpi)
         {
@@ -361,7 +366,10 @@ namespace RogControl.Services
                 int mux = acpi.DeviceGet(AsusAcpi.DEV_GPU_MUX);
                 if (mux == int.MinValue) return "the firmware does not say which GPU drives the laptop screen";
                 if (mux == 0) return "the GPU is in Ultimate mode (MUX), where the NVIDIA GPU drives the screen and cannot be switched off";
-                return Waits(mux) ? "the GPU mode (MUX) was changed and Windows has not been restarted since. Choose Restart, not Shut down" : null;
+                return Waits(mux) ? "the GPU mode (MUX) was changed and Windows has not been restarted since. Choose Restart, not Shut down"
+                    : ScreenHold.Connected(acpi.DeviceGet(AsusAcpi.DEV_GPU_DISPLAY)) ? ScreenByFirmware
+                    // In Standard mode the laptop panel hangs on the other GPU, so only a monitor can be meant.
+                    : GpuWakeGuard.NvidiaDrivesAScreen() ? ScreenByWindows : null;
             }
         }
 

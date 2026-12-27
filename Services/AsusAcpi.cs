@@ -16,6 +16,8 @@ namespace RogControl.Services
         public const uint DEV_GPU_FAN_CURVE = 0x00110025;
         public const uint DEV_GPU_ECO = 0x00090020;
         public const uint DEV_GPU_MUX = 0x00090016;
+        // Which outputs of the NVIDIA GPU have a monitor (G-Helper AsusACPI.GPUDisplayConnect); read with ScreenHold.Connected.
+        public const uint DEV_GPU_DISPLAY = 0x00090030;
         public const uint DEV_CPU_FAN_SPEED = 0x00110013;
         public const uint DEV_GPU_FAN_SPEED = 0x00110014;
         public const uint DEV_MID_FAN_SPEED = 0x00110031;

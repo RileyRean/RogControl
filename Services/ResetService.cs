@@ -38,7 +38,7 @@ namespace RogControl.Services
             if (gpuPower.Length > 0 && TuningGuard.GpuPowerActive) gpuPower += ". The driver keeps it until you restart Windows (Restart, not Shut down)";
             if (s.DryRun)
             {
-                Log.Info("[DRYRUN] Would hand control back to Windows: boost restored, " + (saver ? "energy saver off if RogControl turned it on, energy saver threshold 0/20, " : "") + "max CPU state your own or 100%, power mode Balanced, refresh rate from before RogControl changed it"
+                Log.Info("[DRYRUN] Would hand control back to Windows: boost restored, " + (saver ? "energy saver off if RogControl turned it on, energy saver threshold 0/20, " : "") + "max CPU state your own or 100%, power mode from before RogControl changed it, refresh rate from before RogControl changed it"
                     + (asus ? ", charge limit 100%" : "") + (nvidia ? ", NVIDIA GPU on" : "") + (asus ? ", fans to firmware" : ""));
                 return "Dry run is ON: nothing else was changed. Turn dry run off to do this for real." + Environment.NewLine + gpuPref + (gpuPower.Length > 0 ? Environment.NewLine + gpuPower : "");
             }
@@ -70,8 +70,9 @@ namespace RogControl.Services
             lines.Add((ownCap ? "Your own maximum processor state and energy preference: " : "Maximum processor state 100%: ") + Mark(cap));
             allOk &= cap;
 
-            bool overlay = Pc("/overlaysetactive OVERLAY_SCHEME_NONE");
-            lines.Add("Windows power mode Balanced: " + Mark(overlay));
+            string mode;
+            bool overlay = e.Power.WindowsModeBack(true, false, out mode);
+            lines.Add(mode ?? "Windows power mode: already the one from before RogControl changed it");
             allOk &= overlay;
 
             try { bool hz = e.Display.PutBack(true); allOk &= hz; lines.Add("Refresh rate from before RogControl changed it: " + Mark(hz)); }
@@ -93,6 +94,10 @@ namespace RogControl.Services
 
             try { bool fans = e.Fans.Restore(e.Acpi, false); allOk &= fans; if (asus || !fans) lines.Add("Fans returned to firmware control: " + Mark(fans)); }
             catch (Exception ex) { allOk = false; lines.Add("Fans: FAILED (" + ex.Message + ")"); }
+
+            // After the fans, whose way back writes a mode too.
+            try { bool fw = AsusMode.PutBack(e.Acpi, false, out mode); allOk &= fw; if (mode != null) lines.Add(mode); }
+            catch (Exception ex) { allOk = false; lines.Add("ASUS firmware mode: FAILED (" + ex.Message + ")"); }
 
             if (e.Maker.Laptop != null)
             {

@@ -26,7 +26,7 @@ namespace RogControl.Tests
             Assert.True(GpuRules.CanChoose(false, Yes, 1));
             Assert.False(GpuRules.NoTemperature(Yes, false));
             Assert.False(FanRules.NoReadings(Yes, No));
-            Assert.Equal("Not touched: ASUS services, boot sound, status LEDs, memory for the AMD graphics, optimal display brightness, ASUS firmware performance mode, keyboard lighting, VRR flag, power limits already sent (they reset at the next restart).",
+            Assert.Equal("Not touched: ASUS services, boot sound, status LEDs, memory for the AMD graphics, optimal display brightness, keyboard lighting, VRR flag, power limits already sent (they reset at the next restart).",
                 ResetRules.NotTouched(Yes, Yes, Yes));
         }
 

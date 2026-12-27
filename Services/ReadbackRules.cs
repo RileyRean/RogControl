@@ -16,5 +16,16 @@ namespace RogControl.Services
             if (asked >= 0 && readAfterAsk != asked) return asked;
             return read == 0 || read == 1 || read == 2 || read == 4 ? read : asked >= 0 ? asked : 0;
         }
+
+        // Whether the reported mode follows RogControl's writes. soFar: null = not shown yet; one miss is enough to stop trusting it.
+        // read: what the firmware reported after a write that changed something.
+        public static bool? Follows(bool? soFar, int read, int asked) { return soFar != false && read == asked; }
+
+        // Somebody else changed the mode after RogControl's last write (set). Only a reading that follows the writes can tell.
+        public static bool ModeChangedSince(int read, int set, bool? follows) { return follows == true && read >= 0 && read != set; }
+
+        // The mode to put back when RogControl stops setting it: the one from before, if it was a real one and the readings can be
+        // trusted, else Balanced.
+        public static int ModeBack(int before, bool? follows) { return follows == true && before >= 0 && before <= 2 ? before : 0; }
     }
 }

@@ -5,7 +5,7 @@
 .DESCRIPTION
   Writes two files into -OutDir (default: %USERPROFILE%\RogControl-signing-key):
     release-signing-private.pem  PKCS#8 private key. Keep it secret and backed up offline. It goes into the
-                                 repository secret RELEASE_SIGNING_KEY and nowhere else.
+                                 secret RELEASE_SIGNING_KEY of the GitHub environment release-signing and nowhere else.
     release-signing-public.pem   Public key. Paste it into Services/ReleaseKey.cs (PublicKeyPem).
   The release workflow signs RogControl.zip with the private key (RogControl.zip.sig); the app refuses an update whose
   signature does not verify against the public key built into it.
@@ -75,10 +75,18 @@ Write-Host '1. Services/ReleaseKey.cs: replace the PublicKeyPem line with:' -For
 Write-Host ''
 Write-Host ('        public const string PublicKeyPem = @"' + $pem + '";')
 Write-Host ''
-Write-Host '2. GitHub: repository Settings > Secrets and variables > Actions > New repository secret' -ForegroundColor Cyan
-Write-Host '   Name:  RELEASE_SIGNING_KEY'
-Write-Host "   Value: the whole content of $priv (including the BEGIN and END lines)"
-Write-Host "   (or run yourself: Get-Content -Raw '$priv' | gh secret set RELEASE_SIGNING_KEY ; this script uploads nothing)"
+Write-Host '2. GitHub: give the key only to the signing step of a release' -ForegroundColor Cyan
+Write-Host '   a) Repository Settings > Environments > release-signing. If it is not in the list: New environment, that name.'
+Write-Host '   b) Deployment branches and tags > Selected branches and tags, then add two rules:'
+Write-Host '        Ref type Branch, name main   (for Actions > Run workflow: start it on main)'
+Write-Host '        Ref type Tag,    name v*     (for a release you publish by hand)'
+Write-Host '      With only one of the two rules, the other way of releasing stops at the signing step.'
+Write-Host '   c) Environment secrets > Add environment secret'
+Write-Host '        Name:  RELEASE_SIGNING_KEY'
+Write-Host "        Value: the whole content of $priv (including the BEGIN and END lines)"
+Write-Host "      (or run yourself: Get-Content -Raw '$priv' | gh secret set RELEASE_SIGNING_KEY --env release-signing ; this script uploads nothing)"
+Write-Host '   d) If Settings > Secrets and variables > Actions also lists RELEASE_SIGNING_KEY under Repository secrets, delete it there.'
+Write-Host '      A repository secret works too, but every workflow on every branch can read it.'
 Write-Host ''
 Write-Host '3. Keep release-signing-private.pem offline and backed up (for example on an encrypted USB stick), then delete it' -ForegroundColor Cyan
 Write-Host '   from this PC. Without it you cannot sign releases for versions that carry this public key.'

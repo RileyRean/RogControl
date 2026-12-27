@@ -31,10 +31,13 @@ Fixes from a full review of the functions and safeguards, a memory cleaner that 
 - **Dry run switched on, or a mode that leaves CPU boost alone:** your own boost values and CPU limits come back at once. Dry run also stops writes that are already on their way, and an update or y-cruncher download that is running.
 - **Fans after a crash:** if RogControl ended without handing the fans back, it does so at the next start. When the firmware refuses to take them back, the report and the self-test say so, and fan writes stay locked after such a self-test.
 - **Laptops of other makers:** when the laptop does not take its own power mode back, RogControl tries again.
+- **Windows power mode:** Exit, switching the power manager off, dry run and **Hand control back to Windows** bring back the mode from before RogControl's first change, for plugged in and battery. Before, Exit left RogControl's mode and the others set Balanced. A mode you chose yourself in the meantime stays. While energy saver is on, Windows may refuse; the log says so. Not run on a laptop yet.
+- **ASUS firmware mode** (only if you let RogControl set it): goes back too. If the laptop does not say reliably which mode it had, like the G614PW, it gets Balanced. Not run on a laptop yet.
 - **Exit:** an error in one step no longer keeps the others from putting things back.
 
 **Screen and GPU**
 - **Eco waits for the restart after a GPU mode change.** Until Windows was restarted, RogControl does not switch the NVIDIA GPU off, because the laptop screen can still hang on it.
+- **Eco waits while a monitor is connected to the NVIDIA GPU,** which would go dark, and comes on by itself after you unplug it. Automation says why Eco waits. A monitor connected while the GPU is already off stays dark until you pick Balanced or Turbo. Not run on a laptop yet.
 - **NVIDIA GPU left off by a crash in Silent** is switched on again when Silent ends. When the firmware refuses, RogControl keeps trying. A GPU that another program switched off is left alone.
 - **NVIDIA wake fallback:** a second sleep shortly after a wake no longer spoils the check.
 - **Display colours** are applied at start again, and kept, without opening their page.
@@ -47,12 +50,14 @@ Fixes from a full review of the functions and safeguards, a memory cleaner that 
 - **Going back to 0** works during the other core tests, and a profile without undervolt also takes back values sent before RogControl was restarted.
 - **Power and temperature limits of the ASUS firmware** are checked once more right before they are sent; a value outside the range of your laptop model is refused.
 - **Power limits, Send now** sends nothing while their switch is off or a processor test runs, and says so.
+- **Weak fan curves get a warning** in the Fan curves card while you edit: under 25% at 80 °C, stopped at 70 °C, or slower while it gets hotter. You can still apply them. Not run on a laptop yet.
 - **Safety temperature of the fans:** the field takes 60 to 95 °C, the range that was already used. It accepted up to 105 before.
 
 **Battery, tray and updates**
 - **Charge limit:** a laptop that is plugged in already when RogControl starts gets its limit at once. Before, every start or update let it charge to 100% for the length of the delay.
 - **Tray:** choosing a profile asks first, like in the window, and the arrow keys only move through the list.
 - **Automatic updates wait** for a game, heavy work, an installation, a core or GPU test and a full-screen program, and are tried again after 15 minutes.
+- **Safer signing of releases:** the signing key is now used in a separate step of the release workflow that runs no downloaded packages and no project code, so a bad package can no longer read it. That step checks the zip against its checksum and hands on only the signature. If signing fails, nothing is attached. It warns when the key does not belong to the public key in the release. The key can now be kept in the GitHub environment `release-signing`, limited to `main` and version tags; a repository secret still works.
 - **Starting RogControl:** another program that uses the starter's lock can no longer keep RogControl from starting, and a second copy from another folder is recognised.
 - **Security:** driver libraries are no longer looked for in the folders of the user's PATH.
 

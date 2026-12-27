@@ -12,7 +12,7 @@ namespace RogControl.Tests
     // is added to the list with what keeps it from writing in dry run (AI_README rule 3), or why it may write anyway.
     public class HardwareWriteCallersTests
     {
-        static readonly Regex Write = new Regex(@"(?<!\b(?:int|string|bool|void|SmuResult) )(?<!VfTables\.)\b(?:DeviceSet|SetCurve\w*|SetLimits?|SetVoltage|SetOffsets|SendVector)\(|\b(?:[aA]cpi|MuxSwitch)\.(?:Set|SetMode|EcoOn)\(|\bNvidiaBios\.Write\(");
+        static readonly Regex Write = new Regex(@"(?<!\b(?:int|string|bool|void|SmuResult) )(?<!VfTables\.)\b(?:DeviceSet|SetCurve\w*|SetLimits?|SetVoltage|SetOffsets|SendVector)\(|\b(?:[aA]cpi|MuxSwitch|AsusMode)\.(?:Set|SetMode|EcoOn)\(|\bNvidiaBios\.Write\(");
 
         // From: the start of the method. Steps: code that must stand in this order between there and the write. A dry-run check
         // is always followed by its return.
@@ -54,6 +54,7 @@ namespace RogControl.Tests
             C("Services/GpuWakeGuard.cs", 3, "MuxSwitch.Set and EcoOn only write; their callers are in this list",
                 G("static void Fallback(", "if (s.DryRun) {", "} else {", "MuxSwitch.Set(_e.Acpi, 1);")),
             C("Services/IntelCpu.cs", 1, "ResetVoltage: back to the maker's own voltage"),
+            C("Services/ModeBack.cs", 3, "AsusMode.Set only writes; its caller is in this list. PutBack: the ASUS mode from before RogControl's first change"),
             C("Services/PowerManager.cs", 4, "RestoreGpu: the NVIDIA GPU on again",
                 G("_ecoWaiting = false; if (dry) {", "return; }", "if (s.DryRun) refused =", "MuxSwitch.EcoOn(acpi, out refused);", "acpi.DeviceSet(AsusAcpi.DEV_GPU_ECO, 0);"),
                 G("public void Apply(PState st,", "if (dry) {", "return; }", "ApplyFirmware(fw, s, acpi);"),

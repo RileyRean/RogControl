@@ -27,5 +27,29 @@ namespace RogControl.Tests
         {
             Assert.Equal(expected, ReadbackRules.ModeToKeep(read, asked, readAfterAsk));
         }
+
+        [Fact]
+        public void Asus_mode_goes_back_only_when_the_readings_follow_the_writes()
+        {
+            // G614PW: 3 in every mode.
+            var follows = ReadbackRules.Follows(null, 3, 1);
+            Assert.False(follows);
+            Assert.False(ReadbackRules.ModeChangedSince(3, 1, follows));
+            Assert.Equal(0, ReadbackRules.ModeBack(3, follows));
+            Assert.Equal(0, ReadbackRules.ModeBack(2, follows));
+            // One miss is enough, also when later readings fit.
+            Assert.False(ReadbackRules.Follows(follows, 2, 2));
+            // A firmware that reports its mode.
+            follows = ReadbackRules.Follows(null, 1, 1);
+            Assert.True(follows);
+            Assert.Equal(2, ReadbackRules.ModeBack(2, follows));
+            Assert.Equal(0, ReadbackRules.ModeBack(4, follows));
+            Assert.Equal(0, ReadbackRules.ModeBack(int.MinValue, follows));
+            Assert.True(ReadbackRules.ModeChangedSince(2, 1, follows));
+            Assert.False(ReadbackRules.ModeChangedSince(1, 1, follows));
+            Assert.False(ReadbackRules.ModeChangedSince(-65536, 1, follows));
+            Assert.False(ReadbackRules.ModeChangedSince(2, 1, null));
+            Assert.Equal(0, ReadbackRules.ModeBack(2, null));   // a crash right after the write
+        }
     }
 }
