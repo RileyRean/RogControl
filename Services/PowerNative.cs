@@ -150,7 +150,8 @@ namespace RogControl.Services
             try
             {
                 var v = Registry.GetValue(@"HKEY_LOCAL_MACHINE\System\CurrentControlSet\Control\Power", "EnergySaverState", null);
-                if (v is int) return (int)v != 0;
+                var on = v is int ? ReadbackRules.EnergySaver((int)v) : null;
+                if (on != null) return on;
             }
             catch { }
             try

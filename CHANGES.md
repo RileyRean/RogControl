@@ -6,6 +6,10 @@ What changed in each version, newest first. The text of a version can be copied 
 
 The first step towards other laptops: features follow the hardware. The ranges, commands and fan rules of the ASUS ROG G614PW are unchanged, and tests now keep them that way. Not yet run on a real laptop, neither the G614PW nor another one.
 
+- **Fixed, the ASUS mode when the fans go back to the firmware** (dry run switched on, RogControl closed, fan test ended): RogControl wrote back the mode the laptop reported. The G614PW reports 3 in every mode, so it got mode 3 instead of Turbo, Balanced or Silent. Now it gets the mode RogControl set last. This may be why the processor fell to about 1 GHz in a game; that is not proven, and the fix is not yet tried on the laptop.
+- **Fixed, energy saver was read as on when it was off:** Windows reports 2 for off, and RogControl counted that as on. It therefore left out the Windows power mode of every profile, Turbo included.
+- **The log says when the processor is slow:** if every core stays below 1.5 GHz during a game, heavy work or graphics load, the log gets a line with the likely reason, the charger, energy saver, the power mode, temperature and power limits.
+- **Fixed, game detection:** when Windows did not give a program's folder at the first look, RogControl never asked again and could miss a game until RogControl or the game was restarted.
 - **The memory cleaner has its own folder in the source** (`StandbyCore`), so the separate app Memzerro can use the same code. Nothing changes in RogControl.
 - **The Memory tab is easier to read** (Laptop, Memory). It says in plain words what the memory is used for, what Windows keeps and can be cleaned, and whether cleaning makes sense now. Each switch has its explanation under it; the limits moved to a fold-out.
 - **Cleaning memory leaves anti-cheat programs alone**, while you play and after a game: files of BattlEye, Easy Anti-Cheat, EA AntiCheat, Riot Vanguard, FACEIT and others are never opened for it, wherever they are.

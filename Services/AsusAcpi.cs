@@ -118,7 +118,18 @@ namespace RogControl.Services
 
         // Performance mode, 0 Balanced, 1 Turbo, 2 Silent on every model (G-Helper AsusACPI.SetPerformanceMode).
         public int GetMode() { return Vivo ? VivoMode.Swap(DeviceGet(DEV_VIVO_MODE)) : DeviceGet(DEV_PERF_MODE); }
-        public int SetMode(int mode) { return Vivo ? DeviceSet(DEV_VIVO_MODE, VivoMode.Swap(mode)) : DeviceSet(DEV_PERF_MODE, mode); }
+        public int SetMode(int mode)
+        {
+            int r = Vivo ? DeviceSet(DEV_VIVO_MODE, VivoMode.Swap(mode)) : DeviceSet(DEV_PERF_MODE, mode);
+            if (r == 1) { _askedMode = mode; _readAfterAsk = GetMode(); }
+            return r;
+        }
+
+        // The last mode the firmware accepted from RogControl (-1 = none) and what it reported right after.
+        int _askedMode = -1, _readAfterAsk;
+
+        // The mode to write when only the fans go back to the firmware. read: what GetMode reports now.
+        public int ModeToKeep(int read) { return ReadbackRules.ModeToKeep(read, _askedMode, _readAfterAsk); }
 
         // Fan speed in RPM (firmware reports units of 100 RPM), or -1 when unavailable.
         public int GetFanRpm(uint id)

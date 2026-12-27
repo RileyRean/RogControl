@@ -361,6 +361,9 @@ namespace RogControl.Services
             try { await PowerStage(s, dry, gpu, gaming, busyApp); }
             catch (Exception ex) { StageFailed("power management", ex); }
 
+            try { bool working = busyApp || (GpuOk && GpuUtil >= 50); await Task.Run(() => SlowClock.Tick(this, working)); }
+            catch (Exception ex) { StageFailed("processor clock watch", ex); }
+
             try
             {
                 if (Maker.Laptop != null)

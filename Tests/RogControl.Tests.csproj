@@ -47,6 +47,8 @@
     <Compile Include="../Services/MakerMsi.cs" Link="Product/MakerMsi.cs" />
     <Compile Include="../Services/MakerGigabyte.cs" Link="Product/MakerGigabyte.cs" />
     <Compile Include="../Services/MakerAcer.cs" Link="Product/MakerAcer.cs" />
+    <Compile Include="../Services/SlowClockRules.cs" Link="Product/SlowClockRules.cs" />
+    <Compile Include="../Services/ReadbackRules.cs" Link="Product/ReadbackRules.cs" />
     <Compile Include="../Services/ProcessPattern.cs" Link="Product/ProcessPattern.cs" />
     <Compile Include="../Services/PlFile.cs" Link="Product/PlFile.cs" />
     <Compile Include="../Services/PendingChanges.cs" Link="Product/PendingChanges.cs" />

@@ -440,10 +440,9 @@ namespace RogControl.Services
             {
                 if (_savedMode != int.MinValue && _e.Acpi.TryOpen())
                 {
-                    // Valid modes are 0 Balanced, 1 Turbo, 2 Silent, 3 Full speed, 4 Manual (G-Helper AsusACPI). Anything else becomes Balanced.
-                    int mode = _savedMode >= 0 && _savedMode <= 4 ? _savedMode : 0;
+                    int mode = _e.Acpi.ModeToKeep(_savedMode);
                     int r = _e.Acpi.SetMode(mode);
-                    restoreNote = "; firmware mode " + mode + (mode != _savedMode ? " (read " + _savedMode + ", not a valid mode)" : "") + " restored (result " + r + ")";
+                    restoreNote = "; firmware mode " + mode + (mode != _savedMode ? " (read " + _savedMode + ")" : "") + " restored (result " + r + ")";
                     if (r != 1) restoreNote += " - check the fan mode in Armoury Crate";
                 }
                 else restoreNote = "; could not restore firmware mode - check the fan mode in Armoury Crate";

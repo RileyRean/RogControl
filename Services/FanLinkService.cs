@@ -247,8 +247,8 @@ namespace RogControl.Services
                 if (!acpi.TryOpen()) return; // still taken over; tried again on the next call
                 // Read now, not at takeover: the power manager may have changed the mode since.
                 int read = acpi.GetMode();
-                // Valid modes are 0..4 (G-Helper AsusACPI); an odd readback is not written back, Balanced is used instead.
-                int mode = read >= 0 && read <= 4 ? read : 0;
+                // Not simply the readback: the G614PW reports 3 in every mode.
+                int mode = acpi.ModeToKeep(read);
                 int r = acpi.SetMode(mode);
                 // Tried again at once, because at exit there is no next call.
                 if (r != 1) r = acpi.SetMode(mode);

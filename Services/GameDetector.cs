@@ -38,7 +38,7 @@ namespace RogControl.Services
         // Turbo on in the pauses between steps (downloads, waiting for a service).
         static readonly TimeSpan InstallHold = TimeSpan.FromSeconds(60);
         // Process name and path by pid; only FindRunning (pool thread) touches it. Configure (UI thread) asks for a clear through
-        // _clearCache. The name is kept so a pid that Windows reused for another program is looked up again.
+        // _clearCache. A path Windows did not give is asked for again at the next scan. The name is kept so a pid that Windows reused for another program is looked up again.
         readonly Dictionary<int, KeyValuePair<string, string>> _cache = new Dictionary<int, KeyValuePair<string, string>>();
         readonly object _gate = new object();
         bool _clearCache;
@@ -222,7 +222,7 @@ namespace RogControl.Services
                     string path;
                     KeyValuePair<string, string> hit;
                     if (_cache.TryGetValue(pid, out hit) && string.Equals(hit.Key, name, StringComparison.OrdinalIgnoreCase)) path = hit.Value;
-                    else if (manual.Contains(name) || roots.Count > 0) { path = GetPath(pid); _cache[pid] = new KeyValuePair<string, string>(name, path); }
+                    else if (manual.Contains(name) || roots.Count > 0) { path = GetPath(pid); if (path.Length > 0) _cache[pid] = new KeyValuePair<string, string>(name, path); }
                     else continue;
                     if (manual.Contains(name))
                     {
