@@ -65,7 +65,7 @@ namespace RogControl
                 Ui.Advanced(Ui.Stack(
                     Ui.Note("Nothing is written to the BIOS chip. RogControl puts three values for the driver into the registry: the highest limit, the base power and the default, all raised by the same watts. The driver reads them when Windows starts. They are bound to exactly this version of the graphics BIOS, so another version ignores them."),
                     Ui.Note("After the restart the raise is on trial. RogControl checks that the driver uses it and deletes the values from the registry straight away, so any further restart, also after a crash, is back at factory. 'Keep' can be pressed after 10 minutes at 80 % GPU load or more; it writes the values again."),
-                    Ui.Note("RogControl takes the raise back by itself after a crash, a restart of the graphics driver, an error in the GPU test, 90 °C for 30 seconds, a battery that drains while the charger is plugged in, another BIOS version, or values changed by another program. The driver works with the raise until Windows restarts."),
+                    Ui.Note("RogControl takes the raise back by itself after a crash, a restart of the graphics driver, an error in the GPU test, 90 °C for 30 seconds, a battery that drains while the charger is plugged in, another BIOS version, values changed by another program, or when the crash guard or 'Start with Windows' is switched off. The driver works with the raise until Windows restarts."),
                     Ui.Note("A raised limit does not promise that the GPU draws more: Dynamic Boost and the laptop maker's BIOS set the limit it runs with. The first raise is at most 10 W, each further one 5 W more than the last one kept, up to 25 W."),
                     Ui.Note("If Windows no longer starts after the restart, start it in safe mode, where the NVIDIA driver is not loaded, and press 'Back to factory' there."),
                     Ui.Note("Only for RTX 50 laptop GPUs whose graphics BIOS has the layout RogControl knows. The undervolt curve and raised clock offsets have to be off until the raise is kept.")),
@@ -93,7 +93,8 @@ namespace RogControl
             ConfigService.Save(s);
             Log.Info("GPU power limit: risk box " + (s.GpuPowerAck ? "ticked" : "cleared, a raise is taken back"));
             _message.Text = "";
-            if (!s.GpuPowerAck && _e.GpuPower.Active) await Back(); else Update();
+            // Also when nothing is there yet: a raise may be in preparation.
+            if (!s.GpuPowerAck) await Back(); else Update();
         }
 
         async Task Prepare()

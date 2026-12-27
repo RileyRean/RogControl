@@ -28,7 +28,9 @@ namespace RogControl.Services
             catch (Exception ex) { gpuPref = "GPU preferences for games: FAILED (" + ex.Message + ")"; }
             // The same for a raised GPU power limit: deleting its records is always allowed.
             string gpuPower = "";
-            if (e.GpuPower.Active) gpuPower = "Raised NVIDIA GPU power limit taken back: " + Mark(e.GpuPower.TakeBackNow(null));
+            // Always called: a raise may be in preparation.
+            bool raised = e.GpuPower.Active, gone = e.GpuPower.TakeBackNow(null);
+            if (raised || !gone) gpuPower = "Raised NVIDIA GPU power limit taken back: " + Mark(gone);
             if (gpuPower.Length > 0 && TuningGuard.GpuPowerActive) gpuPower += ". The driver keeps it until you restart Windows (Restart, not Shut down)";
             if (s.DryRun)
             {

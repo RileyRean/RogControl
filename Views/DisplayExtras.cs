@@ -281,13 +281,21 @@ namespace RogControl
         {
             string what = mux == 0 ? "Ultimate (NVIDIA GPU drives the screen)" : "Standard (Optimus)";
             var e = _w.Engine;
+            // With the panel on the NVIDIA GPU, a driver that does not start with the raise leaves the screen black.
+            var raise = mux == 0 ? e.GpuPower.State : GpuPowerState.Off;
+            if (raise == GpuPowerState.Staged || raise == GpuPowerState.Trial)
+            {
+                _note.Text = Loc.T("Not switched: a raised GPU power limit is waiting or on trial. Go back to factory first (Tuning, NVIDIA GPU).");
+                return;
+            }
             if (e.Settings.DryRun)
             {
                 Log.Info("[DRYRUN] Would switch the GPU mode to " + what);
                 _note.Text = "Dry run is ON: nothing was sent. Would switch to " + what + ".";
                 return;
             }
-            var ok = MessageBox.Show("Switch the GPU mode to " + what + "?\n\nThe change takes effect after a Windows restart. Save your work first.", "GPU mode", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            var ok = MessageBox.Show("Switch the GPU mode to " + what + "?\n\nThe change takes effect after a Windows restart. Save your work first."
+                + (raise == GpuPowerState.Kept ? "\n\n" + Loc.T("A raised GPU power limit is kept. In Ultimate the NVIDIA GPU drives the laptop screen, so if its driver does not start with the raise, the screen stays black. Going back to factory first (Tuning, NVIDIA GPU) is safer.") : ""), "GPU mode", MessageBoxButton.YesNo, MessageBoxImage.Question);
             if (ok != MessageBoxResult.Yes) return;
             var acpi = e.Acpi;
             bool ecoOff = false;

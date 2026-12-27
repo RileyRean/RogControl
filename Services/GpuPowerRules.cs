@@ -30,7 +30,8 @@ namespace RogControl.Services
     public static class GpuPowerRules
     {
         public const int Step = 5, FirstMost = 10, Most = 25;
-        const uint CeilingFrom = 30000, CeilingTo = 250000;
+        // 175 W is the highest factory ceiling in the BIOS files the Vix Editor's author examined, so a raised one is at most 200 W.
+        const uint CeilingFrom = 30000, CeilingTo = 175000;
         const int MaxImage = 16 * 1024 * 1024;
 
         // The power policy table: BIT token P + 0x2C, object 0x13, 20 rows of 0x66 bytes. The TGP is row 2.
@@ -64,11 +65,13 @@ namespace RogControl.Services
 
         static bool IsStep(int raiseW) { return raiseW >= Step && raiseW <= Most && raiseW % Step == 0; }
 
-        // The power table in an image with factory values. Null when anything is not as expected; 'why' then says what.
+        // The power table in an image without a raise of ours. Null when anything is not as expected; 'why' then says what.
         public static GpuPowerTable Find(byte[] image, out string why) { return FindRaised(image, 0, out why); }
 
-        // The same in an image that runs with our raise: the FACTORY values, proven by the BIOS's own SHA-384 of the table. The
-        // driver leaves that hash alone when it applies the records.
+        // The same in an image that runs with our raise: the values without it, checked against the BIOS's own SHA-384 of the table.
+        // The driver leaves that hash alone when it applies the records. The hash proves that nothing but the raise was changed, not
+        // that the values are the factory ones: a program that edits a BIOS can repair the hashes (the Vix Editor does). CeilingTo
+        // keeps the result in bounds then.
         public static GpuPowerTable FindRaised(byte[] image, int raiseW, out string why)
         {
             why = null;
@@ -77,14 +80,19 @@ namespace RogControl.Services
             catch (Refused r) { why = r.Message; return null; }
         }
 
-        // Whether the image is the factory one with exactly this raise (0 = the factory values themselves). The rest of the power
+        // Whether the image has the stored factory values with exactly this raise (0 = those values themselves). The rest of the power
         // table must be unchanged. Bytes elsewhere do not count: some drivers move a firmware buffer when they find any record.
         public static bool Carries(byte[] image, GpuPowerTable factory, int raiseW)
         {
             string why;
             var t = Plausible(factory) ? FindRaised(image, raiseW, out why) : null;
-            return t != null && t.CeilingAt == factory.CeilingAt && t.DefaultAt == factory.DefaultAt && t.BaseAt == factory.BaseAt
-                && t.MinMw == factory.MinMw && t.DefaultMw == factory.DefaultMw && t.BaseMw == factory.BaseMw && t.MaxMw == factory.MaxMw;
+            return Same(t, factory);
+        }
+
+        public static bool Same(GpuPowerTable a, GpuPowerTable b)
+        {
+            return a != null && b != null && a.CeilingAt == b.CeilingAt && a.DefaultAt == b.DefaultAt && a.BaseAt == b.BaseAt
+                && a.MinMw == b.MinMw && a.DefaultMw == b.DefaultMw && a.BaseMw == b.BaseMw && a.MaxMw == b.MaxMw;
         }
 
         // Whether the image names the BIOS version and OEM revision the driver reports. The records are bound to them.
@@ -99,8 +107,8 @@ namespace RogControl.Services
         // the last to the first, for the same reason and because the driver expects no gap in the numbers.
         public static List<byte[]> Records(GpuPowerTable factory, uint version, byte oem, int raiseW)
         {
-            // Version 0 is the driver's 'any BIOS'.
-            if (version == 0 || !IsStep(raiseW) || !Plausible(factory)) return null;
+            // 0 is the driver's 'any BIOS' and 'any revision'.
+            if (version == 0 || oem == 0 || !IsStep(raiseW) || !Plausible(factory)) return null;
             uint mw = (uint)raiseW * 1000;
             return new List<byte[]>
             {

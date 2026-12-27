@@ -54,12 +54,51 @@ namespace RogControl.Tests
         public void TheNote_IsWrittenBeforeTheRegistry()
         {
             string s = Source("Services/GpuPowerService.cs");
-            Order(s, "string StageNow(", "GpuPowerRules.Find(", "MaxNow()", "if (dry)", "if (!TuningGuard.MarkerWorks()) return", "if (!Save(f)) return", "NvidiaBios.Write(");
-            Order(s, "string KeepNow()", "Verify(old)", "if (!TuningGuard.GpuPower(", "if (!Save(f)) return", "NvidiaBios.Write(");
+            Order(s, "string StageNow(", "GpuPowerRules.Find(", "MaxNow()", "if (dry)", "if (!TuningGuard.MarkerWorks()) return", "lock (_out)", "if (Stale(old) || asked !=", "if (!Save(f)) return", "NvidiaBios.Write(");
+            Order(s, "string KeepNow(", "Verify(old)", "lock (_out)", "if (Stale(old) || asked !=", "if (!TuningGuard.GpuPower(", "if (!Save(f)) return", "NvidiaBios.Write(");
             Order(s, "void Remove(", "f.Deleting = true;", "if (!Save(f)) _f = f;", "Delete();");
-            Order(s, "void Finish(", "Verify(f)", "n.Deleting = true;", "if (!Save(n))", "Delete();");
+            Order(s, "void Finish(", "Verify(f)", "lock (_out)", "if (Stale(f)) return;", "n.Deleting = true;", "if (!Save(n))", "Delete();");
             Order(s, "void NewStart(", "TuningGuard.GpuPower(", "TuningGuard.CrashSince(", "AllThere(", "Finish(f)");
             Assert.Equal(2, Regex.Matches(s, @"NvidiaBios\.Write\(").Count);
+        }
+
+        // The text of one method: up to the next one at the same depth.
+        static string Method(string source, string from)
+        {
+            int at = source.IndexOf(from, StringComparison.Ordinal), open = source.IndexOf('{', at), depth = 0, i = open;
+            do { if (source[i] == '{') depth++; else if (source[i] == '}') depth--; i++; } while (depth > 0);
+            return source.Substring(at, i - at);
+        }
+
+        // A driver that hangs must not keep the records in the registry.
+        [Fact]
+        public void TakingBack_DoesNotAskTheDriver()
+        {
+            string s = Source("Services/GpuPowerService.cs");
+            foreach (var m in new[] { "void Remove(string", "void Delete()", "static string DeleteOurs(", "public bool TakeBackNow(", "bool Loaded()" })
+                foreach (var driver in new[] { "MaxNow(", "NvidiaBios.Read(", "NvidiaPower.", "Verify(", "Found()" }) Assert.DoesNotContain(driver, Method(s, m));
+            // Before the question about PawnIO, and with a timer of its own.
+            Order(Source("App.xaml.cs"), "protected override void OnStartup(", "SingleInstance()", "GpuPowerService.StartEarly();", "PawnIoCheck.Confirm()");
+            Assert.Contains("GpuPowerService() { Run(() => Check(false, false)); }", s);
+            Assert.DoesNotContain("GpuPower.Tick", Source("Services/Engine.cs"));
+        }
+
+        [Fact]
+        public void TakingBack_IsAlwaysAsked()
+        {
+            foreach (var file in new[] { "Services/ResetService.cs", "MainWindow.xaml.cs", "Views/GpuPowerCard.cs" })
+            {
+                string s = Source(file);
+                Assert.Contains("TakeBackNow(null)", s);
+                Assert.DoesNotMatch(@"if \([^)]*GpuPower\.Active\)", s);
+            }
+        }
+
+        [Fact]
+        public void TheUninstaller_KeepsTheStateFileWhenItFails()
+        {
+            string s = Source("Installer/RogControl.iss");
+            Order(s, "procedure RemoveGpuPower;", "not MayHaveRecords('gpu-power-override.json') and not MayHaveRecords('gpu-power-override.json.bak')", "GpuPowerFailed := True;", "= usPostUninstall) and not GpuPowerFailed then", "DelTree(");
         }
 
         [Fact]

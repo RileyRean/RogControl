@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
+using System.Windows.Threading;
 
 namespace RogControl.Services
 {
@@ -53,12 +55,14 @@ namespace RogControl.Services
     //   Off:    everything unexpected leads here: records deleted, and the reason is shown. A raise the driver already has stays
     //           until Windows restarts; TuningGuard.GpuPowerActive says whether it is still there.
     //
-    // Tick runs on the UI thread with every poll of the Engine; registry and driver calls run on a pool thread, one at a time.
+    // The part that needs no driver (did Windows restart, did it crash, are the values still ours, take them back) starts before the
+    // Engine is there, so a driver that hangs cannot keep a bad raise in the registry. Tick then runs on the UI thread with a timer
+    // of its own: the Engine's poll waits for the driver. Registry and driver calls run on a pool thread, one at a time.
     public sealed class GpuPowerService
     {
         public const int TrialNeedsMinutes = 10;
-        const int LoadPercent = 80, HotC = 90;
-        static readonly TimeSpan HotFor = TimeSpan.FromSeconds(30), DrainFor = TimeSpan.FromSeconds(60), AnswerWithin = TimeSpan.FromMinutes(10), HangsAfter = TimeSpan.FromMinutes(3),
+        const int LoadPercent = 80, HotC = 90, HangsAfter = 180, TickSeconds = 5;
+        static readonly TimeSpan HotFor = TimeSpan.FromSeconds(30), DrainFor = TimeSpan.FromSeconds(60), AnswerWithin = TimeSpan.FromMinutes(10),
             Every = TimeSpan.FromSeconds(60), Soon = TimeSpan.FromSeconds(15);
 
         const string BoxCleared = "Taken back, because the box about the risk was cleared.",
@@ -82,44 +86,120 @@ namespace RogControl.Services
             NotSaved = "Taken back, because the state could not be saved.",
             NotWritten = "Taken back, because the values could not be written to the registry.",
             NoMarker = "Taken back, because the crash guard could not write its note to the disk, so a crash would not be noticed.";
+        const string GuardOff = "Taken back, because the crash guard was switched off.",
+            AutostartOff = "Taken back, because 'Start with Windows' was switched off: after a restart nobody would check the raise.",
+            OnlyScreen = "Taken back, because the NVIDIA GPU drives the only screen: if its driver failed, the screen would stay black.";
+        const string NoTask = "The start task of RogControl is missing in Windows. Switch 'Start with Windows' in Settings, App off and on again: after the restart RogControl has to check the raise.",
+            OtherNow = "The graphics BIOS or GPU has changed. Check the values again.",
+            NotRead = "The state of the raised GPU power limit could not be read yet. RogControl tries again.",
+            GpuIsOff = "Waiting until the NVIDIA GPU is on, to check the raise. Its values stay in the registry until then.",
+            TwoGpus = "Waiting, because there is more than one NVIDIA GPU: the raise can be checked only when the other one is removed.";
         const string MarkerFails = "The crash guard cannot write its note to the disk, so nothing was changed.";
 
-        readonly Engine _e;
-        readonly object _work = new object();
+        static GpuPowerService _shared;
+        // Created by the first use (UI thread); not in the uninstaller's run, which needs only RemoveForUninstall.
+        public static GpuPowerService Shared { get { return _shared ?? (_shared = new GpuPowerService()); } }
+
+        // Null until the Engine is there.
+        volatile Engine _e;
+        // _work: one job at a time, held also while the driver is asked. _out: the state together with the registry, never held
+        // while the driver is asked, so taking back does not wait for a driver that hangs.
+        readonly object _work = new object(), _out = new object();
         volatile GpuPowerFile _f = new GpuPowerFile();
-        volatile bool _busy, _restarted, _byTest, _looked, _fellBack, _waiting, _eco, _shutDownOnly, _hung;
-        volatile string _unsupported, _problem = "";
+        volatile bool _busy, _restarted, _byTest, _looked, _fellBack, _waiting, _eco, _shutDownOnly, _hung, _loaded;
+        volatile string _unsupported, _problem = "", _waitsFor;
+        // A notice for the tray, shown by the next Tick: the icon and the language come after the first check.
+        volatile string _notice;
+        volatile bool _noticeInfo;
+        // How often 'back to factory' was asked for: what was being prepared before that is not finished.
+        int _takenBack;
+        // A raise taken back before its restart was seen; asked later whether the driver has it after all.
+        volatile GpuPowerFile _left;
         // Checked once per Windows start or per wake.
         bool _crashAsked, _askPowered = true, _first = true;
         int _logTries, _failedTries;
-        double _answerless, _load;
-        DateTime _busySince = DateTime.MaxValue, _next = DateTime.MinValue, _tickAt = DateTime.UtcNow, _checkedAt = DateTime.UtcNow, _hotSince = DateTime.MaxValue, _drainSince = DateTime.MaxValue;
+        double _answerless, _load, _busyFor, _stuckFor;
+        DateTime _next = DateTime.MinValue, _tickAt = DateTime.UtcNow, _checkedAt = DateTime.UtcNow, _readAt = DateTime.MinValue, _askedAt = DateTime.MinValue, _hotSince = DateTime.MaxValue, _drainSince = DateTime.MaxValue;
+        DispatcherTimer _timer;
 
         static string FilePath { get { return Path.Combine(Log.Dir, "gpu-power-override.json"); } }
+        static string BackupPath { get { return FilePath + ".bak"; } }
 
-        public GpuPowerService(Engine e)
+        GpuPowerService() { Run(() => Check(false, false)); }
+
+        // Before anything that may wait for the user or the driver (App.xaml.cs).
+        public static void StartEarly() { var _ = Shared; }
+
+        // On the UI thread, once.
+        public void Attach(Engine e)
         {
             _e = e;
-            _f = Load();
-            _load = _f.TrialSeconds;
-            GpuDriverWatch.Restarted += () => { _byTest = GpuDriverWatch.ByTest; _restarted = true; };
+            GpuDriverWatch.Restarted += () => { _byTest = GpuDriverWatch.ByTest; _restarted = true; SafeTick(); };
             e.Resumed += () => { _askPowered = true; _next = DateTime.MinValue; };
+            _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(TickSeconds) };
+            _timer.Tick += (s, a) => { GpuDriverWatch.Tick(); SafeTick(); };
+            _timer.Start();
         }
 
-        // A file that is missing or cannot be read means that nothing in the registry is ours.
-        static GpuPowerFile Load()
+        void SafeTick()
         {
-            try
+            try { Tick(); }
+            catch (Exception ex) { Log.Error("GPU power limit: " + ex); }
+        }
+
+        // The state file or its copy. Null: a file is there but cannot be opened now. broken: what is there makes no sense; then
+        // nothing in the registry counts as ours.
+        static GpuPowerFile Load(out bool broken)
+        {
+            broken = false;
+            bool locked = false;
+            foreach (var path in new[] { FilePath, BackupPath })
             {
-                if (!File.Exists(FilePath)) return new GpuPowerFile();
-                var f = JsonSerializer.Deserialize<GpuPowerFile>(File.ReadAllText(FilePath));
-                if (f != null && f.Clean()) return f;
-                Log.Warn("GPU power limit: the state file makes no sense");
+                string text;
+                try
+                {
+                    // A sharing violation is usually gone after a moment (as in ConfigService.Load).
+                    for (int i = 0; ; i++)
+                    {
+                        try { text = File.Exists(path) ? File.ReadAllText(path) : null; break; }
+                        catch (IOException) when (i < 5) { Thread.Sleep(200 * (i + 1)); }
+                    }
+                }
+                catch (Exception ex) { locked = true; Log.Warn("GPU power limit: " + Path.GetFileName(path) + " could not be read: " + ex.Message); continue; }
+                if (text == null) continue;
+                try
+                {
+                    var f = JsonSerializer.Deserialize<GpuPowerFile>(text);
+                    if (f != null && f.Clean())
+                    {
+                        if (path == BackupPath) Log.Warn("GPU power limit: the state comes from the copy " + Path.GetFileName(path));
+                        return f;
+                    }
+                    Log.Warn("GPU power limit: " + Path.GetFileName(path) + " makes no sense");
+                }
+                catch (Exception ex) { Log.Warn("GPU power limit: " + Path.GetFileName(path) + " is broken: " + ex.Message); }
+                broken = true;
+                // One copy for each version of the file, not one for each start.
+                try { File.Copy(path, path + ".broken-" + File.GetLastWriteTime(path).ToString("yyyyMMdd-HHmmss"), true); }
+                catch (Exception ex) { Log.Warn("GPU power limit: the unreadable state file could not be kept: " + ex.Message); }
             }
-            catch (Exception ex) { Log.Warn("GPU power limit: the state file could not be read: " + ex.Message); }
-            try { File.Copy(FilePath, FilePath + ".broken-" + DateTime.Now.ToString("yyyyMMdd-HHmmss"), true); }
-            catch (Exception ex) { Log.Warn("GPU power limit: the unreadable state file could not be kept: " + ex.Message); }
-            return new GpuPowerFile();
+            return locked ? null : new GpuPowerFile();
+        }
+
+        // Before anything uses the state; false while a file is there that cannot be opened. It is then not written either.
+        bool Loaded()
+        {
+            lock (_out)
+            {
+                if (_loaded) return true;
+                bool broken;
+                var f = Load(out broken);
+                if (f == null) return false;
+                _load = f.TrialSeconds;
+                _f = f;
+                _loaded = true;
+                return true;
+            }
         }
 
         // ---------- what the card shows (UI thread, no driver calls) ----------
@@ -132,7 +212,7 @@ namespace RogControl.Services
             get
             {
                 var f = _f;
-                return On(f) ? f.State : !Laptop || _unsupported != null ? GpuPowerState.Unsupported : _looked || f.Factory != null ? GpuPowerState.Off : GpuPowerState.Unknown;
+                return On(f) ? f.State : !_loaded && Laptop ? GpuPowerState.Unknown : !Laptop || _unsupported != null ? GpuPowerState.Unsupported : _looked || f.Factory != null ? GpuPowerState.Off : GpuPowerState.Unknown;
             }
         }
 
@@ -154,19 +234,19 @@ namespace RogControl.Services
         public bool RestartNeeded { get { return _f.State == GpuPowerState.Staged && !_waiting || _f.State == GpuPowerState.Off && TuningGuard.GpuPowerActive; } }
 
         // Why the undervolt curve and raised clock offsets have to wait, or null.
-        public string HoldsTuning { get { var s = _f.State; return s == GpuPowerState.Staged || s == GpuPowerState.Trial ? Loc.T("Not sent: the raised GPU power limit is still waiting or on trial. Test one thing at a time.") : null; } }
+        public string HoldsTuning { get { var s = _f.State; return !_loaded || s == GpuPowerState.Staged || s == GpuPowerState.Trial ? Loc.T("Not sent: the raised GPU power limit is still waiting or on trial. Test one thing at a time.") : null; } }
 
         public string Status
         {
             get
             {
                 var f = _f;
-                string t;
+                if (!_loaded) return _busy ? "" : Loc.T(NotRead);
+                string t, waits = _eco ? Loc.T("The GPU is off (Eco). The raise is checked when it is on.") : !_waiting ? null : Loc.T(_waitsFor ?? "Waiting for the NVIDIA driver, to check the raise.");
                 switch (f.State)
                 {
                     case GpuPowerState.Staged:
-                        t = _waiting && _eco ? Loc.T("The GPU is off (Eco). The raise is checked when it is on.")
-                            : _waiting ? Loc.T("Waiting for the NVIDIA driver, to check the raise.")
+                        t = _waiting ? waits
                             : _shutDownOnly ? Loc.T("Windows was shut down but not restarted, so the driver was not loaded again. Choose Restart, not Shut down.")
                             : Loc.F("Restart Windows to use the raise of {0} W. Choose Restart, not Shut down.", f.RaiseW);
                         break;
@@ -174,8 +254,7 @@ namespace RogControl.Services
                         t = Loc.F("On trial: {0} W more, {1} of {2} minutes under load. A restart without 'Keep' ends it.", f.RaiseW, Math.Min(TrialNeedsMinutes, (int)(_load / 60)), TrialNeedsMinutes);
                         break;
                     case GpuPowerState.Kept:
-                        t = _eco ? Loc.T("The GPU is off (Eco). The raise is checked when it is on.")
-                            : _waiting ? Loc.T("Waiting for the NVIDIA driver, to check the raise.")
+                        t = waits != null ? waits
                             : _fellBack ? Loc.T("Kept, but the driver uses the factory limit now. Sleep, Eco or a driver update can do that; it is raised again after a restart of Windows.")
                             : Loc.F("Kept: {0} W more, at most {1} W.", f.RaiseW, f.Factory.MaxMw / 1000 + f.RaiseW);
                         break;
@@ -197,13 +276,14 @@ namespace RogControl.Services
             var state = State;
             if (state == GpuPowerState.Unsupported) return Loc.T("Not supported:") + " " + Reason + ".";
             if (!s.GpuPowerAck) return Loc.T("Tick the box about the risk first.");
+            if (!_loaded) return Loc.T(NotRead);
             if (_f.Deleting) return Loc.T("The values of the last raise are not deleted yet.");
             if (state == GpuPowerState.Staged) return Loc.T("A raise is already waiting for a restart of Windows.");
             if (state == GpuPowerState.Trial) return Loc.T("Keep the raise on trial first, or go back to factory.");
             if (state == GpuPowerState.Unknown) return _problem.Length > 0 ? Loc.T("The graphics BIOS could not be used:") + " " + Loc.T(_problem) + "." : Loc.T("The graphics BIOS has to be read first.");
             if (_busy) return Loc.T("Already working, try again in a moment.");
             if (state == GpuPowerState.Off && TuningGuard.GpuPowerActive) return Loc.T("Restart Windows first: the driver still has the last raise.");
-            if (_waiting) return Loc.T("Waiting for the NVIDIA driver, to check the raise.");
+            if (_waiting) return Loc.T(_waitsFor ?? "Waiting for the NVIDIA driver, to check the raise.");
             string guard = Guard();
             if (guard != null) return guard;
             if (!TuningGuard.DelayPassed(s.UvStartDelayMinutes)) return Loc.T("Wait for the start delay (Tuning, Safety).");
@@ -246,15 +326,16 @@ namespace RogControl.Services
             return null;
         }
 
-        bool GpuOff() { return _e.Power.DgpuOff || (_e.Acpi.IsOpen && _e.Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1); }
-        bool InUltimate() { return _e.Acpi.IsOpen && _e.Acpi.DeviceGet(AsusAcpi.DEV_GPU_MUX) == 0; }
+        // Without the Engine nothing is known yet; the first check with it asks again.
+        bool GpuOff() { return _e != null && (_e.Power.DgpuOff || (_e.Acpi.IsOpen && _e.Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) == 1)); }
+        bool InUltimate() { return _e != null && _e.Acpi.IsOpen && _e.Acpi.DeviceGet(AsusAcpi.DEV_GPU_MUX) == 0; }
 
         // ---------- what the card asks for (UI thread) ----------
 
         // Reads the graphics BIOS; State, Reason and Factory then say what was found. Wakes the GPU. Changes nothing.
         public async Task Look()
         {
-            if (_busy || On(_f) || !Laptop || !_e.Settings.GpuPowerAck) return;
+            if (_busy || !_loaded || On(_f) || !Laptop || !_e.Settings.GpuPowerAck) return;
             if (GpuOff()) { _problem = "the GPU is off (Eco)"; return; }
             await Start(LookNow);
         }
@@ -267,7 +348,8 @@ namespace RogControl.Services
             if (raiseW == RaiseW || !GpuPowerRules.RaiseAllowed(raiseW, _f.KeptW)) return Loc.F("Choose at most {0} W for now, in steps of {1} W.", GpuPowerRules.MostNow(_f.KeptW), GpuPowerRules.Step);
             string answer = "?";
             bool dry = _e.Settings.DryRun;
-            await Start(() => answer = StageNow(raiseW, dry));
+            int asked = Volatile.Read(ref _takenBack);
+            await Start(() => answer = StageNow(raiseW, dry, asked));
             if (answer != null) Log.Info("GPU power limit, raise of " + raiseW + " W: " + answer);
             return answer;
         }
@@ -278,24 +360,31 @@ namespace RogControl.Services
             string answer = KeepBlockedBy();
             if (answer != null) return answer;
             answer = "?";
-            await Start(() => answer = KeepNow());
+            int asked = Volatile.Read(ref _takenBack);
+            await Start(() => answer = KeepNow(asked));
             return answer;
         }
 
         // Back to factory, always allowed. Deletes the records and nothing else; a raise the driver has goes with the next restart.
         // why: an English text for the status line, null = the user asked. True when nothing of ours is left in the registry. May
-        // wait a few seconds for a reading that is under way, so not on the UI thread.
+        // wait a few seconds for a reading that is under way, so not on the UI thread. Called also when nothing seems to be there:
+        // a raise that is just being prepared must not be written after this.
         public bool TakeBackNow(string why)
         {
+            Interlocked.Increment(ref _takenBack);
             // A call into a driver that hangs may never come back. The registry does not need the driver, so it is not waited for.
-            bool mine = System.Threading.Monitor.TryEnter(_work, 15000);
+            bool mine = Monitor.TryEnter(_work, 15000);
             try
             {
                 if (!mine) _hung = true;
-                if (Active) Remove(why ?? Factory0, false);
-                return !_f.Deleting;
+                if (!Loaded()) return false;
+                lock (_out)
+                {
+                    if (Active) Remove(why ?? Factory0, false);
+                    return !_f.Deleting;
+                }
             }
-            finally { if (mine) System.Threading.Monitor.Exit(_work); }
+            finally { if (mine) Monitor.Exit(_work); }
         }
 
         // The uninstaller (App.xaml.cs, UninstallArgument): without an Engine and a window. True when nothing of ours is left.
@@ -304,7 +393,10 @@ namespace RogControl.Services
         {
             try
             {
-                var f = Load();
+                bool broken;
+                var f = Load(out broken);
+                // Records may be there that nobody can recognise any more.
+                if (f == null || broken && f.Records.Count == 0) return false;
                 if (f.Records.Count == 0) return true;
                 bool found;
                 string error = DeleteOurs(f, out found);
@@ -312,67 +404,102 @@ namespace RogControl.Services
                 f.State = GpuPowerState.Off;
                 f.Deleting = error != null;
                 f.Why = Factory0;
-                ConfigService.WriteAtomic(FilePath, JsonSerializer.Serialize(f));
+                Write(f);
                 return error == null;
             }
             catch (Exception ex) { Log.Warn("GPU power limit, uninstall: " + ex.Message); return false; }
         }
 
-        // ---------- every poll (UI thread) ----------
+        // ---------- every few seconds (UI thread) ----------
 
-        public void Tick()
+        void Tick()
         {
+            Tell();
             var now = DateTime.UtcNow;
-            double passed = Math.Min((now - _tickAt).TotalSeconds, Math.Max(15, 2 * _e.Settings.PollSeconds));
+            // Sleep does not count.
+            double passed = Math.Max(0, Math.Min((now - _tickAt).TotalSeconds, 3 * TickSeconds));
             _tickAt = now;
+            var s = _e.Settings;
             var f = _f;
+            // The Engine's values stand still while the driver does not answer it, so times are counted from reading to reading.
+            var read = _e.GpuReadUtc;
+            double newer = _readAt == DateTime.MinValue ? 0 : Math.Max(0, Math.Min((read - _readAt).TotalSeconds, Math.Max(15, 2 * s.PollSeconds)));
+            _readAt = read;
+            _stuckFor = _e.GpuAskedUtc != DateTime.MinValue && _e.GpuAskedUtc == _askedAt ? _stuckFor + passed : 0;
+            _askedAt = _e.GpuAskedUtc;
+            bool active = f.State == GpuPowerState.Trial || TuningGuard.GpuPowerActive;
             bool loaded = _e.GpuOk && _e.GpuUtil >= LoadPercent, onAc = !_e.Battery.Present || _e.Battery.OnAc;
-            if (f.State == GpuPowerState.Trial && loaded && onAc && !_e.Power.DgpuOff && passed > 0) _load += passed;
+            if (f.State == GpuPowerState.Trial && loaded && onAc && !_e.Power.DgpuOff) _load += newer;
 
             string stop = null;
             bool failed = true;
             if (On(f))
             {
                 if (_restarted) stop = _byTest ? TestFailed : DriverStopped;
-                else if (!_e.Settings.GpuPowerAck) { stop = BoxCleared; failed = false; }
-                else if (f.State == GpuPowerState.Trial || f.State == GpuPowerState.Kept && TuningGuard.GpuPowerActive)
+                else if (!s.GpuPowerAck) { stop = BoxCleared; failed = false; }
+                else if (!s.UvCrashGuard) { stop = GuardOff; failed = false; }
+                else if (!s.StartWithWindows && f.State != GpuPowerState.Trial) { stop = AutostartOff; failed = false; }
+                else if (active)
                 {
                     // A missing reading in between does not start the time again.
-                    if (_e.GpuTemp >= HotC) { if (_hotSince == DateTime.MaxValue) _hotSince = now; }
+                    if (_e.GpuTemp >= HotC) { if (_hotSince == DateTime.MaxValue) _hotSince = read; }
                     else if (!double.IsNaN(_e.GpuTemp)) _hotSince = DateTime.MaxValue;
-                    if (loaded && _e.Battery.OnAc && _e.ChargerNow.Discharging) { if (_drainSince == DateTime.MaxValue) _drainSince = now; }
+                    if (loaded && _e.Battery.OnAc && _e.ChargerNow.Discharging) { if (_drainSince == DateTime.MaxValue) _drainSince = read; }
                     else _drainSince = DateTime.MaxValue;
-                    if (_e.GpuTemp >= HotC && now - _hotSince >= HotFor) stop = TooHot;
-                    else if (_drainSince != DateTime.MaxValue && now - _drainSince >= DrainFor) stop = Drains;
+                    if (_e.GpuTemp >= HotC && read - _hotSince >= HotFor) stop = TooHot;
+                    else if (_drainSince != DateTime.MaxValue && read - _drainSince >= DrainFor) stop = Drains;
                 }
+                // The Engine's own reading hangs, so nobody watches the temperature either.
+                if (stop == null && (active || _waiting) && _stuckFor >= HangsAfter) stop = NoAnswerNow;
             }
             else { _restarted = false; _hotSince = _drainSince = DateTime.MaxValue; }
             if (_busy)
             {
-                if (_hung || !On(f) || now - _busySince < HangsAfter) return;
-                // The driver hangs in a call: the records go without waiting for it. The late answer is not used (Stale).
-                _hung = true;
-                Task.Run(() => { try { Remove(NoAnswerNow, true); } catch (Exception ex) { Log.Error("GPU power limit: " + ex); } });
+                _busyFor += passed;
+                if (!_hung && On(f) && _busyFor >= HangsAfter)
+                {
+                    // The driver hangs in a call: the records go without waiting for it. The late answer is not used (Stale).
+                    _hung = true;
+                    _next = now + Every;
+                    Aside(() => Remove(NoAnswerNow, true));
+                }
+                else if (_hung && f.Deleting && now >= _next) { _next = now + Every; Aside(Delete); }
                 return;
             }
             if (stop != null)
             {
+                bool told = _restarted && TuningGuard.GpuPowerActive;
                 _restarted = false;
                 _hotSince = _drainSince = DateTime.MaxValue;
-                Run(() => { if (On(_f)) Remove(stop, failed); });
+                Run(() => { if (On(_f)) Remove(stop, failed, "", told); });
                 return;
             }
-            if (now < _next || !On(f) && !f.Deleting && !TuningGuard.GpuPowerActive && !_first) return;
-            _next = now + (_waiting ? Soon : Every);
-            bool ack = _e.Settings.GpuPowerAck, answers = _e.GpuOk;
+            if (now < _next || !On(f) && !f.Deleting && !TuningGuard.GpuPowerActive && !_first && _left == null && _loaded) return;
+            _next = now + (_waiting || !_loaded ? Soon : Every);
+            // A reading of long ago says nothing about the driver now.
+            bool ack = s.GpuPowerAck, answers = _e.GpuOk && now - read < TimeSpan.FromSeconds(Math.Max(60, 3 * s.PollSeconds));
             Run(() => Check(ack, answers));
         }
+
+        // Beside a call that hangs.
+        static void Aside(Action work) { Task.Run(() => { try { work(); } catch (Exception ex) { Log.Error("GPU power limit: " + ex); } }); }
+
+        void Tell()
+        {
+            string t = _notice;
+            if (t == null) return;
+            _notice = null;
+            TrayService.Notify(Loc.T("GPU power limit"), _noticeInfo ? Loc.F(t, _f.RaiseW) : Loc.T(t) + (TuningGuard.GpuPowerActive ? " " + Loc.T("The driver keeps the raise until Windows restarts. Choose Restart, not Shut down.") : ""), _noticeInfo);
+        }
+
+        void Say(string text, bool info) { _noticeInfo = info; _notice = text; }
 
         void Run(Action work) { var _ = Start(work); }
 
         async Task Start(Action work)
         {
-            _busySince = DateTime.UtcNow;
+            _busyFor = 0;
+            _hung = false;
             _busy = true;
             try { await Task.Run(() => { lock (_work) work(); }); }
             catch (Exception ex) { Log.Error("GPU power limit: " + ex); _problem = ex.Message; }
@@ -388,10 +515,19 @@ namespace RogControl.Services
 
         static void Boot(GpuPowerFile f) { f.NotedUtc = DateTime.UtcNow; f.BootUtc = TuningGuard.BootUtc; }
 
+        // The copy is for a file that is lost or damaged later; without it the values in the registry could not be recognised.
+        static void Write(GpuPowerFile f)
+        {
+            string text = JsonSerializer.Serialize(f, new JsonSerializerOptions { WriteIndented = true });
+            ConfigService.WriteAtomic(FilePath, text);
+            try { ConfigService.WriteAtomic(BackupPath, text); }
+            catch (Exception ex) { Log.Warn("GPU power limit: the copy of the state could not be saved: " + ex.Message); }
+        }
+
         // Memory follows the file. When saving fails nothing is changed.
         bool Save(GpuPowerFile f)
         {
-            try { ConfigService.WriteAtomic(FilePath, JsonSerializer.Serialize(f, new JsonSerializerOptions { WriteIndented = true })); }
+            try { Write(f); }
             catch (Exception ex) { Log.Error("GPU power limit: the state could not be saved: " + ex.Message); return false; }
             _f = f;
             return true;
@@ -399,11 +535,7 @@ namespace RogControl.Services
 
         static bool SameKey(string a, string b) { return string.Equals(a, b, StringComparison.OrdinalIgnoreCase); }
 
-        static uint? MaxNow()
-        {
-            uint min, def, max;
-            return NvidiaPower.Limits(out min, out def, out max) ? max : (uint?)null;
-        }
+        static uint? MaxNow() { return NvidiaPower.MaxMw(); }
 
         static uint Raised(GpuPowerFile f) { return f.Factory.MaxMw + (uint)f.RaiseW * 1000; }
 
@@ -420,14 +552,14 @@ namespace RogControl.Services
             if (t == null) { _unsupported = why; Log.Info("GPU power limit not supported: " + why); return; }
             if (Foreign(r.Key, _f)) { _problem = ForeignText; return; }
             var f = _f.Copy();
-            if (f.Version != r.Version || f.Oem != r.Oem || f.Instance != r.Instance) f.KeptW = 0;
+            if (f.Version != r.Version || f.Oem != r.Oem || f.Instance != r.Instance || f.Factory != null && !GpuPowerRules.Same(f.Factory, t)) f.KeptW = 0;
             f.Factory = t; f.Version = r.Version; f.Oem = r.Oem; f.Instance = r.Instance; f.Key = r.Key;
-            _f = f;
+            lock (_out) if (!On(_f) && !_f.Deleting) _f = f;
             _looked = true;
             Log.Info("GPU power limit: BIOS " + r.Version.ToString("X8") + "." + r.Oem.ToString("X2") + ", default " + t.DefaultMw + ", base " + t.BaseMw + ", maximum " + t.MaxMw + " mW");
         }
 
-        const string ForeignText = "another program has put BIOS overrides (vbios or romOverride values) into the driver's registry key; remove them with that program first";
+        const string ForeignText = "the driver's registry key has BIOS overrides (vbios or romOverride values) that RogControl does not know. Another program put them there, then remove them with it; or they are RogControl's own from before (romOverride00 to romOverride02) and its state file was lost, then delete these three by hand";
 
         // Records that look like ours count as foreign too when the state file does not know them.
         static bool Foreign(string key, GpuPowerFile f)
@@ -438,12 +570,14 @@ namespace RogControl.Services
             return true;
         }
 
-        string StageNow(int raiseW, bool dry)
+        string StageNow(int raiseW, bool dry, int asked)
         {
             var old = _f;
             bool kept = old.State == GpuPowerState.Kept;
             if (old.State != GpuPowerState.Off && !kept || old.Deleting) return Loc.T("Already working, try again in a moment.");
+            if (!StartupService.Exists()) return Loc.T(NoTask);
             var r = NvidiaBios.Read();
+            if (Stale(old)) return Status;
             if (r.Error != null) return Loc.T("The graphics BIOS could not be read:") + " " + Loc.T(r.Error) + ".";
             string why;
             int runs = 0;
@@ -451,6 +585,22 @@ namespace RogControl.Services
             if (factory == null && kept) { runs = old.RaiseW; factory = GpuPowerRules.FindRaised(r.Image, runs, out why); }
             if (factory == null) return Loc.T("Not supported:") + " " + Loc.T(why) + ".";
             if (kept && (r.Version != old.Version || r.Oem != old.Oem || r.Instance != old.Instance || !SameKey(r.Key, old.Key) || !GpuPowerRules.Carries(r.Image, old.Factory, runs))) { Remove(OtherBios, true); return Loc.T(OtherBios); }
+            // Our own from an earlier raise, brought back by Windows' System Restore. Deleting them is allowed in dry run too.
+            if (!kept && old.Records.Count > 0)
+            {
+                bool any;
+                string left = DeleteOurs(old, out any);
+                if (any) Log.Info("GPU power limit: records of an earlier raise were back in the registry: " + (left ?? "deleted"));
+            }
+            // What the user chose from was read from another BIOS, and what was kept there says nothing about this one.
+            if (!kept && old.Factory != null && (r.Version != old.Version || r.Oem != old.Oem || r.Instance != old.Instance || !GpuPowerRules.Same(factory, old.Factory)))
+            {
+                var now = old.Copy();
+                now.KeptW = 0;
+                now.Factory = factory; now.Version = r.Version; now.Oem = r.Oem; now.Instance = r.Instance; now.Key = r.Key;
+                lock (_out) if (!Stale(old)) _f = now;
+                return Loc.T(OtherNow);
+            }
             // Proves that these three values are the limits this driver works with.
             uint? max = MaxNow();
             if (Stale(old)) return Status;
@@ -474,12 +624,17 @@ namespace RogControl.Services
                 Records = records.Select(Convert.ToHexString).ToList(), Old = kept ? old.Records : new List<string>(), SeenUtc = DateTime.UtcNow
             };
             Boot(f);
-            if (!Save(f)) return Loc.T("The state could not be saved, so nothing was changed.");
-            bool found;
-            string error = kept ? NvidiaBios.Delete(r.Key, f.Bytes(true), out found) : null;
-            error = error ?? NvidiaBios.Write(r.Key, records);
-            if (error != null) { Remove(NotWritten, false, error); return Status; }
-            NewRound();
+            lock (_out)
+            {
+                if (Stale(old) || asked != Volatile.Read(ref _takenBack)) return Loc.T(Factory0);
+                if (!Save(f)) return Loc.T("The state could not be saved, so nothing was changed.");
+                bool found;
+                string error = kept ? NvidiaBios.Delete(r.Key, f.Bytes(true), out found) : null;
+                error = error ?? NvidiaBios.Write(r.Key, records);
+                if (error != null) { Remove(NotWritten, false, error); return Status; }
+                _left = null;
+                NewRound();
+            }
             Log.Info("GPU power limit staged, " + words);
             return null;
         }
@@ -490,67 +645,80 @@ namespace RogControl.Services
             _waiting = _fellBack = _eco = _shutDownOnly = _askPowered = _crashAsked = false;
             _answerless = _logTries = _failedTries = 0;
             _problem = "";
+            _waitsFor = null;
         }
 
-        string KeepNow()
+        string KeepNow(int asked)
         {
             var old = _f;
             if (old.State != GpuPowerState.Trial || old.Deleting) return Loc.T("No raise is on trial.");
             // The watch takes the raise back at the next tick.
             if (GpuDriverWatch.Found()) return Loc.T(DriverStopped);
+            if (!StartupService.Exists()) return Loc.T(NoTask);
             string wrong = Verify(old);
             if (Stale(old)) return Status;
             if (wrong == Later) return Loc.T("The NVIDIA driver does not answer right now, try again in a moment.");
             if (wrong != null) { Remove(wrong == NotTaken ? FellBack : wrong, wrong != NotTaken); return Status; }
-            if (NvidiaBios.Overrides(old.Key).Count > 0) { Remove(Changed, false); return Status; }
-            if (!TuningGuard.GpuPower(Words(old.RaiseW))) return Loc.T(MarkerFails);
             var f = old.Copy();
             f.State = GpuPowerState.Kept;
             f.KeptW = f.RaiseW;
             f.TrialSeconds = 0;
             f.SeenUtc = DateTime.UtcNow;
             Boot(f);
-            if (!Save(f)) return Loc.T("The state could not be saved, so nothing was changed.");
-            string error = NvidiaBios.Write(f.Key, f.Bytes(false));
-            if (error != null) { Remove(NotWritten, false, error); return Status; }
-            NewRound();
+            lock (_out)
+            {
+                if (Stale(old) || asked != Volatile.Read(ref _takenBack)) return Status;
+                if (NvidiaBios.Overrides(old.Key).Count > 0) { Remove(Changed, false); return Status; }
+                if (!TuningGuard.GpuPower(Words(old.RaiseW))) return Loc.T(MarkerFails);
+                if (!Save(f)) return Loc.T("The state could not be saved, so nothing was changed.");
+                string error = NvidiaBios.Write(f.Key, f.Bytes(false));
+                if (error != null) { Remove(NotWritten, false, error); return Status; }
+                NewRound();
+            }
             Log.Info("GPU power limit: the raise of " + f.RaiseW + " W is kept");
             return null;
         }
 
-        // The one way out. The note first, then the registry; when the note cannot be saved the records go anyway.
-        // failed: the raise itself may be to blame, so the next one starts at the first step again.
-        void Remove(string why, bool failed, string error = "")
+        // The one way out. The note first, then the registry; when the note cannot be saved the records go anyway. The driver is not
+        // asked for anything here: it may be what hangs.
+        // failed: the raise itself may be to blame, so the next one starts at the first step again. told: GpuDriverWatch says it.
+        void Remove(string why, bool failed, string error = "", bool told = false)
         {
-            var was = _f;
-            var f = was.Copy();
-            f.State = GpuPowerState.Off;
-            f.Why = why;
-            f.Error = error ?? "";
-            f.Deleting = true;
-            f.TrialSeconds = 0;
-            if (failed) f.KeptW = 0;
-            // The driver may have been loaded again a moment ago, before Check saw it.
-            if (was.State == GpuPowerState.Staged && !TuningGuard.GpuPowerActive && !_hung && _e.GpuOk && !_e.Power.DgpuOff && MaxNow() == Raised(was)) TuningGuard.GpuPower(Words(was.RaiseW));
-            if (!Save(f)) _f = f;
-            Delete();
-            NewRound();
-            Log.Warn("GPU power limit: " + why + (f.Error.Length > 0 ? " (" + f.Error + ")" : "") + (TuningGuard.GpuPowerActive ? " The driver keeps it until Windows restarts." : ""));
-            if (why != Factory0 && why != BoxCleared) TrayService.Notify(Loc.T("GPU power limit"), Loc.T(why) + (TuningGuard.GpuPowerActive ? " " + Loc.T("The driver keeps the raise until Windows restarts. Choose Restart, not Shut down.") : ""));
+            lock (_out)
+            {
+                var was = _f;
+                var f = was.Copy();
+                f.State = GpuPowerState.Off;
+                f.Why = why;
+                f.Error = error ?? "";
+                f.Deleting = true;
+                f.TrialSeconds = 0;
+                if (failed) f.KeptW = 0;
+                if (!Save(f)) _f = f;
+                Delete();
+                NewRound();
+                // The driver may have been loaded again a moment ago, before Check saw it. The next Check asks.
+                if (was.State == GpuPowerState.Staged && !TuningGuard.GpuPowerActive) { _left = was; _next = DateTime.MinValue; }
+                Log.Warn("GPU power limit: " + why + (f.Error.Length > 0 ? " (" + f.Error + ")" : "") + (TuningGuard.GpuPowerActive ? " The driver keeps it until Windows restarts." : ""));
+                if (!told && why != Factory0 && why != BoxCleared) Say(why, false);
+            }
         }
 
         // Deletes our records and notes when that is done. Off and Trial.
         void Delete()
         {
-            var f = _f.Copy();
-            bool found;
-            string error = DeleteOurs(f, out found);
-            // Left over from the last session: the driver has read them at this start.
-            if (found && f.State == GpuPowerState.Off && f.Factory != null && TuningGuard.OtherBoot(f.BootUtc, f.NotedUtc)) TuningGuard.GpuPower(Words(f.RaiseW));
-            if (error != null) { Log.Warn("GPU power limit: the records could not be deleted: " + error); return; }
-            f.Deleting = false;
-            f.Old = new List<string>();
-            if (!Save(f)) _f = f;
+            lock (_out)
+            {
+                var f = _f.Copy();
+                bool found;
+                string error = DeleteOurs(f, out found);
+                // Left over from the last session: the driver has read them at this start.
+                if (found && f.Factory != null && TuningGuard.OtherBoot(f.BootUtc, f.NotedUtc)) TuningGuard.GpuPower(Words(f.RaiseW));
+                if (error != null) { Log.Warn("GPU power limit: the records could not be deleted: " + error); return; }
+                f.Deleting = false;
+                f.Old = new List<string>();
+                if (!Save(f)) _f = f;
+            }
         }
 
         // The key may have changed with the driver: both are looked at.
@@ -570,14 +738,16 @@ namespace RogControl.Services
             return error;
         }
 
+        // The first one runs before the Engine is there, with both false: then nothing asks the driver.
         void Check(bool ack, bool answers)
         {
+            if (!Loaded()) return;
             var now = DateTime.UtcNow;
             double passed = Math.Min(30, (now - _checkedAt).TotalSeconds);
             _checkedAt = now;
             bool other = On(_f) && TuningGuard.OtherBoot(_f.BootUtc, _f.NotedUtc);
             // The first look also finds records that Windows' System Restore brought back.
-            if ((_f.Deleting || _first && !On(_f) && _f.Records.Count > 0) && !other) Delete();
+            if ((_f.Deleting || _first && !On(_f) && _f.Records.Count > 0) && (!other || _f.State == GpuPowerState.Trial)) Delete();
             _first = false;
             var f = _f;
             // Asked last, so a GPU that is off is not touched.
@@ -585,9 +755,14 @@ namespace RogControl.Services
             answers &= !_eco;
             switch (f.State)
             {
-                case GpuPowerState.Off: IsGone(f, ack && answers); break;
+                case GpuPowerState.Off: if (answers) AskAfterwards(); IsGone(f, ack && answers); break;
                 case GpuPowerState.Trial:
-                    if (other) { bool? crash = TuningGuard.CrashSince(f.SeenUtc); Remove(crash == false ? TrialOver : Crashed, crash != false); }
+                    if (other)
+                    {
+                        bool? crash = TuningGuard.CrashSince(f.SeenUtc);
+                        if (crash == null && ++_logTries < 3) { _next = DateTime.UtcNow + Soon; return; }
+                        Remove(crash == null ? LogUnread : crash == true ? Crashed : TrialOver, crash == true);
+                    }
                     else Same(f, answers);
                     break;
                 case GpuPowerState.Staged:
@@ -599,13 +774,22 @@ namespace RogControl.Services
             }
         }
 
+        void AskAfterwards()
+        {
+            var was = _left;
+            _left = null;
+            if (was != null && !TuningGuard.GpuPowerActive && MaxNow() == Raised(was)) TuningGuard.GpuPower(Words(was.RaiseW));
+        }
+
         // Staged, and Windows has not restarted yet.
         void Waits(GpuPowerFile f, bool answers)
         {
             if (InUltimate()) { Remove(Ultimate, false); return; }
             if (!GpuPowerRules.AllThere(NvidiaBios.Overrides(f.Key), f.Bytes(false))) { Remove(Changed, false); return; }
             // A driver update or a restart of the device loads the driver again as well.
-            if (answers && MaxNow() == Raised(f)) { if (TuningGuard.GpuPower(Words(f.RaiseW))) Finish(f); else Remove(NoMarker, false); return; }
+            uint? max = answers ? MaxNow() : null;
+            if (Stale(f)) return;
+            if (max == Raised(f)) { if (TuningGuard.GpuPower(Words(f.RaiseW))) Finish(f); else Remove(NoMarker, false); return; }
             if (_askPowered) { _askPowered = false; _shutDownOnly = TuningGuard.PoweredOffSince(f.NotedUtc); }
         }
 
@@ -624,13 +808,22 @@ namespace RogControl.Services
                 _crashAsked = true;
             }
             if (!GpuPowerRules.AllThere(NvidiaBios.Overrides(f.Key), f.Bytes(false)) || !SameKey(NvidiaBios.KeyOf(f.Instance), f.Key)) { Remove(Changed, false); return; }
+            if (f.State == GpuPowerState.Staged)
+            {
+                bool nvidia, others;
+                GpuAdapters.Screens(out nvidia, out others);
+                if (nvidia && !others) { Remove(OnlyScreen, false); return; }
+            }
             if (_eco) return;
             int code = NvidiaBios.Problem(f.Instance);
+            // Nothing is wrong with the raise then, however long it takes.
+            _waitsFor = NvidiaBios.SwitchedOff(code) ? GpuIsOff : NvidiaBios.Present().Count > 1 ? TwoGpus : null;
+            if (_waitsFor != null) { _failedTries = 0; return; }
             if (!NvidiaBios.DriverFailed(code)) _failedTries = 0;
             else if (++_failedTries >= 3) { Remove(NoStart, true, "Code " + code); return; }
             _answerless += passed;
-            if (answers && _failedTries == 0) Finish(f);
-            if (_waiting && _answerless >= AnswerWithin.TotalSeconds) Remove(NoAnswer, true);
+            if (answers && code == 0) Finish(f);
+            if (!Stale(f) && _waiting && _answerless >= AnswerWithin.TotalSeconds) Remove(NoAnswer, true);
         }
 
         void Finish(GpuPowerFile f)
@@ -639,26 +832,32 @@ namespace RogControl.Services
             if (Stale(f)) return;
             if (wrong == Later) { _waiting = true; return; }
             if (wrong == null && TuningGuard.NvidiaRestartBetween(TuningGuard.OtherBoot(f.BootUtc, f.NotedUtc) ? TuningGuard.BootUtc : f.NotedUtc, DateTime.UtcNow) == true) wrong = DriverStopped;
-            if (wrong != null) { Remove(wrong, wrong != NotTaken); return; }
+            // The watch finds the same restart when it came after the marker, and tells the user then.
+            if (wrong != null) { Remove(wrong, wrong != NotTaken, "", wrong == DriverStopped && GpuDriverWatch.Found()); return; }
             var n = f.Copy();
             n.SeenUtc = DateTime.UtcNow;
             Boot(n);
-            if (f.State == GpuPowerState.Kept)
+            lock (_out)
             {
+                // Taken back while the log was read.
+                if (Stale(f)) return;
+                if (f.State == GpuPowerState.Kept)
+                {
+                    if (!Save(n)) { Remove(NotSaved, false); return; }
+                    _waiting = false;
+                    Log.Info("GPU power limit: the kept raise of " + f.RaiseW + " W is active");
+                    return;
+                }
+                // The dead man: from here on every end of this Windows session is an end at the factory values.
+                n.State = GpuPowerState.Trial;
+                n.Deleting = true;
+                n.TrialSeconds = 0;
                 if (!Save(n)) { Remove(NotSaved, false); return; }
-                _waiting = false;
-                Log.Info("GPU power limit: the kept raise of " + f.RaiseW + " W is active");
-                return;
+                Delete();
+                NewRound();
             }
-            // The dead man: from here on every end of this Windows session is an end at the factory values.
-            n.State = GpuPowerState.Trial;
-            n.Deleting = true;
-            n.TrialSeconds = 0;
-            if (!Save(n)) { Remove(NotSaved, false); return; }
-            Delete();
-            NewRound();
             Log.Info("GPU power limit: trial of " + f.RaiseW + " W started; records deleted from the registry: " + !_f.Deleting);
-            TrayService.Notify(Loc.T("GPU power limit"), Loc.F("The raise of {0} W is active, on trial. Tuning, NVIDIA GPU says what comes next.", f.RaiseW), true);
+            Say("The raise of {0} W is active, on trial. Tuning, NVIDIA GPU says what comes next.", true);
         }
 
         // Not an answer about the raise: try again.
@@ -690,10 +889,14 @@ namespace RogControl.Services
             {
                 var n = f.Copy();
                 n.TrialSeconds = _load;
-                if (Save(n)) f = n;
+                lock (_out)
+                {
+                    if (Stale(f)) return;
+                    if (Save(n)) f = n;
+                }
             }
             uint? max = answers ? MaxNow() : null;
-            if (max == null) return;
+            if (max == null || Stale(f)) return;
             if (max == Raised(f))
             {
                 _fellBack = false;

@@ -432,7 +432,9 @@ namespace RogControl
                 Task.Run(() => Log.Info("Reset to defaults, Curve Optimizer back to 0: " + uv.Reset(own, false)));
             }
             // Deletes RogControl's own records, so also in dry run. The driver keeps a raised limit until Windows restarts.
-            if (Engine.GpuPower.Active) { var gp = Engine.GpuPower; Task.Run(() => Log.Info("Reset to defaults, raised GPU power limit taken back: " + gp.TakeBackNow(null))); }
+            // Called in any case: a raise may be in preparation.
+            var gp = Engine.GpuPower;
+            Task.Run(() => { bool gone = gp.TakeBackNow(null); Log.Info("Reset to defaults, no raised GPU power limit left in the registry: " + gone); });
             bool hadStart = s.StartWithWindows;
             var def = new AppSettings();
             // SettingsVersion is kept: its default (0) would run the one-time settings upgrade again at the next start.

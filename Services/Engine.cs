@@ -31,6 +31,8 @@ namespace RogControl.Services
         public readonly GpuPowerService GpuPower;
         public int GpuUtil;
         public bool GpuOk;
+        // When the values above and below were read last, and since when the driver is asked (MinValue: not now). UI thread.
+        public DateTime GpuReadUtc = DateTime.MinValue, GpuAskedUtc = DateTime.MinValue;
         public double GpuTemp = double.NaN, CpuTemp = double.NaN;
         // Drop impossible values and one-off spikes before anything (fans, Auto, statistics) uses them.
         readonly TempFilter _cpuFilter = new TempFilter("CPU"), _gpuFilter = new TempFilter("GPU");
@@ -111,7 +113,8 @@ namespace RogControl.Services
             if (Acpi.IsOpen && Acpi.DeviceGet(AsusAcpi.DEV_GPU_ECO) != 1) NvidiaServices.StartAgainSoon();
             SystemEvents.PowerModeChanged += OnPowerMode;
             _pmLast = Settings.PowerManagerEnabled;
-            GpuPower = new GpuPowerService(this);
+            GpuPower = GpuPowerService.Shared;
+            GpuPower.Attach(this);
             GpuCurve = new GpuCurveService(this);
             Log.Info("RogControl started. Dry run: " + Settings.DryRun);
         }
@@ -286,7 +289,9 @@ namespace RogControl.Services
             try
             {
                 int gpuPoll = s.GpuPollSeconds;
-                gpu = Power.DgpuOff ? new GpuReading() : await Task.Run(() => Sensors.ReadGpuCached(gpuPoll));
+                GpuAskedUtc = DateTime.UtcNow;
+                try { gpu = Power.DgpuOff ? new GpuReading() : await Task.Run(() => Sensors.ReadGpuCached(gpuPoll)); }
+                finally { GpuAskedUtc = DateTime.MinValue; }
                 Cpu = await Task.Run(() => Sensors.ReadCpu());
                 CpuTemp = _cpuFilter.Accept(Cpu.MaxTemp);
                 if (double.IsNaN(CpuTemp) && !_cpuWarned)
@@ -304,6 +309,7 @@ namespace RogControl.Services
             }
             GpuOk = gpu.Ok; GpuUtil = gpu.Ok ? gpu.Util : 0; GpuTemp = _gpuFilter.Accept(gpu.Ok ? gpu.Temp : double.NaN);
             GpuPowerW = gpu.Ok ? gpu.PowerW : double.NaN; GpuLimitW = gpu.Ok ? gpu.LimitW : double.NaN;
+            GpuReadUtc = DateTime.UtcNow;
 
             try { Battery = await Task.Run(() => Batt.Read()); }
             catch (Exception ex) { StageFailed("battery read", ex); }
@@ -334,9 +340,6 @@ namespace RogControl.Services
             }
             catch (Exception ex) { StageFailed("games on one CCD and FPS counter", ex); }
             GpuDriverWatch.Tick();
-            // After the watch, whose finding it acts on, and before the curve, which waits while a raise is on trial.
-            try { GpuPower.Tick(); }
-            catch (Exception ex) { StageFailed("GPU power limit", ex); }
             try { GpuCurve.Tick(); }
             catch (Exception ex) { StageFailed("GPU undervolt curve", ex); }
             // RogControl's own CPU tests count as heavy work: Turbo, no energy saver, no CPU cap.

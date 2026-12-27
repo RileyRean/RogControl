@@ -19,6 +19,8 @@ namespace RogControl
             // The uninstaller: deletes the records of a raised GPU power limit, without a window.
             if (e.Args.Length == 1 && e.Args[0] == GpuPowerService.UninstallArgument) System.Environment.Exit(GpuPowerService.RemoveForUninstall() ? 0 : 1);
             if (!SingleInstance()) { Shutdown(); return; }
+            // Not after the question below or anything that asks the graphics driver: a raise that crashed the PC has to go in any case.
+            GpuPowerService.StartEarly();
             if (!PawnIoCheck.Confirm()) { Shutdown(); return; }
             ShutdownMode = ShutdownMode.OnExplicitShutdown;
             _win = new MainWindow();

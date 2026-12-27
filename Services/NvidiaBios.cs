@@ -76,16 +76,21 @@ namespace RogControl.Services
             return r;
         }
 
-        // The number Windows shows as 'Code 43' in the Device Manager, 0 = the driver runs, -1 = the device is not there.
+        // The number Windows shows as 'Code 43' in the Device Manager, 0 = the driver runs, -1 = the device is not there, -2 = it is
+        // not started and Windows gives no reason.
         public static int Problem(string instance)
         {
             uint node, status, problem;
             if (string.IsNullOrEmpty(instance) || LocateDevice(out node, instance, 0) != 0 || DeviceStatus(out status, out problem, node, 0) != 0) return -1;
-            return (status & 0x400) == 0 ? 0 : (int)problem;
+            const uint Started = 0x8, HasProblem = 0x400;
+            return (status & HasProblem) != 0 ? (int)problem : (status & Started) != 0 ? 0 : -2;
         }
 
         // Codes that say the driver could not start. Switched off (22), gone (24, 45, 47) or waiting for a restart (14, 21) are not.
         public static bool DriverFailed(int problem) { return problem > 0 && !new[] { 14, 21, 22, 24, 45, 46, 47 }.Contains(problem); }
+
+        // Not there (Eco, or unplugged) or switched off: nothing can be said about its driver.
+        public static bool SwitchedOff(int problem) { return problem == -1 || problem == 22 || problem == 24 || problem == 45; }
 
         // The driver's registry key of this device, below HKLM. Null when Windows names none that can be trusted.
         public static string KeyOf(string instance)
@@ -116,9 +121,10 @@ namespace RogControl.Services
                     NVIDIA.Initialize();
                     var all = PhysicalGPU.GetPhysicalGPUs();
                     if (all.Length == 0) { r.Error = "no NVIDIA GPU answered"; return r; }
-                    if (all.Length > 1 || present.Count > 1) { r.Error = "there is more than one NVIDIA GPU"; r.Never = true; return r; }
+                    if (all.Length > 1 || present.Count > 1) { r.Error = "there is more than one NVIDIA GPU"; return r; }
                     var gpu = all[0];
-                    if (gpu.SystemType != NvAPIWrapper.Native.GPU.SystemType.Laptop) { r.Error = "the NVIDIA GPU is not a laptop GPU"; r.Never = true; return r; }
+                    // Not every driver names the kind of PC; the power table decides then.
+                    if (gpu.SystemType == NvAPIWrapper.Native.GPU.SystemType.Desktop) { r.Error = "the NVIDIA GPU is not a laptop GPU"; r.Never = true; return r; }
                     uint device, subsystem, revision, external;
                     GPUApi.GetPCIIdentifiers(gpu.Handle, out device, out subsystem, out revision, out external);
                     // The driver and Windows must mean the same GPU, or the records could go to another one.
@@ -131,10 +137,13 @@ namespace RogControl.Services
                     uint oem = GPUApi.GetVBIOSOEMRevision(gpu.Handle);
                     r.Version = GPUApi.GetVBIOSRevision(gpu.Handle);
                     if (oem > 255) { r.Error = "the driver names no BIOS version RogControl understands"; return r; }
+                    // The driver takes 0 in a record for 'any revision', and records are only made for exactly one BIOS.
+                    if (oem == 0) { r.Error = "the graphics BIOS has no revision number, so the values could not be bound to exactly this BIOS"; r.Never = true; return r; }
                     r.Oem = (byte)oem;
-                    // A wrong byte order here would make records that fit no BIOS, or another one.
+                    // Only for the log: SameBios compares the numbers with the image.
                     string words = string.Join(".", new[] { r.Version >> 24, r.Version >> 16 & 255, r.Version >> 8 & 255, r.Version & 255, oem }.Select(x => x.ToString("X2")));
-                    if (!string.Equals(GPUApi.GetVBIOSVersionString(gpu.Handle), words, StringComparison.OrdinalIgnoreCase)) { r.Error = "the driver names no BIOS version RogControl understands"; return r; }
+                    string named = GPUApi.GetVBIOSVersionString(gpu.Handle);
+                    if (!string.Equals(named, words, StringComparison.OrdinalIgnoreCase)) Log.Debug("GPU power limit: the driver calls the BIOS " + named + ", its numbers say " + words);
 
                     r.Image = Image(gpu.Handle.MemoryAddress);
                 }

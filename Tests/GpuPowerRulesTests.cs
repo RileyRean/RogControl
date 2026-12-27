@@ -206,7 +206,7 @@ namespace RogControl.Tests
         [InlineData(5000u, 95000u, 0u, 175000u)]
         [InlineData(5000u, 95000u, 176000u, 175000u)]
         [InlineData(5000u, 10000u, 20000u, 29000u)]
-        [InlineData(5000u, 95000u, 150000u, 251000u)]
+        [InlineData(5000u, 95000u, 150000u, 176000u)]
         [InlineData(5000u, 95000u, 150000u, uint.MaxValue)]
         public void Find_RefusesOddLimits(uint min, uint def, uint bas, uint max) { Refused(Rom(null, min, def, bas, max)); }
 
@@ -271,7 +271,7 @@ namespace RogControl.Tests
                 if (t != null)
                 {
                     Assert.Equal(found.CeilingAt, t.CeilingAt);
-                    Assert.True(t.MinMw <= t.DefaultMw && t.DefaultMw <= t.BaseMw && t.BaseMw <= t.MaxMw && t.MaxMw <= 250000);
+                    Assert.True(t.MinMw <= t.DefaultMw && t.DefaultMw <= t.BaseMw && t.BaseMw <= t.MaxMw && t.MaxMw <= 175000);
                 }
                 GpuPowerRules.Carries(b, found, 5);
                 GpuPowerRules.SameBios(b, Version, Oem);
@@ -307,7 +307,8 @@ namespace RogControl.Tests
         public void Records_RefuseWhatIsOutOfRange()
         {
             Func<GpuPowerTable> t = () => Table(Rom());
-            Assert.NotNull(GpuPowerRules.Records(t(), Version, 0, 25));
+            Assert.NotNull(GpuPowerRules.Records(t(), Version, Oem, 25));
+            Assert.Null(GpuPowerRules.Records(t(), Version, 0, 25)); // revision 0 fits any revision
             Assert.Null(GpuPowerRules.Records(t(), 0, Oem, 10)); // version 0 fits any BIOS
             foreach (int raise in new[] { int.MinValue, -5, 0, 3, 30, int.MaxValue }) Assert.Null(GpuPowerRules.Records(t(), Version, Oem, raise));
             Assert.Null(GpuPowerRules.Records(null, Version, Oem, 10));
@@ -359,6 +360,39 @@ namespace RogControl.Tests
                     raised[Row2 + 40] ^= 1;
                     Assert.False(GpuPowerRules.Carries(raised, t, raise));
                 }
+        }
+
+        // A program that edits a BIOS can make the hashes right again, so they do not prove factory values. An image raised that way
+        // must not become the base of another raise far above what any laptop has.
+        [Fact]
+        public void AResealedRaisedImage_IsNotTakenForFactory()
+        {
+            for (uint more = 5000; more <= 75000; more += 5000)
+            {
+                var edited = Rom(def: 95000 + more, bas: 150000 + more, max: 175000 + more);
+                Refused(edited);
+                Assert.False(GpuPowerRules.Carries(edited, Table(Rom()), 0));
+            }
+            // Nor for one that runs with our raise: its hash is the one of the edited values.
+            string why;
+            for (int raise = 5; raise <= 25; raise += 5) Assert.Null(GpuPowerRules.FindRaised(Rom(def: 105000, bas: 160000, max: 185000), raise, out why));
+            // The most that can ever be written is 200 W.
+            Assert.Equal(200000u, GpuPowerRules.Records(Table(Rom()), Version, Oem, GpuPowerRules.Most).Max(r => BitConverter.ToUInt32(r, 10)));
+        }
+
+        // A kept raise counts only for the values it was tried with (GpuPowerService.StageNow).
+        [Fact]
+        public void Same_ComparesEveryValue()
+        {
+            var t = Table(Rom());
+            Assert.True(GpuPowerRules.Same(t, Table(Rom())));
+            Assert.False(GpuPowerRules.Same(t, null) || GpuPowerRules.Same(null, t) || GpuPowerRules.Same(null, null));
+            foreach (var p in typeof(GpuPowerTable).GetProperties())
+            {
+                var other = Table(Rom());
+                p.SetValue(other, p.PropertyType == typeof(int) ? (object)((int)p.GetValue(other) + 1) : (uint)p.GetValue(other) + 1);
+                Assert.False(GpuPowerRules.Same(t, other), p.Name);
+            }
         }
 
         [Fact]

@@ -618,9 +618,12 @@ namespace RogControl
         int _gpuBoostMax = 25;
         // Whether the maximum of the row 'GPU extra power' has been worked out. Until then the general range could be too high for
         // this GPU, so the row is not sent (Snapshot) and Tick asks again while the GPU is on.
-        bool _gpuRowKnown;
+        // _gpuRowNever: the driver answered, but the laptop names no base power, so asking again does not help.
+        bool _gpuRowKnown, _gpuRowNever, _fitting;
         DateTime _gpuRowNext = DateTime.MinValue;
-        const string GpuRowWaits = "NVIDIA GPU extra power is not sent yet: its highest value is known only when the NVIDIA GPU is on and tells its power limit.";
+        const string GpuRowWaits = "NVIDIA GPU extra power is not sent yet: its highest value is known only when the NVIDIA GPU is on and tells its power limit.",
+            GpuRowNoBase = "This laptop does not report its base power, so the value is not sent.";
+        string GpuRowText { get { return Loc.T(_gpuRowNever ? GpuRowNoBase : GpuRowWaits); } }
 
         // The ranges of this model where G-Helper knows lower ones.
         static PlRow Fit(PlRow r, AsusModelLimits.Limits lim)
@@ -647,7 +650,7 @@ namespace RogControl
                 string o;
                 if (Proc.Run("nvidia-smi", "--query-gpu=power.max_limit --format=csv,noheader,nounits", out o, 5000) != 0) return -1;
                 double v;
-                if (double.TryParse(o.Split('\n')[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) && v >= 50 && v <= 250) return (int)v;
+                if (double.TryParse(o.Split('\n')[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v) && v >= 25 && v <= 250) return (int)v;
             }
             catch { }
             return -1;
@@ -664,8 +667,9 @@ namespace RogControl
             if (r == null) return;
             if (gpuMax <= 0 || baseW <= 0)
             {
+                _gpuRowNever = gpuMax > 0;
                 TextBlock waits;
-                if (_hints.TryGetValue("98", out waits)) Translated(waits, () => Loc.T(GpuRowWaits));
+                if (_hints.TryGetValue("98", out waits)) Translated(waits, () => GpuRowText);
                 return;
             }
             int max = Math.Max(0, gpuMax - baseW - _gpuBoostMax);
@@ -978,7 +982,7 @@ namespace RogControl
                 if (!(PlFile.IsGpu(kv.Key) ? gpu : cpu)) continue;
                 bool hold = Held(kv.Key, kv.Value);
                 if (hold) held = HeldText + " ";
-                if (kv.Key == "98" && kv.Value.Use && !_gpuRowKnown && rows.Any(r => r.Key == "98")) { hold = true; waits = Loc.T(GpuRowWaits) + " "; }
+                if (kv.Key == "98" && kv.Value.Use && !_gpuRowKnown && rows.Any(r => r.Key == "98")) { hold = true; waits = GpuRowText + " "; }
                 entries[kv.Key] = new PlEntry { Use = kv.Value.Use && !hold, Value = kv.Value.Value };
             }
             return new PlSnapshot { Rows = rows, Entries = entries, Held = held + waits, Cpu = cpu, Gpu = gpu };
@@ -1207,26 +1211,28 @@ namespace RogControl
         }
 
         // The NVIDIA driver gave no answer at start (Eco, no driver yet): asked again while the GPU is on, at most every 5 minutes.
+        // Beside the sending, which leaves the row out until then.
         async Task FitGpuRowLater()
         {
-            if (_gpuRowKnown || DateTime.UtcNow < _gpuRowNext || !_w.Engine.GpuOk || _w.Engine.Power.DgpuOff) return;
+            if (_gpuRowKnown || _gpuRowNever || _fitting || DateTime.UtcNow < _gpuRowNext || !_w.Engine.GpuOk || _w.Engine.Power.DgpuOff) return;
             lock (_shown) if (_shown.All(x => x.Key != "98")) return;
             _gpuRowNext = DateTime.UtcNow.AddMinutes(5);
-            _busy = true;
+            _fitting = true;
             try
             {
                 int max = -1, baseW = -1;
                 await Task.Run(() => { max = GpuMaxPowerW(); baseW = _w.Engine.Acpi.IsOpen ? _w.Engine.Acpi.DeviceGet(GpuBase) : -1; });
                 FitGpuRow(max, baseW);
             }
-            finally { _busy = false; }
+            catch (Exception ex) { Log.Warn("NVIDIA GPU extra power: " + ex.Message); }
+            finally { _fitting = false; }
         }
 
         async Task Tick()
         {
             var s = _w.Engine.Settings;
             if (_busy) return;
-            await FitGpuRowLater();
+            var _ = FitGpuRowLater();
             bool cpu = PowerLimitStore.Data.On(false), gpu = PowerLimitStore.Data.On(true);
             if (_nvActive.Count > 0)
             {
