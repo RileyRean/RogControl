@@ -83,7 +83,12 @@ namespace RogControl
             _profile.SelectionChanged += (s, a) =>
             {
                 var item = _profile.SelectedItem as ComboBoxItem;
-                if (!_filling && item != null && item.Tag != null) { _tray.LoadProfile((string)item.Tag); Refresh(); }
+                if (_filling || item == null || item.Tag == null) return;
+                // Loading can show a message; the panel stays until it is answered.
+                _asking = true;
+                try { _tray.LoadProfile((string)item.Tag); }
+                finally { _asking = false; }
+                Refresh();
             };
             _energy.Click += (s, a) => { _tray.ToggleEnergySaver(); Refresh(); };
             _dry.Click += (s, a) =>

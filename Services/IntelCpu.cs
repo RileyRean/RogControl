@@ -141,7 +141,7 @@ namespace RogControl.Services
                     {
                         var stored = new IntelLimits(before[0], before[1]);
                         _highest = IntelRules.Higher(_highest, IntelRules.Highest(Name, stored));
-                        if (ours) MakerLimits = stored;
+                        if (ours && stored.Pl1 > 0 && stored.Pl2 > 0) MakerLimits = stored;
                     }
                 }
                 CanLimits = Firmware.HasValue;

@@ -282,8 +282,9 @@ namespace RogControl.Services
 
             l.Add(Check(GAM, "Steam folder and libraries", () =>
             {
-                if (!Directory.Exists(s.SteamPath)) return S("No Steam folder at " + s.SteamPath + ". If Steam is installed elsewhere, set the folder in Automation");
-                string vdf = System.IO.Path.Combine(s.SteamPath, "steamapps", "libraryfolders.vdf");
+                string steam = GameDetector.SteamFolder(s.SteamPath);
+                if (!Directory.Exists(steam)) return S("No Steam folder at " + s.SteamPath + ". If Steam is installed elsewhere, set the folder in Automation");
+                string vdf = System.IO.Path.Combine(steam, "steamapps", "libraryfolders.vdf");
                 if (!File.Exists(vdf)) return W("libraryfolders.vdf not found", "Check the Steam folder path");
                 return P(_e.Games.RootCount + " folders watched, " + _e.Games.Installed.Count + " Steam games installed");
             }));

@@ -702,8 +702,8 @@ namespace RogControl
                 if (!smu.Supports(proto.Smu.Value)) continue;
                 var r = Copy(proto);
                 r.Max = Math.Min(r.Max, smu.Highest(r.Smu.Value));
-                // The rows' own values are those of a 65 W processor.
-                r.Def = smu.Desktop ? r.Max : Math.Min(r.Def, r.Max);
+                // On a desktop the rows' own values are those of a 65 W processor: ticking a limit never raises the power by itself.
+                r.Def = Math.Min(r.Def, r.Max);
                 if (_pm != null && !PowerLimitStore.Data.Entries.ContainsKey(r.Key))
                 {
                     double now = r.Smu == SmuLimit.Stapm ? _pm.Stapm : r.Smu == SmuLimit.Slow ? _pm.Slow : r.Smu == SmuLimit.Fast ? _pm.Fast : r.Smu == SmuLimit.Tctl ? _pm.Tctl : double.NaN;
