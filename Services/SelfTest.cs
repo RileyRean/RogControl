@@ -141,9 +141,14 @@ namespace RogControl.Services
         static (TestStatus, string, string) F(string d, string h) { return (TestStatus.Fail, d, h); }
         static (TestStatus, string, string) S(string d) { return (TestStatus.Skip, d, null); }
 
+        // For checks of a part this PC certainly does not have.
+        const string NotHere = "Not on this PC";
+
         public List<TestResult> RunChecks()
         {
             var s = _e.Settings;
+            var now = SystemCheck.Now;
+            bool noAsus = now.Asus == Support.No;
             var l = new List<TestResult>();
             const string ENV = "Environment", SEN = "Sensors", PWR = "Power", GAM = "Games", BAT = "Battery", ASU = "ASUS", FAN = "Fans", APP = "App", KB = "Keyboard";
 
@@ -192,7 +197,7 @@ namespace RogControl.Services
             {
                 if (GpuAdapters.Now.Nvidia == Support.No)
                     return _e.GpuOk ? P("Load " + _e.GpuUtil + "%, " + (double.IsNaN(_e.GpuTemp) ? "temperature not reported" : _e.GpuTemp.ToString("0") + " C") + " (no NVIDIA GPU)")
-                        : W("The graphics gave no reading (no NVIDIA GPU in this PC)", "Install the graphics driver of the PC or GPU maker");
+                        : S("The graphics gave no reading (no NVIDIA GPU in this PC); the driver of the PC or GPU maker may add one");
                 if (_e.Power.DgpuOff) return S("The NVIDIA GPU is switched off (Eco mode), so it cannot be read");
                 if (!_e.GpuOk) return F("The NVIDIA driver gave no data (NVML and nvidia-smi)", "Install the NVIDIA driver / check that nvidia-smi works in a terminal");
                 string pw = double.IsNaN(_e.GpuPowerW) ? "power n/a" : _e.GpuPowerW.ToString("0") + " W" + (double.IsNaN(_e.GpuLimitW) ? "" : " of " + _e.GpuLimitW.ToString("0") + " W");
@@ -233,6 +238,7 @@ namespace RogControl.Services
                 string t = "Energy saver is " + (on == null ? "unknown" : on.Value ? "on" : "off") + ", threshold " + DiagnosticsService.Fmt(th) + " (plugged in/battery)"
                     + (s.UseEnergySaver ? ", RogControl: " + _e.Power.EnergySaverStatus : ", RogControl leaves it alone");
                 if (on == null) return W(t, "Windows does not report the energy saver state");
+                if (s.UseEnergySaver && !PowerNative.EnergySaverWorksOnAc && now.Battery == Support.No) return S(t + "; before Windows 11 24H2 energy saver only works on battery, and this PC has none");
                 if (s.UseEnergySaver && !PowerNative.EnergySaverWorksOnAc) return W(t, "Before Windows 11 24H2 energy saver only works on battery");
                 return P(t);
             }));
@@ -248,7 +254,7 @@ namespace RogControl.Services
                 var smu = RyzenSmu.Shared;
                 if (!smu.Ready) return (s.UvAck || s.UvApplyOnStart) ? F(smu.Error, "Install PawnIO and run as administrator") : S(smu.Error);
                 string t = smu.Describe() + "; Curve Optimizer " + (smu.CanCurve ? "yes" : "no") + ", read back " + (smu.CanReadCurve ? "yes" : "no") + ", power limits " + (smu.CanLimits ? "yes" : "no");
-                return smu.CanCurve ? P(t) : W(t, "This CPU family has no verified Curve Optimizer command");
+                return smu.CanCurve ? P(t) : now.Undervolt == Support.No ? S(t) : W(t, "This CPU family has no verified Curve Optimizer command");
             }));
             l.Add(Check(PWR, "Undervolt and limits safety", () =>
             {
@@ -276,7 +282,7 @@ namespace RogControl.Services
 
             l.Add(Check(GAM, "Steam folder and libraries", () =>
             {
-                if (!Directory.Exists(s.SteamPath)) return W("Steam folder not found: " + s.SteamPath, "Fix the Steam folder in Automation");
+                if (!Directory.Exists(s.SteamPath)) return S("No Steam folder at " + s.SteamPath + ". If Steam is installed elsewhere, set the folder in Automation");
                 string vdf = System.IO.Path.Combine(s.SteamPath, "steamapps", "libraryfolders.vdf");
                 if (!File.Exists(vdf)) return W("libraryfolders.vdf not found", "Check the Steam folder path");
                 return P(_e.Games.RootCount + " folders watched, " + _e.Games.Installed.Count + " Steam games installed");
@@ -291,14 +297,16 @@ namespace RogControl.Services
             l.Add(Check(BAT, "Battery data", () =>
             {
                 var b = _e.Batt.Read();
+                if (!b.Present && PcInfo.Desktop) return S(NotHere);
                 if (!b.Present) return W("No battery detected", "Battery features are not available");
                 if (b.DesignMwh <= 0 || b.FullMwh <= 0) return W("Capacity not reported by this battery", "Health % will not be shown");
                 return P("Health " + b.HealthPercent.ToString("0.0") + "%, " + b.FullMwh.ToString("0") + " / " + b.DesignMwh.ToString("0") + " mWh, cycles " + (b.CycleCount >= 0 ? b.CycleCount.ToString() : "n/a") + ", " + (b.OnAc ? "on AC" : "on battery"));
             }));
 
-            l.Add(Check(ASU, "ATKACPI driver", () => _e.Acpi.TryOpen() ? P("Opened") : PcInfo.Asus == Support.No ? S("Not an ASUS PC") : F("Cannot open \\\\.\\ATKACPI", "Run as admin; install MyASUS / ASUS System Control Interface")));
+            l.Add(Check(ASU, "ATKACPI driver", () => noAsus ? S(PcInfo.Asus == Support.No ? "Not an ASUS laptop" : NotHere) : _e.Acpi.TryOpen() ? P("Opened") : F("Cannot open \\\\.\\ATKACPI", "Run as admin; install MyASUS / ASUS System Control Interface")));
             l.Add(Check(ASU, "Charge limit device readable", () =>
             {
+                if (noAsus || now.Battery == Support.No) return S(NotHere);
                 if (!_e.Acpi.IsOpen) return S("ATKACPI not open");
                 uint id = Convert.ToUInt32(s.AsusBatteryLimitDeviceId.Trim(), 16);
                 int v = _e.Acpi.DeviceGet(id);
@@ -307,21 +315,24 @@ namespace RogControl.Services
             }));
             l.Add(Check(ASU, "Performance mode device readable", () =>
             {
+                if (noAsus) return S(NotHere);
                 if (!_e.Acpi.IsOpen) return S("ATKACPI not open");
                 int v = _e.Acpi.GetMode();
                 return v != int.MinValue && v >= 0 ? P("Mode value " + v) : W("No usable answer (" + v + ")", "Restoring fans after the fan test may not work");
             }));
             l.Add(Check(ASU, "Fan curve devices answer", () =>
             {
+                if (noAsus) return S(NotHere);
                 if (!_e.Acpi.IsOpen) return S("ATKACPI not open");
                 int c = _e.Acpi.DeviceGet(AsusAcpi.DEV_CPU_FAN_CURVE), g = _e.Acpi.DeviceGet(AsusAcpi.DEV_GPU_FAN_CURVE);
                 return c != int.MinValue && g != int.MinValue ? P("Both devices answer (" + c + ", " + g + ")") : W("A fan curve device did not answer", "Fan control may not be supported on this model");
             }));
 
-            l.Add(Check(FAN, "CPU fan curve valid", () => { string p = CurveProblem(s.CpuFanCurve); return p == null ? P(s.CpuFanCurve.Count + " points") : F(p, "Fix the curve in Tuning, Fans"); }));
-            l.Add(Check(FAN, "GPU fan curve valid", () => { string p = CurveProblem(s.GpuFanCurve); return p == null ? P(s.GpuFanCurve.Count + " points") : F(p, "Fix the curve in Tuning, Fans"); }));
+            l.Add(Check(FAN, "CPU fan curve valid", () => { if (noAsus) return S(NotHere); string p = CurveProblem(s.CpuFanCurve); return p == null ? P(s.CpuFanCurve.Count + " points") : F(p, "Fix the curve in Tuning, Fans"); }));
+            l.Add(Check(FAN, "GPU fan curve valid", () => { if (noAsus) return S(NotHere); string p = CurveProblem(s.GpuFanCurve); return p == null ? P(s.GpuFanCurve.Count + " points") : F(p, "Fix the curve in Tuning, Fans"); }));
             l.Add(Check(FAN, "Temperatures for linked fans", () =>
             {
+                if (noAsus) return S(NotHere);
                 if (double.IsNaN(_e.CpuTemp)) return F("CPU temperature missing", "Linked fans need it; install PawnIO and run as administrator");
                 if (_e.Power.DgpuOff) return P("CPU " + _e.CpuTemp.ToString("0") + " C; the NVIDIA GPU is off (Eco), so the CPU temperature is used for both fans");
                 if (double.IsNaN(_e.GpuTemp) && !double.IsNaN(FanGpu.Temp(GpuAdapters.Now.Nvidia, false, double.NaN, _e.CpuTemp, GpuAdapters.Now.Others)))
@@ -330,6 +341,7 @@ namespace RogControl.Services
             }));
             l.Add(Check(FAN, "Safety and ramp settings", () =>
             {
+                if (noAsus) return S(NotHere);
                 if (s.FanSafetyTemp < 70 || s.FanSafetyTemp > 100) return W("Safety temperature " + s.FanSafetyTemp + " C is unusual", "Use 80-95 C");
                 if (s.FanRampUpSeconds < 0 || s.FanRampDownSeconds < 0) return F("Negative ramp time", "Use 0 or more");
                 return P("Safety " + s.FanSafetyTemp + " C, ramp up " + s.FanRampUpSeconds + " s, ramp down " + s.FanRampDownSeconds + " s");
@@ -337,11 +349,12 @@ namespace RogControl.Services
 
             l.Add(Check(KB, "Keyboard lighting (USB HID)", () =>
             {
+                if (now.Lighting == Support.No) return S(NotHere);
                 string result = new KeyboardLightingService().Test();
                 return result.StartsWith("OK") ? P(result) : W(result, "Close Armoury Crate and try again");
             }));
 
-            l.Add(Check(APP, "Conflicting ASUS or tuning apps", () =>
+            l.Add(Check(APP, noAsus ? "Conflicting maker or tuning apps" : "Conflicting ASUS or tuning apps", () =>
             {
                 var hits = new List<string>();
                 foreach (var p in Process.GetProcesses())
@@ -352,9 +365,11 @@ namespace RogControl.Services
                         try { n = p.ProcessName; } catch { continue; }
                         if (n.IndexOf("ArmouryCrate", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("MyASUS", StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("Tuning Utility", StringComparison.OrdinalIgnoreCase) >= 0)
                             if (!hits.Contains(n)) hits.Add(n);
+                        string own = DiagnosticsService.MakerApp(n);
+                        if (own != null && !hits.Contains(own)) hits.Add(own);
                     }
                 }
-                return hits.Count == 0 ? P("None running") : W(string.Join(", ", hits) + " running", "They can override charge limit, power plan or fan settings");
+                return hits.Count == 0 ? P("None running") : W(string.Join(", ", hits) + " running", "They can override " + (noAsus ? "power settings and limits" : "charge limit, power plan or fan settings"));
             }));
             l.Add(Check(APP, "Settings file", () =>
             {
@@ -384,6 +399,8 @@ namespace RogControl.Services
         public TestResult ChargeWriteTest()
         {
             const string A = "Battery", N = "Charge limit write test (98%)";
+            // Never write to the firmware of a PC that is certainly no ASUS laptop, whatever button or view asked for it.
+            if (SystemCheck.NoAsus) return new TestResult { Area = A, Name = N, Status = TestStatus.Skip, Detail = NotHere + ", nothing was written" };
             var s = _e.Settings;
             var a = _e.Acpi;
             if (!a.TryOpen()) return new TestResult { Area = A, Name = N, Status = TestStatus.Fail, Detail = "ATKACPI not available", Hint = "Run as admin; install MyASUS / ASUS System Control Interface" };
@@ -417,6 +434,7 @@ namespace RogControl.Services
         public TestResult FanTestStart()
         {
             const string A = "Fans", N = "Fan test: ramp to 100%";
+            if (SystemCheck.NoAsus) return new TestResult { Area = A, Name = N, Status = TestStatus.Skip, Detail = NotHere + ", nothing was written" };
             var a = _e.Acpi;
             if (!a.TryOpen()) return new TestResult { Area = A, Name = N, Status = TestStatus.Fail, Detail = "ATKACPI not available", Hint = "Run as admin; install MyASUS / ASUS System Control Interface" };
             SelfTestGate.FanTestRunning = true;
