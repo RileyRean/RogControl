@@ -241,6 +241,8 @@ namespace RogControl.Services
             string refused = want ? MuxSwitch.EcoRefused(acpi) : null;
             if (want && _screenHold.Waits(MuxSwitch.IsScreen(refused), DateTime.UtcNow) && refused == null) refused = _ecoBlocked ?? MuxSwitch.ScreenByFirmware;
             if (refused != null) { EcoHeld(refused); return; }
+            // No monitor any more. If the firmware refuses below, the next try is the normal re-check, not every tick.
+            EcoFree();
             // Both make it easier for the firmware to switch the GPU off (settings of the card 'When Eco switches the NVIDIA GPU off').
             if (want && s.EcoCloseGpuApps) NvidiaClocks.CloseApps();
             if (want && s.EcoStopNvServices) NvidiaServices.Stop();
@@ -328,7 +330,7 @@ namespace RogControl.Services
                 WindowsPower.RestoreCpu();
                 if (!p.KeepBoost) BoostGuard.Undo();
                 ModesBack(acpi);
-                if (ModeLocked) OverlayPending = true;
+                OverlayPending = ModeLocked;
                 ApplyGpu(st, s, dry, acpi, recheck);
                 return;
             }
@@ -558,7 +560,7 @@ namespace RogControl.Services
 
         // The ASUS firmware mode and the Windows power mode from before RogControl's first change. Only undoes RogControl's own
         // writes, so also in dry run.
-        void ModesBack(AsusAcpi acpi)
+        public void ModesBack(AsusAcpi acpi)
         {
             string text;
             bool ok = AsusMode.PutBack(acpi, false, out text);

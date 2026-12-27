@@ -60,7 +60,7 @@ namespace RogControl.Services
         bool _uvStartDone, _uvWaitLogged;
         bool _dryKnown, _lastDry;
         // PowerManagerEnabled at the last SettingsChanged, and whether the last tick managed power (manager on or a mode picked by hand).
-        bool _pmLast, _manageLast, _testLast;
+        bool _pmLast, _manageLast, _testLast, _modesChecked;
         DateTime _gameAt = DateTime.MinValue, _gpuOnAgain = DateTime.MinValue;
         string _gameCached;
         static bool _hooked;
@@ -566,6 +566,8 @@ namespace RogControl.Services
             {
                 // Just switched off: put back once what the profiles changed (CPU cap, boost, power mode, Eco).
                 if (_manageLast) await Task.Run(() => Power.RestoreNeutral(dry, Acpi));
+                // First tick with the manager off: modes that a crash left behind. Nothing to do without a note on disk.
+                else if (!_modesChecked) await Task.Run(() => Power.ModesBack(Acpi));
                 // Still off: refused before, or left off by a crash.
                 else if (Power.DgpuOff && !dry && DateTime.UtcNow >= _gpuOnAgain)
                 {
@@ -577,6 +579,7 @@ namespace RogControl.Services
                 PowerReason = "Power manager disabled (Auto changes nothing; Silent, Balanced and Turbo still apply when picked)";
             }
             _manageLast = manage;
+            _modesChecked = true;
         }
 
         public void FullChargeNow()
