@@ -4,6 +4,7 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Next release
 
+- **New, power saved in light use** (History, Power saved; experimental): **Compare now** measures how much power the PC needs in Turbo, Balanced and Silent while it has little to do, and shows before and after. Plugged in, it counts the processor and the NVIDIA GPU; on battery the whole laptop, with the time a full battery would last. From then on it adds up what Silent saves. Games and heavy work are left out. Not run on a laptop yet.
 - **Fixed, the screen blinked now and then on a weak charger:** while an update or installation ran in the background, RogControl forgot that the charger is weak ("the battery drains while plugged in"). The refresh rate went from the weak charger's to the everyday one and about 80 seconds later back, and each change can make the screen blink. The keyboard light followed. A charger found weak now stays weak until you unplug it, start a game or heavy work, or switch the check off. Not run on a laptop yet.
 - **Ultimate mode, refresh rate:** a weak charger no longer changes the refresh rate there. Only games and unplugging do. Not run on a laptop yet.
 - **No refresh rate change for something short:** a game still gets its rate at once, but every other change waits until the new situation has lasted 30 seconds. A launcher that closes and starts the game, or a charger that loses contact for a moment, no longer blinks the screen twice. Not run on a laptop yet.
