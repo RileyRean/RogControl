@@ -19,6 +19,28 @@ namespace RogControl.Services
         public static bool UsbCountsAsLow(bool setting, bool usbC, bool slim) { return setting && usbC && !slim; }
     }
 
+    // The charger is weak because the battery drains for 20 s while it is plugged in. Once found it stays weak until the charger
+    // is unplugged or the check goes off.
+    public sealed class DrainWatch
+    {
+        public const int Seconds = 20;
+        DateTime? _since;
+        public bool Weak { get; private set; }
+
+        public void Reset() { _since = null; Weak = false; }
+
+        // off: the check is switched off, or a game pauses it. paused: an installation or update runs, whose load drains the
+        // battery too. That only keeps a new drain from counting: a charger found weak before stays weak, or every background
+        // updater would switch the refresh rate up and, a minute later, down again.
+        public void Tick(bool off, bool paused, bool discharging, DateTime now)
+        {
+            if (off) { Reset(); return; }
+            if (paused || !discharging) { _since = null; return; }
+            if (!_since.HasValue) _since = now;
+            else if ((now - _since.Value).TotalSeconds >= Seconds) Weak = true;
+        }
+    }
+
     public static class EnergySaverRules
     {
         // Before Windows 11 24H2 energy saver needs a battery. Until the check is done a desktop counts as one without.

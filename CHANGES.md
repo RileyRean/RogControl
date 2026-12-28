@@ -4,6 +4,10 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Next release
 
+- **Fixed, the screen blinked now and then on a weak charger:** while an update or installation ran in the background, RogControl forgot that the charger is weak ("the battery drains while plugged in"). The refresh rate went from the weak charger's to the everyday one and about 80 seconds later back, and each change can make the screen blink. The keyboard light followed. A charger found weak now stays weak until you unplug it, start a game or heavy work, or switch the check off. Not run on a laptop yet.
+
+## 36.0.0
+
 Fixes from a full review of the functions and safeguards, a memory cleaner that notices demanding programs by itself and spares Windows' own files, and settings in better places. None of it has been run on a real laptop yet.
 
 **New**
