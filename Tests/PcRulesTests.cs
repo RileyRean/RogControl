@@ -94,37 +94,100 @@ namespace RogControl.Tests
 
         static readonly DateTime T0 = new DateTime(2026, 12, 28, 2, 54, 0);
 
+        // Loses one point a minute from the first level to the last.
+        static void Drain(DrainWatch d, int from, int to, int limit, DateTime t, bool paused = false)
+        {
+            for (int s = 0; s <= (from - to) * 60; s += 3) d.Tick(false, paused, true, from - s / 60, limit, t.AddSeconds(s));
+        }
+
         static DrainWatch FoundWeak()
         {
             var d = new DrainWatch();
-            d.Tick(false, false, true, T0);
-            d.Tick(false, false, true, T0.AddSeconds(19));
+            Drain(d, 60, 58, 80, T0);
             Assert.False(d.Weak);
-            d.Tick(false, false, true, T0.AddSeconds(20));
+            d.Tick(false, false, true, 57, 80, T0.AddSeconds(180));
             Assert.True(d.Weak);
             return d;
+        }
+
+        // Riley's 330 W charger, 2026-12-27: the battery was at 98 % and the charger counted as weak.
+        [Theory]
+        [InlineData(100, 95, 100)]  // full, no limit
+        [InlineData(98, 80, 80)]    // charged above the limit before it was set
+        [InlineData(80, 76, 80)]    // held at the limit
+        [InlineData(60, 56, 60)]
+        public void DrainAtTheChargeLimit_IsNotAWeakCharger(int from, int to, int limit)
+        {
+            var d = new DrainWatch();
+            Drain(d, from, to, limit, T0);
+            Assert.False(d.Weak);
+        }
+
+        [Theory]
+        [InlineData(100, 92, 100)]
+        [InlineData(80, 72, 80)]
+        [InlineData(98, 72, 80)]
+        [InlineData(40, 37, 80)]
+        public void BatteryThatKeepsFalling_IsAWeakCharger(int from, int to, int limit)
+        {
+            var d = new DrainWatch();
+            Drain(d, from, to + 1, limit, T0);
+            Assert.False(d.Weak);
+            Drain(d, to, to, limit, T0.AddHours(2));
+            d.Tick(false, false, true, to, limit, T0.AddHours(2).AddSeconds(20));
+            Assert.True(d.Weak);
+        }
+
+        [Fact]
+        public void ShortDrains_DoNotCount()
+        {
+            var d = new DrainWatch();
+            d.Tick(false, false, false, 60, 80, T0);
+            for (int i = 0; i < 40; i++) d.Tick(false, false, i % 5 != 4, 55, 80, T0.AddSeconds(3 * i));
+            Assert.False(d.Weak);
+        }
+
+        [Fact]
+        public void UnknownLevel_IsNotALoss()
+        {
+            var d = new DrainWatch();
+            d.Tick(false, false, true, 60, 80, T0);
+            for (int i = 1; i < 30; i++) d.Tick(false, false, true, 0, 80, T0.AddSeconds(3 * i));
+            Assert.False(d.Weak);
         }
 
         [Fact]
         public void WeakCharger_StaysWeakWhileAnUpdateRuns()
         {
             var d = FoundWeak();
-            for (int i = 0; i < 30; i++) { d.Tick(false, true, i % 2 == 0, T0.AddSeconds(23 + 3 * i)); Assert.True(d.Weak); }
-            d.Tick(false, false, false, T0.AddSeconds(120));
+            for (int i = 0; i < 30; i++) { d.Tick(false, true, i % 2 == 0, 57, 80, T0.AddSeconds(183 + 3 * i)); Assert.True(d.Weak); }
+            d.Tick(false, false, false, 57, 80, T0.AddSeconds(300));
             Assert.True(d.Weak);
+        }
+
+        [Fact]
+        public void WeakCharger_EndsWhenTheLossIsChargedBack()
+        {
+            var d = FoundWeak();
+            d.Tick(false, false, false, 59, 80, T0.AddSeconds(600));
+            Assert.True(d.Weak);
+            d.Tick(false, false, false, 60, 80, T0.AddSeconds(900));
+            Assert.False(d.Weak);
+            // The next loss counts from here.
+            Drain(d, 60, 58, 80, T0.AddSeconds(903));
+            Assert.False(d.Weak);
         }
 
         [Fact]
         public void DrainDuringAnUpdate_IsNotAWeakCharger()
         {
             var d = new DrainWatch();
-            for (int i = 0; i < 30; i++) d.Tick(false, true, true, T0.AddSeconds(3 * i));
+            Drain(d, 60, 50, 80, T0, true);
             Assert.False(d.Weak);
-            // The 20 seconds start after the update.
-            d.Tick(false, false, true, T0.AddSeconds(90));
-            d.Tick(false, false, true, T0.AddSeconds(100));
+            // The loss counts from the end of the update.
+            Drain(d, 50, 48, 80, T0.AddHours(1));
             Assert.False(d.Weak);
-            d.Tick(false, false, true, T0.AddSeconds(110));
+            d.Tick(false, false, true, 47, 80, T0.AddHours(1).AddSeconds(180));
             Assert.True(d.Weak);
         }
 
@@ -132,7 +195,7 @@ namespace RogControl.Tests
         public void WeakCharger_IsForgottenInAGameAndWhenUnplugged()
         {
             var d = FoundWeak();
-            d.Tick(true, false, true, T0.AddSeconds(23));
+            d.Tick(true, false, true, 57, 80, T0.AddSeconds(200));
             Assert.False(d.Weak);
             d = FoundWeak();
             d.Reset();

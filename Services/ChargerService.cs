@@ -21,7 +21,7 @@ namespace RogControl.Services
     // Detects a low-wattage charger:
     // 1) ASUS charger type (0x0012006C): 2 = USB-C, 1 = barrel;
     // 2) the negotiated charger contract (current x voltage) from the battery driver, when the laptop exposes it;
-    // 3) optionally: AC is online but the battery keeps draining (charger cannot carry the load).
+    // 3) optionally: AC is online but the battery keeps losing charge (charger cannot carry the load), see DrainWatch.
     public class ChargerService
     {
         static readonly Guid BatteryClass = new Guid("72631E54-78A4-11D0-BCF7-00AA00B7B32A");
@@ -33,6 +33,8 @@ namespace RogControl.Services
         int _failCount;
         bool _contractUnsupported;
         readonly DrainWatch _drain = new DrainWatch();
+        int _limit = 100;
+        DateTime _limitAt = DateTime.MinValue;
 
         [StructLayout(LayoutKind.Sequential)]
         struct SP_DEVICE_INTERFACE_DATA
@@ -120,8 +122,17 @@ namespace RogControl.Services
         // Without a separate GPU the USB-C charger is the normal one (ChargerRules).
         public static bool Slim { get { var g = GpuAdapters.Now; return ChargerRules.Slim(PcInfo.Desktop, g.Nvidia, g.Others); } }
 
-        // gaming: a game or heavy work runs. installing: an installation or update runs.
-        public ChargerInfo Read(AppSettings s, bool gaming, bool installing, AsusAcpi acpi)
+        // The charge limit the laptop has now, asked for at most every 30 s. 100 = none, or nobody tells.
+        int LimitNow(AppSettings s, AsusAcpi acpi, MakerControl maker)
+        {
+            if ((DateTime.Now - _limitAt).Duration().TotalSeconds < 30) return _limit;
+            _limitAt = DateTime.Now;
+            int v = acpi != null && acpi.IsOpen ? ChargeManager.LimitNow(s, acpi) ?? -1 : maker != null ? maker.BatteryLimitNow() : -1;
+            return _limit = v > 0 && v <= 100 ? v : 100;
+        }
+
+        // gaming: a game or heavy work runs. installing: an installation or update runs. percent: the battery level.
+        public ChargerInfo Read(AppSettings s, bool gaming, bool installing, int percent, AsusAcpi acpi, MakerControl maker)
         {
             var r = new ChargerInfo();
             try
@@ -150,7 +161,11 @@ namespace RogControl.Services
 
                 bool useFallback = s.LowChargerFallback && !(gaming && s.FallbackNotInGame);
                 bool paused = installing && s.FallbackNotInGame;
-                _drain.Tick(!useFallback, paused, discharging, DateTime.Now);
+                bool before = _drain.Weak;
+                int charge = LimitNow(s, acpi, maker);
+                _drain.Tick(!useFallback, paused, discharging, percent, charge, DateTime.Now);
+                if (_drain.Weak != before)
+                    Log.Info("Charger " + (_drain.Weak ? "counts as weak: the battery loses charge while plugged in" : "no longer counts as weak") + " (battery " + percent + " %, charge limit " + charge + " %)");
 
                 bool known = !double.IsNaN(r.Watts);
                 bool slim = Slim;
@@ -161,7 +176,7 @@ namespace RogControl.Services
                 r.IsLow = lowByWatts || lowByUsb || r.Weak;
                 r.LowReason = lowByUsb ? "USB-C charger" : lowByWatts ? r.Watts.ToString("0") + " W (below " + limit + " W)" : r.Weak ? "battery drains while plugged in" : null;
                 string kind = r.ChargerMode == 2 ? "USB-C" : r.ChargerMode == 1 ? "barrel" : r.ChargerMode >= 0 ? "type " + r.ChargerMode : "type unknown";
-                r.Text = "AC, " + kind + ", " + (known ? r.Watts.ToString("0") + " W" : "wattage not reported by this laptop") + (r.Weak ? ", battery draining" : "");
+                r.Text = "AC, " + kind + ", " + (known ? r.Watts.ToString("0") + " W" : "wattage not reported by this laptop") + (r.Weak ? ", battery losing charge" : "");
                 if (s.LowChargerFallback && !useFallback) r.Text += " - drain detection paused while gaming";
                 else if (s.LowChargerFallback && paused && !r.Weak) r.Text += " - drain detection paused during an installation or update";
                 if (!s.LowChargerFallback) r.Text += " - drain detection off";

@@ -637,6 +637,7 @@ namespace RogControl.Services
             ["An installation or update is running and does not need Turbo: {0}."] = "Beží inštalácia alebo aktualizácia a nepotrebuje Turbo: {0}.",
             ["Installed Steam games found (read-only)"] = "Nájdené nainštalované hry zo Steamu (iba na čítanie)",
             ["Instant"] = "Okamžitá",
+            ["It changes when the battery has charged again or you plug in a stronger charger."] = "Zmení sa, keď sa batéria znova nabije alebo keď pripojíte silnejšiu nabíjačku.",
             ["It changes when you plug in a stronger charger."] = "Zmení sa, keď pripojíte silnejšiu nabíjačku.",
             ["It changes when you plug in the charger."] = "Zmení sa, keď pripojíte nabíjačku.",
             ["It stays until you pick another mode or Auto."] = "Zostane, kým nevyberiete iný režim alebo Auto.",
