@@ -40,6 +40,7 @@ namespace RogControl
             Updater.Start();
             PrerequisiteService.Start(_win.Engine);
             CoreTuner.Init(_win.Engine);
+            IdleSaving.Init();
             GpuTest.Init(_win.Engine);
             GpuWakeGuard.Init(_win.Engine);
             KeyboardTimeout.Start(_win.Engine);
@@ -154,6 +155,7 @@ namespace RogControl
             Step("core tests", CoreTuner.Shutdown);
             Step("GPU test", GpuTest.Shutdown);
             Step("recorder", Recorder.Shutdown);
+            Step("power saved", IdleSaving.Shutdown);
             Step("tray icon", () => { if (_tray != null) _tray.Dispose(); });
             Step("putting back what RogControl changed", () => { if (_win != null) _win.Engine.Shutdown(); });
             base.OnExit(e);

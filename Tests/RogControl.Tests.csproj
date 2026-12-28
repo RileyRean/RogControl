@@ -46,6 +46,7 @@
     <Compile Include="../Services/LoadRules.cs" Link="Product/LoadRules.cs" />
     <Compile Include="../Services/FoundGames.cs" Link="Product/FoundGames.cs" />
     <Compile Include="../Services/FactoryLimits.cs" Link="Product/FactoryLimits.cs" />
+    <Compile Include="../Services/IdleRules.cs" Link="Product/IdleRules.cs" />
     <Compile Include="../Services/InstallRules.cs" Link="Product/InstallRules.cs" />
     <Compile Include="../Services/MakerLaptop.cs" Link="Product/MakerLaptop.cs" />
     <Compile Include="../Services/MakerControl.cs" Link="Product/MakerControl.cs" />

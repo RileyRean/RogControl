@@ -480,6 +480,8 @@ namespace RogControl.Services
             // Statistics: one sample per poll, kept for an hour and written to a file while recording.
             try { Recorder.Add(this); }
             catch (Exception ex) { StageFailed("statistics", ex); }
+            try { await IdleSaving.Tick(this); }
+            catch (Exception ex) { StageFailed("power saved", ex); }
         }
 
         async Task UndervoltAtStart(AppSettings s, bool dry)

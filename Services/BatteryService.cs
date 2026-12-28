@@ -59,6 +59,14 @@ namespace RogControl.Services
             return b;
         }
 
+        // What the whole laptop takes from the battery right now, in watts. NaN while it does not discharge, and for the values
+        // some firmware reports when it does not know (0, or far out of range).
+        public static double DischargeWatts()
+        {
+            double mw = First("BatteryStatus", "DischargeRate");
+            return mw >= 1000 && mw <= 500000 ? mw / 1000 : double.NaN;
+        }
+
         static double First(string cls, string prop)
         {
             try

@@ -46,7 +46,7 @@ Power, temperature, clocks and an undervolt curve you can drag or type.
 <details>
 <summary><b>More pictures:</b> history, CPU cores, laptop settings, tray panel</summary>
 
-**History:** temperatures, clocks, load, power and fan speeds of the last hour, or a saved recording.
+**History:** temperatures, clocks, load, power and fan speeds of the last hour, or a saved recording, and how much power Silent saves in light use.
 
 ![Graphs of temperature, clock, load and power](docs/screenshots/history-graphs.png)
 
@@ -221,7 +221,7 @@ The menu on the left has six places. Each setting is in one place only.
 | **Automation** | What the laptop does in each situation, what each mode does, how a situation is recognised, what games get |
 | **Tuning** | Fans, Processor (undervolt and power limits), NVIDIA GPU (power, clocks, undervolt curve and, on RTX 50 laptops, a raised power limit), Core tests, Safety (start delay and crash guard) |
 | **Laptop** | Screen and graphics, Battery and sleep, Keyboard, Memory (cleaning), System (lights and sound, ASUS services). On a desktop it is called **This PC** and has one tab, Sleep and keyboard, instead of two |
-| **History** | Graphs and recordings, CPU cores |
+| **History** | Graphs and recordings, power saved, CPU cores |
 | **Settings** | App, Profiles, Updates, When something is wrong, Undo |
 
 The bottom of the menu always shows the running mode and the **Dry run** switch (switching it off asks first). The **search box** at the top (Ctrl+F) finds any setting, button or fold-out by its text: pick a result with the mouse or the arrow keys and Enter, and RogControl opens its page and the fold-outs around it and marks it for a moment. Everything works with the keyboard; a light ring shows where you are.
@@ -391,6 +391,8 @@ How many minutes after the PC starts the undervolt and power limits are applied 
 **Graphs** shows what RogControl measures at every poll: temperatures (CPU, GPU, the fan control temperature), CPU clock (average and fastest core), load (CPU, GPU), power (CPU package, GPU) and fan speeds. The last hour is always kept in memory; choose how much to show (5 minutes to everything). Point at a graph to see its values in a small box beside the pointer, and every value at that moment, including each core's clock, temperature and load, the power mode and the game or heavy work that ran.
 
 **FPS counter** (off by default) measures the average frames per second and the 1% low (the slowest 1% of the frames of the last 30 seconds) of a detected game. They go into the graphs and recordings, and can be shown over the game in a corner you choose. The numbers come from Windows' event tracing, as in PresentMon; nothing is put into the game. The display over the game works in borderless and windowed mode, not in exclusive full screen.
+
+**Power saved** (experimental) shows before and after for light use, when full performance is not needed. **Compare now** measures Turbo, Balanced and Silent one after the other, each with your own settings, in about 5 to 10 minutes, and goes back to the mode from before. Leave the PC alone meanwhile; games and heavy work stop it. It needs dry run off. Plugged in, it compares the processor and the NVIDIA GPU. On battery it measures the whole laptop, screen included, and says how long a full battery would last. After the first comparison it also adds up what Silent saves in light use, as an estimate.
 
 **Start recording** writes every sample to a CSV file until you stop it (a new file never overwrites an older one); **Save the last 30 minutes** saves what is in memory, handy right after a stutter or a crash of a game. You can also let RogControl record by itself while a game or heavy work runs; if you stop such a recording, it does not start again until the game or heavy work ends. Pick a recording under **Show** to see it again: **Play** replays it (1×, 5×, 20× or 60×), the slider or a click on a graph jumps to a moment. Recordings are in `%ProgramData%\RogControl\recordings` and open in Excel (numbers use a decimal point).
 
