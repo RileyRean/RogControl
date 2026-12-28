@@ -298,7 +298,7 @@ namespace RogControl.Services
                         gamePathsNow.Add(path);
                         if (!_newGames.Contains(path)) old = true;
                     }
-                    else if (heavyByLoad && _load.Work(path) != LoadKind.None && !working.Any(w => string.Equals(w.Key, path, StringComparison.OrdinalIgnoreCase)) && LoadRules.MayBeWork(name, path) && !Own(path))
+                    else if (heavyByLoad && _load.Work(path, true) != LoadKind.None && _load.Work(path, FoundGames.Has(path, true)) != LoadKind.None && !working.Any(w => string.Equals(w.Key, path, StringComparison.OrdinalIgnoreCase)) && LoadRules.MayBeWork(name, path) && !Own(path))
                         working.Add(new KeyValuePair<string, string>(path, name));
                 }
             }
@@ -309,7 +309,14 @@ namespace RogControl.Services
             foreach (var k in _installActiveUntil.Where(kv => kv.Value <= now || !installOn).Select(kv => kv.Key).ToList()) _installActiveUntil.Remove(k);
             InstallRunning = _installActiveUntil.Count == 0 ? null : string.Join(", ", _installActiveUntil.Keys.OrderBy(x => x));
             // Processor load during an installation is most likely its own (InstallRules.Turbo).
-            var hard = working.Where(w => LoadRules.Counts(_load.Work(w.Key), InstallRunning != null, cpuTurbo, gpuTurbo)).Select(w => w.Value).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            var counting = working.Where(w => LoadRules.Counts(_load.Work(w.Key, true), InstallRunning != null, cpuTurbo, gpuTurbo)).ToList();
+            // Only what counts now is remembered, so nothing that worked during an installation.
+            foreach (var w in counting.Where(w => LoadRules.Lasts(w.Key) && !FoundGames.Has(w.Key, true)))
+            {
+                FoundGames.Add(w.Value, w.Key, true);
+                Log.Info("Heavy work noticed by its load and remembered: " + w.Value + " (" + w.Key + ")");
+            }
+            var hard = counting.Select(w => w.Value).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
             string byLoad = hard.Count == 0 ? null : string.Join(", ", hard);
             if (byLoad != HeavyByLoad) Log.Info(byLoad == null ? "Heavy work noticed by its load ended" : "Heavy work noticed by its load: " + byLoad);
             HeavyByLoad = byLoad;

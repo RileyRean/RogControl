@@ -105,7 +105,7 @@ namespace RogControl
         readonly TextBox _tbFolders = Lines(80), _tbManual = Lines(80), _tbIgnore = Lines(80), _tbHeavy = Lines(140), _tbInstall = Lines(140);
         readonly CheckBox _chkGameLoad = Ui.Check("A program that draws hard in the front window is a game"), _chkHeavyLoad = Ui.Check("Any other program that works hard is heavy work");
         readonly TextBox _tbLoadGpu = Ui.Number(), _tbLoadCpu = Ui.Number();
-        readonly StackPanel _found = new StackPanel();
+        readonly StackPanel _found = new StackPanel(), _foundWork = new StackPanel();
         string _foundShown;
         readonly CheckBox _chkInstall = Ui.Check("Installations and updates do not switch to Turbo");
         readonly TextBox _tbInstalled = new TextBox { Height = 150, IsReadOnly = true, TextWrapping = TextWrapping.NoWrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -701,10 +701,12 @@ namespace RogControl
                     _chkHeavyLoad,
                     Ui.Row("Hard means for a minute at least", _tbLoadGpu, Unit("% of the GPU or"), _tbLoadCpu, Unit("% of the processor")),
                     Now.Line(() => _e.Games.HeavyByLoad, n => n ?? Loc.T("no heavy work noticed by its load"), 3),
-                    Ui.Note("A game is remembered and counts from its next start on as soon as it runs, however light it is. The refresh rate also changes only from the next start on, so the screen does not blink while you play. Heavy work counts only while it works and for a minute after. It changes nothing on battery, or while you have picked Silent yourself."),
+                    Ui.Note("A game is remembered and counts from its next start on as soon as it runs, however light it is. The refresh rate also changes only from the next start on, so the screen does not blink while you play. Heavy work is remembered too and then counts after about 20 seconds of load, but only while it works and for a minute after. It changes nothing on battery, or while you have picked Silent yourself."),
                     Ui.Note("Browsers, video players, calls, launchers, archivers and Windows itself never count. During an installation the processor load does not count."),
                     Ui.Section("Games found by their load"),
-                    _found),
+                    _found,
+                    Ui.Section("Heavy work found by its load"),
+                    _foundWork),
                     "Programs noticed by their load"),
                 Ui.Advanced(Ui.Stack(
                     _chkInstall,
@@ -763,27 +765,33 @@ namespace RogControl
             _gamesCard.Visibility = _gamePrefBox.Visibility == Visibility.Visible || _ccdBox.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
         }
 
-        // The remembered games, except those that are on the ignored programs by now (also when that is not applied yet).
+        // The remembered programs, except those that are on the ignored programs by now (also when that is not applied yet).
         void ShowFound()
         {
             var ignored = new HashSet<string>(Lines(_tbIgnore).Select(ProcessPattern.Clean), StringComparer.OrdinalIgnoreCase);
-            var games = FoundGames.All().Where(g => !ignored.Contains(g.Name)).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-            string shown = Loc.Language + "|" + string.Join("|", games.Select(g => g.Path));
+            var all = FoundGames.All().Where(g => !ignored.Contains(g.Name)).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            string shown = Loc.Language + "|" + string.Join("|", all.Select(g => g.Work + g.Path));
             if (shown == _foundShown) return;
             _foundShown = shown;
-            _found.Children.Clear();
-            foreach (var g in games)
+            FillFound(_found, all.Where(g => !g.Work).ToList(), "Not a game");
+            FillFound(_foundWork, all.Where(g => g.Work).ToList(), "Not heavy work");
+        }
+
+        void FillFound(StackPanel box, List<FoundGame> programs, string button)
+        {
+            box.Children.Clear();
+            foreach (var g in programs)
             {
                 string name = g.Name;
-                var not = new Button { Content = Loc.T("Not a game"), ToolTip = Loc.F("Adds {0} to the ignored programs. Counts after Apply.", name), Margin = new Thickness(0, 0, 10, 0) };
-                AutomationProperties.SetName(not, Loc.T("Not a game") + ": " + name);
+                var not = new Button { Content = Loc.T(button), ToolTip = Loc.F("Adds {0} to the ignored programs. Counts after Apply.", name), Margin = new Thickness(0, 0, 10, 0) };
+                AutomationProperties.SetName(not, Loc.T(button) + ": " + name);
                 not.Click += (o, a) => { _tbIgnore.Text = Join(Lines(_tbIgnore).Concat(new[] { name }).ToList()); ShowFound(); };
                 var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 4) };
                 row.Children.Add(not);
                 row.Children.Add(new TextBlock { Text = name, ToolTip = g.Path, VerticalAlignment = VerticalAlignment.Center });
-                _found.Children.Add(row);
+                box.Children.Add(row);
             }
-            if (games.Count == 0) _found.Children.Add(Ui.Note(Loc.T("None yet.")));
+            if (programs.Count == 0) box.Children.Add(Ui.Note(Loc.T("None yet.")));
         }
 
         void ShowInstalled(List<string> games = null)
