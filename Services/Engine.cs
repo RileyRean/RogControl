@@ -375,7 +375,7 @@ namespace RogControl.Services
             bool gaming = Game != null;
             // Games and heavy work (benchmarks, rendering) both get the performance profile and keep energy saver off.
             bool busyApp = gaming || (Heavy != null && !HeavyOnlyByLoad);
-            try { ChargerNow = await Task.Run(() => Charger.Read(s, busyApp, Installing != null, Acpi)); }
+            try { ChargerNow = await Task.Run(() => Charger.Read(s, busyApp, Installing != null, Battery.Percent, Acpi, Maker)); }
             catch (Exception ex) { StageFailed("charger read", ex); }
             try { await Task.Run(() => ReadFans()); }
             catch (Exception ex) { StageFailed("fan speed read", ex); }

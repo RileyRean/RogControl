@@ -19,25 +19,38 @@ namespace RogControl.Services
         public static bool UsbCountsAsLow(bool setting, bool usbC, bool slim) { return setting && usbC && !slim; }
     }
 
-    // The charger is weak because the battery drains for 20 s while it is plugged in. Once found it stays weak until the charger
-    // is unplugged or the check goes off.
+    // The charger is weak because the battery really loses charge while it is plugged in: it drains for 20 s and is Loss points
+    // lower than before. Draining alone proves nothing: a laptop stops charging at the charge limit (or when full) and takes
+    // small amounts from the battery until it charges again a few points lower. So only charge below the point where every
+    // laptop charges again (Hold under the limit) counts. A weak charger is strong again once the battery got the loss back.
     public sealed class DrainWatch
     {
-        public const int Seconds = 20;
+        public const int Seconds = 20, Hold = 5, Loss = 3;
         DateTime? _since;
+        int _from = -1;     // the level the loss is counted from, -1 = not known yet
         public bool Weak { get; private set; }
 
-        public void Reset() { _since = null; Weak = false; }
+        public void Reset() { _since = null; _from = -1; Weak = false; }
 
         // off: the check is switched off, or a game pauses it. paused: an installation or update runs, whose load drains the
         // battery too. That only keeps a new drain from counting: a charger found weak before stays weak, or every background
         // updater would switch the refresh rate up and, a minute later, down again.
-        public void Tick(bool off, bool paused, bool discharging, DateTime now)
+        // percent: the battery level, 0 or less = not known. limit: the charge limit in percent, 100 = none.
+        public void Tick(bool off, bool paused, bool discharging, int percent, int limit, DateTime now)
         {
             if (off) { Reset(); return; }
-            if (paused || !discharging) { _since = null; return; }
+            if (percent <= 0) { _since = null; return; }
+            int top = limit - Hold;
+            if (Weak)
+            {
+                if (percent >= Math.Min(_from, top)) { Reset(); _from = percent; }
+                return;
+            }
+            if (paused) { _since = null; _from = percent; return; }
+            if (percent > _from) _from = percent;
+            if (!discharging) { _since = null; return; }
             if (!_since.HasValue) _since = now;
-            else if ((now - _since.Value).TotalSeconds >= Seconds) Weak = true;
+            if ((now - _since.Value).TotalSeconds >= Seconds && Math.Min(_from, top) - percent >= Loss) Weak = true;
         }
     }
 

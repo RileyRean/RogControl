@@ -58,7 +58,7 @@ namespace RogControl
                     : Loc.F("Switches to {0} in {1} minutes.", Loc.T(Ui.ModeName(p)), m.ToString("0.#"));
             }
             if (s.SaverOnBattery && e.Battery.Present && !e.Battery.OnAc) return Loc.T(PcInfo.Words("It changes when you plug in the charger.", "It changes when the mains power is back."));
-            if (s.SaverOnLowCharger && e.ChargerNow.IsLow) return Loc.T("It changes when you plug in a stronger charger.");
+            if (s.SaverOnLowCharger && e.ChargerNow.IsLow) return Loc.T(e.ChargerNow.Weak ? "It changes when the battery has charged again or you plug in a stronger charger." : "It changes when you plug in a stronger charger.");
             string idle = Loc.T(string.Equals(s.AutoIdleProfile, "balanced", StringComparison.OrdinalIgnoreCase) ? "Balanced" : "Silent");
             if (e.Game != null) return Loc.F("Goes back to {0} after the game ends.", idle);
             if (e.Heavy != null || e.Power.Current == PState.Performance) return Loc.F("Goes back to {0} after the work ends.", idle);
