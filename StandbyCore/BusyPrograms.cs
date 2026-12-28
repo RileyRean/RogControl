@@ -53,6 +53,12 @@ namespace StandbyCore
 
         // ---------- what the cleaner and the app ask ----------
 
+        // The app needs the readings for itself too, also while no rule of the cleaner does.
+        public static volatile bool AlsoNeeded;
+        static volatile BusyReading _latest;
+        // The last reading, or null while there is none.
+        public static BusyReading Latest { get { return _latest; } }
+
         static List<string> Ask(Func<BusyRules, TimeSpan, IEnumerable<BusyProgram>> what) { lock (Gate) return what(Rules, _at).Select(p => p.Path).ToList(); }
 
         // Under load now or in the last minutes.
@@ -85,6 +91,7 @@ namespace StandbyCore
         // Every few seconds; returns at once. The first reading of the counters can take a second.
         internal static void Tick(bool needed, IStandbyGames games)
         {
+            needed |= AlsoNeeded;
             if (Interlocked.CompareExchange(ref _working, 1, 0) != 0) return;
             if (needed ? _lastRead.HasValue && Clock.Elapsed - _lastRead.Value < Every : _lastRead == null) { Volatile.Write(ref _working, 0); return; }
             Task.Run(() =>
@@ -104,6 +111,7 @@ namespace StandbyCore
             _seen = new Dictionary<int, Seen>();
             _drives = null;
             _lastRead = null;
+            _latest = null;
             lock (Gate) Rules.Clear();
         }
 
@@ -120,9 +128,9 @@ namespace StandbyCore
             _lastRead = at;
             var processes = List();
             // Without the list nobody knows what runs or has closed.
-            if (processes == null) { _seen.Clear(); lock (Gate) Rules.Clear(); return; }
-            Dictionary<int, double> gpu;
-            try { gpu = Gpu(at); }
+            if (processes == null) { _seen.Clear(); _latest = null; lock (Gate) Rules.Clear(); return; }
+            Dictionary<int, double> gpu, draw = new Dictionary<int, double>();
+            try { gpu = Gpu(at, draw); }
             catch (Exception ex) { CloseGpu(); _gpuFailed = at; gpu = new Dictionary<int, double>(); Problem("GPU", ex.Message); }
             var seen = new Dictionary<int, Seen>();
             var uses = new List<BusyUse>();
@@ -136,14 +144,15 @@ namespace StandbyCore
                     bool same = _seen.TryGetValue(p.Pid, out old) && old.Created == p.Created;
                     string path = same && old.Path != null ? old.Path : PathOf(p.Pid, text, at);
                     seen[p.Pid] = new Seen { Created = p.Created, CpuTime = p.CpuTime, Path = path };
-                    double g = 0;
-                    if (same) gpu.TryGetValue(p.Pid, out g);
-                    uses.Add(new BusyUse { Path = path, Gpu = g, Cpu = same && span > TimeSpan.Zero ? 100.0 * (p.CpuTime - old.CpuTime) / span.Ticks / Environment.ProcessorCount : 0 });
+                    double g = 0, d = 0;
+                    if (same) { gpu.TryGetValue(p.Pid, out g); draw.TryGetValue(p.Pid, out d); }
+                    uses.Add(new BusyUse { Path = path, Pid = p.Pid, Gpu = g, Draw = d, Cpu = same && span > TimeSpan.Zero ? 100.0 * (p.CpuTime - old.CpuTime) / span.Ticks / Environment.ProcessorCount : 0 });
                 }
             }
             finally { Marshal.FreeHGlobal(text); }
             _seen = seen;
             lock (Gate) { _at = at; Rules.Add(at, span, uses, p => BusyRules.Never(p, AppContext.BaseDirectory) || games.Ignored(p)); }
+            _latest = new BusyReading { At = at, Span = span, GpuKnown = gpu.Count > 0, Uses = uses };
         }
 
         // null: Windows did not answer.
@@ -178,8 +187,8 @@ namespace StandbyCore
             return BusyRules.DrivePath(path, v => _drives(v, 0));
         }
 
-        // Percent of the busiest engine per process since the last call.
-        static Dictionary<int, double> Gpu(TimeSpan at)
+        // Percent of the busiest engine per process since the last call. draw: of the busiest one that draws.
+        static Dictionary<int, double> Gpu(TimeSpan at, Dictionary<int, double> draw)
         {
             var found = new Dictionary<int, double>();
             if (_gpuFailed.HasValue && at - _gpuFailed.Value < GpuAgain) return found;
@@ -217,8 +226,10 @@ namespace StandbyCore
                     var item = Marshal.PtrToStructure<CounterItem>(items + i * one);
                     // 0 and 1 are the two states of a valid value.
                     if (item.Status > 1) continue;
-                    int pid = BusyRules.EnginePid(Marshal.PtrToStringUni(item.Name));
+                    string engine = Marshal.PtrToStringUni(item.Name);
+                    int pid = BusyRules.EnginePid(engine);
                     double old;
+                    if (pid != 0 && BusyRules.EngineDraws(engine) && (!draw.TryGetValue(pid, out old) || item.Value > old)) draw[pid] = item.Value;
                     if (pid != 0 && (!found.TryGetValue(pid, out old) || item.Value > old)) found[pid] = item.Value;
                 }
             }

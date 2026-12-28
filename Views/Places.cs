@@ -12,7 +12,7 @@ namespace RogControl
     //   Automation
     //   Tuning:   Fans (last on a desktop), Processor, NVIDIA GPU, Core tests, Safety (by part of the laptop, not by kind of setting)
     //   Laptop:   Screen and graphics, Battery and sleep, Keyboard, Memory, System ("This PC" on a desktop, with one tab Sleep and keyboard)
-    //   History:  Graphs, CPU cores
+    //   History:  Graphs, Power saved, CPU cores
     //   Settings: App, Profiles, Updates, When something is wrong, Undo
     // Texts in other files name these places, so a renamed place or tab needs those texts and Services/LocSk.cs changed too.
     public static class Places
@@ -71,6 +71,7 @@ namespace RogControl
 
             Shell.AddPlace(w, "History", HistoryIcon, "History", null,
                 Page("Graphs", () => new StatsView(w), () => new FpsCard(w)),
+                Page("Power saved", () => new IdleSavingCard(w)),
                 Page("CPU cores", () => new CoresView(e), () => cpu == null ? null : cpu.CoreStatsCard));
 
             Shell.AddPlace(w, "Settings", SettingsIcon, "Settings", null,

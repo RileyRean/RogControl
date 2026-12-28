@@ -440,6 +440,8 @@ namespace RogControl
             var gp = Engine.GpuPower;
             Task.Run(() => { bool gone = gp.TakeBackNow(null); Log.Info("Reset to defaults, no raised GPU power limit left in the registry: " + gone); });
             bool hadStart = s.StartWithWindows;
+            // Its exceptions, the ignored programs, go back to the default too.
+            FoundGames.Clear();
             var def = new AppSettings();
             // SettingsVersion is kept: its default (0) would run the one-time settings upgrade again at the next start.
             foreach (var p in typeof(AppSettings).GetProperties())

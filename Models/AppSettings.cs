@@ -153,6 +153,12 @@ namespace RogControl.Models
         // profile and energy saver (not for the gaming refresh rate). A name ending in * matches every process starting with it.
         public bool HeavyAppDetection { get; set; } = true;
         public List<string> HeavyProcesses { get; set; } = DefaultHeavy();
+        // Programs no list knows are noticed by their own load for a minute (Services/LoadRules.cs): one that draws in front of the
+        // others is a game and is remembered (Services/FoundGames.cs), any other one is heavy work while it works.
+        public bool GameByLoad { get; set; } = true;
+        public bool HeavyByLoad { get; set; } = true;
+        public int LoadGpuPercent { get; set; } = 40;
+        public int LoadCpuPercent { get; set; } = 25;
         // Installations and updates (installers, Windows Update, winget, game stores): no reason for Turbo, so while one works
         // the CPU load rule is paused. Energy saver stays off, so they do not lag. One counts only while the process actually
         // works (InstallRules), because installer services stay loaded long after they finish. Patterns: x* starts with,
@@ -352,6 +358,8 @@ namespace RogControl.Models
             BalancedMaxCores = RogControl.Services.PlanLimitRules.Cores(BalancedMaxCores);
             PerformanceMaxCores = RogControl.Services.PlanLimitRules.Cores(PerformanceMaxCores);
             if (MakerBatteryLimit != 60 && MakerBatteryLimit != 80 && MakerBatteryLimit != 100) MakerBatteryLimit = 0;
+            LoadGpuPercent = Math.Max(10, Math.Min(100, LoadGpuPercent));
+            LoadCpuPercent = Math.Max(10, Math.Min(100, LoadCpuPercent));
             GameCcd = Math.Max(0, Math.Min(16, GameCcd));
             StandbyCore.StandbyLimits.Apply(this);
             FpsOverlayCorner = Math.Max(0, Math.Min(3, FpsOverlayCorner));
