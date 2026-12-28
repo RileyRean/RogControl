@@ -4,6 +4,10 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Next release
 
+- **Heavy programs are added to a list by themselves.** A program noticed by its load that is no game, such as a render or a compiler, is now remembered like a game is. From then on it means Turbo in Auto after about 20 seconds of load instead of a minute. Open but idle it still changes nothing. **Automation, How a situation is recognised, Programs noticed by their load** lists these programs with a **Not heavy work** button. What works only during an installation, or from a folder for temporary files, is not remembered. Not run on a laptop yet.
+
+## 37.0.0
+
 **Games and demanding programs are noticed by themselves** (learned from MetricLens; not run on a laptop yet)
 - **Games no list knows:** a program that uses 40 % of the GPU for a minute in the front window, or 25 % of the processor while it also draws, counts as a game and is remembered. From its next start on it counts at once, however light it is. **Automation, How a situation is recognised, Programs noticed by their load** lists these games with a **Not a game** button, and has the limits and the switches (on by default).
 - **Heavy work no list knows:** any other program at these limits, such as a render or a compiler, means Turbo in Auto while it works and for a minute after. It is not remembered. It changes nothing on battery or while you have picked Silent yourself, and the processor does not count during an installation. Switching off Turbo from GPU or CPU load also switches it off here.

@@ -12,10 +12,13 @@ namespace RogControl.Services
         public string Name { get; set; } = "";
         public string Path { get; set; } = "";
         public DateTime Found { get; set; }
+        // Heavy work (a render, a compiler), not a game.
+        public bool Work { get; set; }
     }
 
     // The games noticed by their load (found-games.json in the data folder), so that they count from their next start on, however
-    // light they are. 'Not a game' in Automation puts one on the ignored programs, which always win over this list.
+    // light they are, and the heavy work noticed the same way, which then counts sooner, but still only while it works. The
+    // buttons in Automation put one on the ignored programs, which always win over this list.
     public static class FoundGames
     {
         public const int Most = 100;
@@ -35,23 +38,29 @@ namespace RogControl.Services
         public static List<FoundGame> Read(string json)
         {
             return (JsonSerializer.Deserialize<List<FoundGame>>(json) ?? new List<FoundGame>())
-                .Where(g => g != null && !string.IsNullOrWhiteSpace(g.Name) && !string.IsNullOrWhiteSpace(g.Path)).Take(Most).ToList();
+                .Where(g => g != null && !string.IsNullOrWhiteSpace(g.Name) && !string.IsNullOrWhiteSpace(g.Path)).GroupBy(g => g.Work).SelectMany(g => g.Take(Most)).ToList();
         }
 
         public static List<FoundGame> All() { lock (Gate) return Games().ToList(); }
-        public static bool Has(string path) { lock (Gate) return Games().Any(g => Same(g.Path, path)); }
+        // work: as heavy work, else as a game.
+        public static bool Has(string path, bool work = false) { lock (Gate) return Games().Any(g => g.Work == work && Same(g.Path, path)); }
 
-        // The oldest goes when the list is full.
-        public static void Add(string name, string path)
+        public static void Add(string name, string path, bool work = false)
         {
             lock (Gate)
             {
-                if (Has(path)) return;
-                var games = Games();
-                if (games.Count >= Most) games.RemoveAt(0);
-                games.Add(new FoundGame { Name = name, Path = path, Found = DateTime.Now });
+                if (Has(path, work)) return;
+                Put(Games(), new FoundGame { Name = name, Path = path, Found = DateTime.Now, Work = work });
                 Save();
             }
+        }
+
+        // A program is one or the other, as it was noticed last. The oldest of its kind goes when there are too many.
+        public static void Put(List<FoundGame> games, FoundGame g)
+        {
+            games.RemoveAll(x => Same(x.Path, g.Path));
+            if (games.Count(x => x.Work == g.Work) >= Most) games.Remove(games.First(x => x.Work == g.Work));
+            games.Add(g);
         }
 
         public static void Clear() { lock (Gate) { if (Games().Count == 0) return; Games().Clear(); Save(); } }

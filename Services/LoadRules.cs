@@ -23,6 +23,8 @@ namespace RogControl.Services
         const double Share = 0.75, FrontShare = 0.5;
         // Heavy work counts this long after its last load, so a pause between two files does not end it.
         public static readonly TimeSpan WorkHold = TimeSpan.FromSeconds(60);
+        // A remembered program counts after this many readings in a row at the limit (about 20 seconds): one alone can be its start.
+        const int SoonReadings = 2;
         // A program from a game folder that has not drawn anything for this long since it was first seen is a service or a server.
         public static readonly TimeSpan Silent = TimeSpan.FromMinutes(2);
 
@@ -32,8 +34,9 @@ namespace RogControl.Services
             public readonly List<Slice> Slices = new List<Slice>();
             public bool Drew, Game;
             public double Undrawn;
-            public LoadKind Kind;
-            public TimeSpan Worked;
+            // Kind: after a minute of load. Soon: after two readings, for a program that is known to work hard.
+            public LoadKind Kind, Soon;
+            public TimeSpan Worked, SoonAt;
         }
         readonly Dictionary<string, Program> _programs = new Dictionary<string, Program>(StringComparer.OrdinalIgnoreCase);
         TimeSpan _at;
@@ -53,7 +56,7 @@ namespace RogControl.Services
             {
                 Program p;
                 if (!_programs.TryGetValue(g.Key, out p)) _programs[g.Key] = p = new Program();
-                if (fresh) { p.Slices.Clear(); p.Game = false; p.Kind = LoadKind.None; continue; }
+                if (fresh) { p.Slices.Clear(); p.Game = false; p.Kind = p.Soon = LoadKind.None; continue; }
                 double cpu = g.Sum(u => u.Cpu), gpu = g.Sum(u => u.Gpu), draw = g.Sum(u => u.Draw), seconds = r.Span.TotalSeconds;
                 if (draw >= Draws) p.Drew = true;
                 else if (r.GpuKnown) p.Undrawn += seconds;
@@ -71,6 +74,10 @@ namespace RogControl.Services
                 var kind = !enough ? LoadKind.None : Part(p, all, s => s.Gpu) >= Share ? LoadKind.Gpu : Part(p, all, s => s.Cpu) >= Share ? LoadKind.Cpu : LoadKind.None;
                 if (kind != LoadKind.None) { p.Kind = kind; p.Worked = r.At; }
                 else if (r.At - p.Worked > WorkHold) p.Kind = LoadKind.None;
+                var last = p.Slices.Skip(p.Slices.Count - SoonReadings).ToList();
+                var soon = last.Count < SoonReadings ? LoadKind.None : last.All(s => s.Gpu) ? LoadKind.Gpu : last.All(s => s.Cpu) ? LoadKind.Cpu : LoadKind.None;
+                if (soon != LoadKind.None) { p.Soon = soon; p.SoonAt = r.At; }
+                else if (r.At - p.SoonAt > WorkHold) p.Soon = LoadKind.None;
             }
         }
 
@@ -80,8 +87,8 @@ namespace RogControl.Services
 
         // It plays like a game now.
         public bool Game(string path) { var p = Of(path); return p != null && p.Game; }
-        // It works hard now or did a moment ago.
-        public LoadKind Work(string path) { var p = Of(path); return p == null ? LoadKind.None : p.Kind; }
+        // It works hard now or did a moment ago. known: it did before (FoundGames), so it does not need the whole minute.
+        public LoadKind Work(string path, bool known = false) { var p = Of(path); return p == null ? LoadKind.None : p.Kind != LoadKind.None || !known ? p.Kind : p.Soon; }
         // Seen long enough and never drew. One that drew once stays a game while it is minimised, or the screen would blink at Alt+Tab.
         public bool NeverDrew(string path) { var p = Of(path); return p != null && !p.Drew && p.Undrawn >= Silent.TotalSeconds; }
 
@@ -90,6 +97,12 @@ namespace RogControl.Services
         public static bool Counts(LoadKind kind, bool installing, bool cpuTurbo, bool gpuTurbo)
         {
             return kind == LoadKind.Gpu ? gpuTurbo : kind == LoadKind.Cpu && cpuTurbo && !installing;
+        }
+
+        // Whether noticed heavy work is worth remembering: a program in a folder for temporary files is mostly an installer or gone tomorrow.
+        public static bool Lasts(string path)
+        {
+            return !path.Split('\\').SkipLast(1).Any(f => string.Equals(f, "Temp", StringComparison.OrdinalIgnoreCase) || string.Equals(f, "Tmp", StringComparison.OrdinalIgnoreCase));
         }
 
         // ---------- places and names ----------

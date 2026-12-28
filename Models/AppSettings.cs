@@ -154,7 +154,7 @@ namespace RogControl.Models
         public bool HeavyAppDetection { get; set; } = true;
         public List<string> HeavyProcesses { get; set; } = DefaultHeavy();
         // Programs no list knows are noticed by their own load for a minute (Services/LoadRules.cs): one that draws in front of the
-        // others is a game and is remembered (Services/FoundGames.cs), any other one is heavy work while it works.
+        // others is a game, any other one is heavy work while it works. Both are remembered (Services/FoundGames.cs).
         public bool GameByLoad { get; set; } = true;
         public bool HeavyByLoad { get; set; } = true;
         public int LoadGpuPercent { get; set; } = 40;

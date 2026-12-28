@@ -86,6 +86,52 @@ namespace RogControl.Tests
         }
 
         [Fact]
+        public void KnownWork_CountsAfterTwoReadings_NotByBeingOpen()
+        {
+            var pc = new Pc();
+            pc.Run(300, null, Use());
+            Assert.Equal(LoadKind.None, pc.Rules.Work(P, true));
+            pc.Run(10, null, Use(50));
+            Assert.Equal(LoadKind.None, pc.Rules.Work(P, true));
+            pc.Run(10, null, Use(50));
+            Assert.Equal(LoadKind.Cpu, pc.Rules.Work(P, true));
+            Assert.Equal(LoadKind.None, pc.Rules.Work(P));
+            pc.Run(60, null, Use());
+            Assert.Equal(LoadKind.Cpu, pc.Rules.Work(P, true));
+            pc.Run(10, null, Use());
+            Assert.Equal(LoadKind.None, pc.Rules.Work(P, true));
+        }
+
+        [Fact]
+        public void KnownWork_StartsAgainAfterSleep()
+        {
+            var pc = new Pc();
+            pc.Run(20, null, Use(50));
+            pc.At += 3600;
+            pc.Read(3600, null, true, Use(50));
+            Assert.Equal(LoadKind.None, pc.Rules.Work(P, true));
+        }
+
+        [Theory]
+        [InlineData(@"C:\Users\a\AppData\Local\Temp\is-1\thing.exe", false)]
+        [InlineData(@"D:\tmp\thing.exe", false)]
+        [InlineData(@"C:\Tools\Template\temp.exe", true)]
+        public void ProgramsInTemporaryFolders_AreNotRemembered(string path, bool lasts) { Assert.Equal(lasts, LoadRules.Lasts(path)); }
+
+        [Fact]
+        public void AProgramIsAGameOrWork_AndEachKindHasItsOwnLimit()
+        {
+            var list = new List<FoundGame>();
+            FoundGames.Put(list, new FoundGame { Name = "game", Path = Q });
+            for (int i = 0; i <= FoundGames.Most; i++) FoundGames.Put(list, new FoundGame { Name = "w" + i, Path = @"C:\w\" + i + ".exe", Work = true });
+            Assert.Equal(FoundGames.Most, list.Count(g => g.Work));
+            Assert.DoesNotContain(list, g => g.Name == "w0");
+            Assert.Contains(list, g => g.Name == "game");
+            FoundGames.Put(list, new FoundGame { Name = "w5", Path = @"C:\w\5.exe" });
+            Assert.False(Assert.Single(list, g => g.Name == "w5").Work);
+        }
+
+        [Fact]
         public void AClosedProgram_IsForgottenAtOnce()
         {
             var pc = new Pc();
