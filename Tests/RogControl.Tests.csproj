@@ -61,6 +61,7 @@
     <Compile Include="../Services/MakerApps.cs" Link="Product/MakerApps.cs" />
     <Compile Include="../Services/ProfileRules.cs" Link="Product/ProfileRules.cs" />
     <Compile Include="../Services/ProcessPattern.cs" Link="Product/ProcessPattern.cs" />
+    <Compile Include="../Services/RateLog.cs" Link="Product/RateLog.cs" />
     <Compile Include="../Services/PowerRules.cs" Link="Product/PowerRules.cs" />
     <Compile Include="../Services/PlFile.cs" Link="Product/PlFile.cs" />
     <Compile Include="../Services/PendingChanges.cs" Link="Product/PendingChanges.cs" />

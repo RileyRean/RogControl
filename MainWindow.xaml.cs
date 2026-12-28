@@ -484,7 +484,7 @@ namespace RogControl
             Engine.Settings.DryRun = on;
             ConfigService.Save(Engine.Settings);
             Engine.Charge.Reset();
-            Engine.Display.Reset();
+            Engine.Display.Reset("dry run was switched " + (on ? "on" : "off"));
             Log.Info("Dry run " + (Engine.Settings.DryRun ? "ON" : "OFF"));
             // The saved keyboard colour was held back during dry run; send it now.
             if (!Engine.Settings.DryRun && Engine.Settings.KeyboardLightingEnabled && !SystemCheck.NoAsus)

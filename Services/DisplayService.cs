@@ -98,7 +98,7 @@ namespace RogControl.Services
         // Puts back the rate from before RogControl's first change, once; also in dry run, because it undoes its own change. A rate
         // chosen by somebody else since then stays. now: at exit and for 'Hand control back', otherwise it waits for a full-screen
         // program to end. False while the rate is still owed.
-        public bool PutBack(bool now)
+        public bool PutBack(bool now, string because)
         {
             lock (_backGate)
             {
@@ -112,12 +112,29 @@ namespace RogControl.Services
                 {
                     _lastTry = DateTime.Now;
                     _backTries++;
-                    if (!Set(hz, out why)) { Log.Warn("Refresh rate not put back to " + hz + " Hz: " + why); return false; }
-                    Log.Info("Refresh rate " + was + " -> " + hz + " Hz: back to the rate from before RogControl changed it");
+                    if (!Set(hz, out why)) { Log.Warn("Refresh rate not put back to " + hz + " Hz (" + because + "): " + why); return false; }
+                    Log.Info("Refresh rate " + was + " -> " + hz + " Hz by RogControl (back to the rate from before its first change; " + because + "): OK");
                 }
                 Remember(0, 0);
                 return true;
             }
+        }
+
+        // What the log says about each change, by RogControl and by others (RateLog).
+        readonly RateLog _log = new RateLog();
+        volatile string _context;
+        string _situation, _situationBefore, _because;
+
+        // Logs a change of the main screen that RogControl did not make. reported: Windows said that the screens changed; then a
+        // change that leaves the rate alone is logged too, because it can blink the screen as well. Also in dry run and with the
+        // refresh rate row off. context: what runs now; null keeps the last one.
+        public void Watch(bool reported, string context = null)
+        {
+            if (context != null) _context = context;
+            var cur = New();
+            if (!EnumDisplaySettingsW(null, ENUM_CURRENT, ref cur)) return;
+            string line = _log.Seen((int)cur.dmDisplayFrequency, (int)cur.dmPelsWidth, (int)cur.dmPelsHeight, reported, _context, DateTime.UtcNow);
+            if (line != null) Log.Info(line);
         }
 
         static DEVMODE New()
@@ -183,8 +200,9 @@ namespace RogControl.Services
             }
             cur.dmDisplayFrequency = (uint)hz;
             cur.dmFields = DM_FIELDS;
+            _log.Expect(hz, DateTime.UtcNow);
             bool ok = ChangeDisplaySettingsExW(null, ref cur, IntPtr.Zero, CDS_UPDATEREGISTRY, IntPtr.Zero) == 0;
-            if (!ok) why = "rejected by Windows";
+            if (!ok) { _log.Refused(); why = "rejected by Windows"; }
             return ok;
         }
 
@@ -198,10 +216,12 @@ namespace RogControl.Services
         int _tries;
         const int MaxTries = 3;
 
-        public void Reset() { _lastTry = DateTime.MinValue; _dryLogged = -1; _modesAt = DateTime.MinValue; _doneKey = null; _tryKey = null; _tries = 0; _backTries = 0; _hold.Reset(); }
+        // because: for the log, what made RogControl look again.
+        public void Reset(string because) { _because = because; _lastTry = DateTime.MinValue; _dryLogged = -1; _modesAt = DateTime.MinValue; _doneKey = null; _tryKey = null; _tries = 0; _backTries = 0; _hold.Reset(); }
 
-        public void Tick(AppSettings s, bool onBattery, bool lowCharger, bool gaming, bool dry)
+        public void Tick(AppSettings s, bool onBattery, bool lowCharger, string lowReason, bool gaming, string game, bool dry)
         {
+            string situation = RateLog.Situation(lowCharger, lowReason, gaming, game, onBattery);
             if (!ReadModes() || CurrentHz <= 0) { Status = "refresh rate not readable"; return; }
             int want;
             string why;
@@ -210,12 +230,14 @@ namespace RogControl.Services
             else if (onBattery) { want = s.HzOnBattery; why = "on battery"; }
             else { want = s.HzNormal; why = "normal use"; }
             int target = Resolve(want);
+            if (situation != _situation) { _situationBefore = _situation; _situation = situation; }
+            string reason = RateLog.Reason(situation, _situationBefore, _because);
             // One key for the whole game: Alt+Tab can change the resolution, and with it the rates on offer and the target.
             string key = gaming && !lowCharger ? why : why + "|" + target;
             bool ready = _hold.Ready(why, gaming && !lowCharger, DateTime.UtcNow);
             Status = CurrentHz + " Hz (target " + target + " Hz: " + why + "; available " + string.Join("/", Rates) + ")";
             if (key != _tryKey) { _tryKey = key; _tries = 0; }
-            if (CurrentHz == target) { _dryLogged = -1; _doneKey = key; _tries = 0; return; }
+            if (CurrentHz == target) { _dryLogged = -1; _doneKey = key; _tries = 0; _because = null; return; }
             if (key == _doneKey)
             {
                 Status += " - set or tried once for this situation, then left as it is (a game, the graphics software or you changed it)";
@@ -224,7 +246,7 @@ namespace RogControl.Services
             if (!ready) { Status += " - waiting: changes only when this lasts " + RateHold.HoldSeconds + " s"; return; }
             if (dry)
             {
-                if (_dryLogged != target) { Log.Info("[DRYRUN] Would set refresh rate " + CurrentHz + " -> " + target + " Hz (" + why + ")"); _dryLogged = target; }
+                if (_dryLogged != target) { Log.Info("[DRYRUN] Would set refresh rate " + CurrentHz + " -> " + target + " Hz (" + reason + ")"); _dryLogged = target; }
                 return;
             }
             if ((DateTime.Now - _lastTry).TotalSeconds < 20) return;
@@ -252,13 +274,14 @@ namespace RogControl.Services
                 if (!ok) Remember(before, set);
             }
             _tries++;
-            Log.Info("Refresh rate " + CurrentHz + " -> " + target + " Hz (" + why + "): " + (ok ? "OK" : fail));
+            Log.Info("Refresh rate " + CurrentHz + " -> " + target + " Hz by RogControl (" + reason + "): " + (ok ? "OK" : "not changed, " + fail));
             // While a game runs only one try: a refused change is not repeated during the game.
             if (ok || gaming || _tries >= MaxTries)
             {
                 _doneKey = key;
                 _tries = 0;
-                if (!ok) Log.Info("Refresh rate left at " + CurrentHz + " Hz until the situation changes (" + why + ")");
+                _because = null;
+                if (!ok) Log.Info("Refresh rate left at " + CurrentHz + " Hz until the situation changes (" + situation + ")");
             }
         }
     }

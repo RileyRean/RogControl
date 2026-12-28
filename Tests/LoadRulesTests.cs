@@ -198,7 +198,7 @@ namespace RogControl.Tests
             string s = ProductSourceGuardTests.Source(f);
             Assert.Contains("bool busyApp = gaming || (Heavy != null && !HeavyOnlyByLoad);", s);
             Assert.Contains("Heavy != null && !HeavyOnlyByLoad ? \"heavy work: \" + Heavy", s);
-            Assert.Contains("Display.Tick(s, onBat, lowRate, gaming && !Games.OnlyNewGames, dry);", s);
+            Assert.Contains("Display.Tick(s, onBat, lowRate, ChargerNow.LowReason, gaming && !Games.OnlyNewGames, Game, dry);", s);
         }
 
         [Fact]
