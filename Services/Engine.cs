@@ -44,6 +44,9 @@ namespace RogControl.Services
         public string Game;
         // Benchmark, rendering or encoding app running (Settings.HeavyProcesses), or null.
         public string Heavy;
+        // Heavy is only a program noticed by its load. It means Turbo in Auto, but does not lift the limits of Silent, keep energy saver off there
+        // or switch the NVIDIA GPU on there: on battery an unknown program must not cost more than before.
+        public bool HeavyOnlyByLoad;
         // Installation or update that works right now, or null. Not heavy work: it does not switch to Turbo.
         public string Installing;
         // Why energy saver is held off right now (game, heavy work or load), or null.
@@ -335,10 +338,11 @@ namespace RogControl.Services
                 if (s.GameDetectionEnabled || s.HeavyAppDetection || s.InstallDetection)
                 {
                     Game = await Task.Run(() => ScanGames());
-                    Heavy = _heavyCached;
+                    HeavyOnlyByLoad = _heavyCached == null && Games.HeavyByLoad != null;
+                    Heavy = _heavyCached ?? Games.HeavyByLoad;
                     Installing = Games.InstallRunning;
                 }
-                else { Game = null; Heavy = null; Installing = null; }
+                else { Game = null; Heavy = null; HeavyOnlyByLoad = false; Installing = null; }
             }
             catch (Exception ex) { StageFailed("game scan", ex); }
             try { SpecialKeysNow(); }
@@ -366,9 +370,10 @@ namespace RogControl.Services
             // RogControl's own CPU tests count as heavy work: Turbo, no energy saver, no CPU cap.
             if (CoreTuner.Active && (Heavy == null || !Heavy.StartsWith("RogControl ", StringComparison.Ordinal))) Heavy = "RogControl " + CoreTuner.JobName + (Heavy != null ? ", " + Heavy : "");
             else if (GpuTest.Active && Heavy == null) Heavy = "RogControl GPU test";
+            if (CoreTuner.Active || GpuTest.Active) HeavyOnlyByLoad = false;
             bool gaming = Game != null;
             // Games and heavy work (benchmarks, rendering) both get the performance profile and keep energy saver off.
-            bool busyApp = gaming || Heavy != null;
+            bool busyApp = gaming || (Heavy != null && !HeavyOnlyByLoad);
             try { ChargerNow = await Task.Run(() => Charger.Read(s, busyApp, Installing != null, Acpi)); }
             catch (Exception ex) { StageFailed("charger read", ex); }
             try { await Task.Run(() => ReadFans()); }
@@ -423,7 +428,8 @@ namespace RogControl.Services
                     {
                         // The GPU mode is only asked for when it matters.
                         bool lowRate = lowChg && PowerRules.WeakChargerRate(true, Acpi != null && Acpi.IsOpen ? Acpi.DeviceGet(AsusAcpi.DEV_GPU_MUX) : int.MinValue);
-                        Display.Tick(s, onBat, lowRate, gaming, dry);
+                        // A game noticed in the middle of playing keeps its rate; from its next start on it gets the one for games.
+                        Display.Tick(s, onBat, lowRate, gaming && !Games.OnlyNewGames, dry);
                     }
                 });
             }
@@ -525,7 +531,8 @@ namespace RogControl.Services
             }
             PState next = switchNow ? target : Power.Current;
             Busy = gaming ? "game running: " + Game
-                : Heavy != null ? "heavy work: " + Heavy
+                // One noticed only by its load keeps energy saver off through Turbo, so not on battery or in Silent.
+                : Heavy != null && !HeavyOnlyByLoad ? "heavy work: " + Heavy
                 : manage && next == PState.Performance ? "Turbo (" + Power.Reason + ")"
                 : Installing != null ? "installation or update: " + Installing
                 : Power.LoadBusy(s);

@@ -89,7 +89,7 @@ flowchart LR
     show --> read
 ```
 
-1. **What is going on?** On battery or a weak charger comes first. Otherwise it looks for a running game (from your Steam library and game folders), heavy work such as rendering, or a high CPU or GPU load.
+1. **What is going on?** On battery or a weak charger comes first. Otherwise it looks for a running game (from your Steam library and the usual game folders, or noticed by its load), heavy work such as rendering, or a high CPU or GPU load.
 2. **What should happen?** The table in Automation says. A mode you pick by hand (Silent, Balanced or Turbo) always wins, until you press Auto again.
 3. **Not too nervous.** Turbo starts about 12 seconds after a game or load begins; the way back waits 2 minutes, so a loading screen does not switch the laptop back and forth. Both times can be changed. Unplugging the charger or picking a mode by hand counts at once.
 4. **How it reaches the hardware.** Windows settings go through Windows. Fans, charge limit and GPU mode go through the ASUS driver that ASUS' own software uses. CPU temperature, undervolt and AMD power limits go through PawnIO, a signed driver.
@@ -157,7 +157,9 @@ Home says why. Usually it is heavy work or a load above the limit. Installations
 <details>
 <summary><b>My game was not recognised.</b></summary>
 
-Games are found in your Steam library and a few usual folders. Add its folder or program name in **Automation, How a situation is recognised, Which programs are games**. A high load switches to Turbo even without that.
+Games are found in your Steam library and the usual store folders. Any other game is noticed after about a minute when it uses 40 % of the GPU, or 25 % of the processor while it draws, and is remembered from then on. A light game in a folder of its own needs a hand: add its folder or program name in **Automation, How a situation is recognised, Which programs are games**.
+
+**Something that is not a game counts as one?** Press **Not a game** in **Programs noticed by their load**, or add its name to the ignored programs.
 </details>
 
 <details>
@@ -257,7 +259,11 @@ Save all settings (power, fans, battery, display, keyboard, undervolt, power lim
 
 **Games on one part of the processor** (off by default): on a processor with several CCDs, detected games can stay on the one you choose, so their threads share one cache. Windows then prefers those cores; it is not a hard lock. Some games run smoother this way, others slower, so compare with the FPS counter.
 
-**Games** are found in your Steam library and extra folders, or listed by hand. **Refresh rate:** the table offers only the rates of the main screen; a saved rate it does not have shows as the one used instead. RogControl sets it once when the situation changes; if a game, the graphics software or you change it afterwards, it is left alone until the situation changes again (or after sleep, a settings change or a dry run change). It is never changed while a full-screen game uses its own display mode. The rate from before RogControl's first change comes back when you switch the row off, switch dry run on or close RogControl, unless you chose another rate since.
+**Games** are found in your Steam library, in the folders of the usual stores on any drive, in extra folders, or listed by hand. Launchers and services there do not count.
+
+**Programs noticed by their load** (on by default): a program on no list counts as a game when it uses at least 40 % of the GPU, or 25 % of the processor while it also draws, for most of a minute and is in the front window. It is remembered, and from its next start on it counts at once and gets the refresh rate for games. **Not a game** takes it off again. Any other program at these limits is heavy work, only while it works and for a minute after; on battery, or in Silent picked by hand, it changes nothing. Browsers, video players, calls, launchers, archivers and Windows itself never count. RogControl reads the numbers behind the Task Manager about every 10 seconds.
+
+**Refresh rate:** the table offers only the rates of the main screen; a saved rate it does not have shows as the one used instead. RogControl sets it once when the situation changes; if a game, the graphics software or you change it afterwards, it is left alone until the situation changes again (or after sleep, a settings change or a dry run change). It is never changed while a full-screen game uses its own display mode. The rate from before RogControl's first change comes back when you switch the row off, switch dry run on or close RogControl, unless you chose another rate since.
 
 A charger found weak because the battery drains stays weak while updates and installations run, so the refresh rate does not go back and forth. In Ultimate mode a weak charger does not change the refresh rate at all; games and unplugging still do. A game gets its rate at once; every other change waits until the new situation has lasted 30 seconds. Alt+Tab does not change the rate: a game that was full screen before RogControl could set its rate keeps the one it started with.
 

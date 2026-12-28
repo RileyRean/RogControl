@@ -209,7 +209,7 @@ namespace RogControl
             if (n.StartsWith("GpuWake", StringComparison.Ordinal) || n == "GpuPollSeconds" || n == "GameGpuPreference" || n == "EcoInSaver" || n == "EcoStopNvServices" || n == "EcoCloseGpuApps") return "graphics";
             if (n.StartsWith("Hz", StringComparison.Ordinal) || n.StartsWith("Display", StringComparison.Ordinal) || n.StartsWith("Vrr", StringComparison.Ordinal) || n == "OptimalBrightness") return "display";
             if (n.StartsWith("EnergySaver", StringComparison.Ordinal) || n.StartsWith("UseEnergySaver", StringComparison.Ordinal) || n == "SaverVisualEffects") return "energy saver";
-            if (n == "SteamPath" || n == "ExtraGameFolders" || n == "ManualProcesses" || n == "IgnoredProcesses" || n.StartsWith("Heavy", StringComparison.Ordinal) || n.StartsWith("Install", StringComparison.Ordinal) || n == "GameDetectionEnabled" || n == "GameCcd") return "games and heavy work";
+            if (n == "SteamPath" || n == "ExtraGameFolders" || n == "ManualProcesses" || n == "IgnoredProcesses" || n.StartsWith("Heavy", StringComparison.Ordinal) || n.StartsWith("Install", StringComparison.Ordinal) || n == "GameDetectionEnabled" || n == "GameByLoad" || n == "LoadGpuPercent" || n == "LoadCpuPercent" || n == "GameCcd") return "games and heavy work";
             if (n == "PollSeconds" || n == "CloseToTray" || n == "StartMinimized" || n == "AlwaysOnTop" || n == "ClamshellMode") return "general";
             if (n == "VerboseLog") return "log";
             if (n.StartsWith("Standby", StringComparison.Ordinal)) return "memory";

@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using RogControl.Models;
+using StandbyCore;
 
 namespace RogControl.Services
 {
@@ -17,8 +18,18 @@ namespace RogControl.Services
         HashSet<string> _ignore = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         List<string> _heavy = new List<string>();
         bool _games = true, _heavyOn = true;
+        bool _gameByLoad, _heavyByLoad, _cpuTurbo, _gpuTurbo;
+        double _gpuLimit = 40, _cpuLimit = 25;
         // Heavy work found by the last scan ("a, b"), or null.
         public string HeavyRunning;
+        // Programs on no list that work hard right now (LoadRules), or null.
+        public string HeavyByLoad;
+        // Every running game was noticed by its load since it started: a refresh rate change now would blink in the middle of it.
+        public bool OnlyNewGames;
+        // What the programs use; only FindRunning (pool thread) touches these three.
+        readonly LoadRules _load = new LoadRules();
+        BusyReading _lastReading;
+        readonly HashSet<string> _newGames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // Full exe paths of the games found by the last scan (empty when none or not readable); replaced, never changed, so
         // other threads can read it (GpuPreference).
         public IList<string> GamePaths = new List<string>();
@@ -49,6 +60,10 @@ namespace RogControl.Services
         List<string> _steamRoots = new List<string>(), _steamGames = new List<string>();
         string _lastLog;
 
+        [DllImport("user32.dll")]
+        static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll")]
+        static extern uint GetWindowThreadProcessId(IntPtr window, out int pid);
         [DllImport("kernel32.dll", SetLastError = true)]
         static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
@@ -109,8 +124,16 @@ namespace RogControl.Services
                 _heavyOn = s.HeavyAppDetection;
                 _install = install;
                 _installOn = s.InstallDetection;
+                _gameByLoad = s.GameByLoad;
+                _heavyByLoad = s.HeavyByLoad;
+                // Who switched Turbo from load off does not get it from a program's load either.
+                _cpuTurbo = s.UseCpuThreshold;
+                _gpuTurbo = s.UseGpuThreshold;
+                _gpuLimit = s.LoadGpuPercent;
+                _cpuLimit = s.LoadCpuPercent;
                 _clearCache = true;
             }
+            BusyPrograms.AlsoNeeded = s.GameDetectionEnabled || (s.HeavyAppDetection && s.HeavyByLoad);
             string line = "Game folders watched: " + (_roots.Count == 0 ? "none" : string.Join(" | ", _roots)) + "; Steam games installed: " + Installed.Count;
             if (line != _lastLog) { _lastLog = line; Log.Info(line); }
         }
@@ -194,19 +217,40 @@ namespace RogControl.Services
             finally { CloseHandle(h); }
         }
 
+        // Hands a new reading of the programs' use (StandbyCore/BusyPrograms.cs, about every 10 seconds) to the rules.
+        void ReadLoad(double gpuLimit, double cpuLimit)
+        {
+            var r = BusyPrograms.Latest;
+            if (ReferenceEquals(r, _lastReading)) return;
+            _lastReading = r;
+            if (r == null) { _load.Clear(); return; }
+            int front;
+            GetWindowThreadProcessId(GetForegroundWindow(), out front);
+            var f = r.Uses.FirstOrDefault(u => u.Pid == front);
+            _load.Add(r, f == null ? null : f.Path, gpuLimit, cpuLimit);
+        }
+
         // Returns all running detected games as "a, b", or null if none. Heavy work is put in HeavyRunning by the same scan.
         public string FindRunning()
         {
             // The lists are replaced (never changed) by Configure, so the scan works on the ones taken here.
             List<string> roots, heavyList, installList;
             HashSet<string> manual, ignore;
-            bool games, heavyOn, installOn;
+            bool games, heavyOn, installOn, gameByLoad, heavyByLoad, cpuTurbo, gpuTurbo;
+            double gpuLimit, cpuLimit;
             lock (_gate)
             {
                 roots = _roots; heavyList = _heavy; manual = _manual; ignore = _ignore; games = _games; heavyOn = _heavyOn;
                 installList = _install; installOn = _installOn;
+                gameByLoad = _games && _gameByLoad; heavyByLoad = _heavyOn && _heavyByLoad; cpuTurbo = _cpuTurbo; gpuTurbo = _gpuTurbo;
+                gpuLimit = _gpuLimit; cpuLimit = _cpuLimit;
                 if (_clearCache) { _cache.Clear(); _clearCache = false; }
             }
+            ReadLoad(gpuLimit, cpuLimit);
+            // Path and name of the hard working programs that are no games; whether they count is known after the loop.
+            var working = new List<KeyValuePair<string, string>>();
+            var gamePathsNow = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            bool old = false;
             var found = new List<string>();
             var heavy = new List<string>();
             var paths = new List<string>();
@@ -230,14 +274,14 @@ namespace RogControl.Services
                         if (InstallWorking(pid, name, now)) _installActiveUntil[name] = now + InstallHold;
                         continue;
                     }
-                    if (!games) continue;
+                    if (!games && !heavyByLoad) continue;
                     string path;
                     KeyValuePair<string, string> hit;
                     if (_cache.TryGetValue(pid, out hit) && string.Equals(hit.Key, name, StringComparison.OrdinalIgnoreCase)) path = hit.Value;
-                    else if (manual.Contains(name) || roots.Count > 0) { path = GetPath(pid); if (path.Length > 0) _cache[pid] = new KeyValuePair<string, string>(name, path); }
-                    else continue;
-                    if (manual.Contains(name))
+                    else { path = GetPath(pid); if (path.Length > 0) _cache[pid] = new KeyValuePair<string, string>(name, path); }
+                    if (games && manual.Contains(name))
                     {
+                        old = true;
                         if (!found.Contains(name)) found.Add(name);
                         pids.Add(pid);
                         if (path.Length == 0) missing = true;
@@ -245,14 +289,17 @@ namespace RogControl.Services
                         continue;
                     }
                     if (path.Length == 0) continue;
-                    foreach (var r in roots)
-                        if (path.StartsWith(r, StringComparison.OrdinalIgnoreCase))
-                        {
-                            if (!found.Contains(name)) found.Add(name);
-                            pids.Add(pid);
-                            if (!paths.Contains(path)) paths.Add(path);
-                            break;
-                        }
+                    bool game = games && IsGame(name, path, roots, gameByLoad);
+                    if (game)
+                    {
+                        if (!found.Contains(name)) found.Add(name);
+                        pids.Add(pid);
+                        if (!paths.Contains(path)) paths.Add(path);
+                        gamePathsNow.Add(path);
+                        if (!_newGames.Contains(path)) old = true;
+                    }
+                    else if (heavyByLoad && _load.Work(path) != LoadKind.None && !working.Any(w => string.Equals(w.Key, path, StringComparison.OrdinalIgnoreCase)) && LoadRules.MayBeWork(name, path) && !Own(path))
+                        working.Add(new KeyValuePair<string, string>(path, name));
                 }
             }
             foreach (var k in _cache.Keys.Where(k => !seen.Contains(k)).ToList()) _cache.Remove(k);
@@ -261,10 +308,38 @@ namespace RogControl.Services
             // An installer that ended (or stopped working) still counts until its minute is over.
             foreach (var k in _installActiveUntil.Where(kv => kv.Value <= now || !installOn).Select(kv => kv.Key).ToList()) _installActiveUntil.Remove(k);
             InstallRunning = _installActiveUntil.Count == 0 ? null : string.Join(", ", _installActiveUntil.Keys.OrderBy(x => x));
+            // Processor load during an installation is most likely its own (InstallRules.Turbo).
+            var hard = working.Where(w => LoadRules.Counts(_load.Work(w.Key), InstallRunning != null, cpuTurbo, gpuTurbo)).Select(w => w.Value).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(x => x, StringComparer.OrdinalIgnoreCase).ToList();
+            string byLoad = hard.Count == 0 ? null : string.Join(", ", hard);
+            if (byLoad != HeavyByLoad) Log.Info(byLoad == null ? "Heavy work noticed by its load ended" : "Heavy work noticed by its load: " + byLoad);
+            HeavyByLoad = byLoad;
+            // The next start of a new game is an ordinary one.
+            _newGames.RemoveWhere(p => !gamePathsNow.Contains(p));
+            OnlyNewGames = found.Count > 0 && !old;
             GamePathMissing = missing;
             GamePaths = paths;
             GamePids = pids;
             return found.Count == 0 ? null : string.Join(", ", found);
+        }
+
+        // A program that is not on a list: from a game folder, noticed by its load before, or noticed now.
+        bool IsGame(string name, string path, List<string> roots, bool byLoad)
+        {
+            if (LoadRules.Launcher(name) || StandbyFiles.AntiCheat(path)) return false;
+            if (roots.Any(r => path.StartsWith(r, StringComparison.OrdinalIgnoreCase)) || LoadRules.InGameFolder(path)) return !_load.NeverDrew(path);
+            if (!byLoad) return false;
+            if (FoundGames.Has(path)) return !_load.NeverDrew(path);
+            if (!_load.Game(path) || !LoadRules.MayBeGame(name, path) || Own(path)) return false;
+            FoundGames.Add(name, path);
+            _newGames.Add(path);
+            Log.Info("Game noticed by its load and remembered: " + name + " (" + path + "). The refresh rate changes from its next start on");
+            return true;
+        }
+
+        // RogControl's own programs, also those in its data folder (y-cruncher).
+        static bool Own(string path)
+        {
+            return BusyRules.Never(path, AppContext.BaseDirectory) || path.StartsWith(Log.Dir + "\\", StringComparison.OrdinalIgnoreCase);
         }
 
         static string GetPath(int pid)

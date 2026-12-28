@@ -103,6 +103,10 @@ namespace RogControl
         readonly TextBlock _steamNote = Ui.Status();
         readonly TextBox _tbSteam = new TextBox { VerticalContentAlignment = VerticalAlignment.Center };
         readonly TextBox _tbFolders = Lines(80), _tbManual = Lines(80), _tbIgnore = Lines(80), _tbHeavy = Lines(140), _tbInstall = Lines(140);
+        readonly CheckBox _chkGameLoad = Ui.Check("A program that draws hard in the front window is a game"), _chkHeavyLoad = Ui.Check("Any other program that works hard is heavy work");
+        readonly TextBox _tbLoadGpu = Ui.Number(), _tbLoadCpu = Ui.Number();
+        readonly StackPanel _found = new StackPanel();
+        string _foundShown;
         readonly CheckBox _chkInstall = Ui.Check("Installations and updates do not switch to Turbo");
         readonly TextBox _tbInstalled = new TextBox { Height = 150, IsReadOnly = true, TextWrapping = TextWrapping.NoWrap, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
 
@@ -418,6 +422,7 @@ namespace RogControl
                 FillHz();
                 ShowCells();
                 ShowCcd();
+                ShowFound();
                 var now = NowText.Now(_e);
                 Grid.SetColumn(_mark, (int)now + 1);
                 bool slim = ChargerService.Slim;
@@ -671,7 +676,7 @@ namespace RogControl
                 Ui.Title("How a situation is recognised"),
                 _chargerFold,
                 Ui.Advanced(Ui.Stack(
-                    Ui.Note("Steam games are found by themselves. A program in the list below always counts as a game while it runs."),
+                    Ui.Note("Games from Steam, Epic, GOG, Xbox, Riot, Ubisoft, EA, Rockstar, Battle.net and Tarkov are found by their folder. A program in the list below always counts as a game while it runs."),
                     Label("Steam folder"),
                     _tbSteam,
                     _steamNote,
@@ -690,6 +695,17 @@ namespace RogControl
                     _tbHeavy,
                     Ui.Buttons(resetHeavy)),
                     "Heavy work"),
+                Ui.Advanced(Ui.Stack(
+                    Ui.Note("For programs that are on none of the lists. RogControl looks at what each program uses, not at its name."),
+                    _chkGameLoad,
+                    _chkHeavyLoad,
+                    Ui.Row("Hard means for a minute at least", _tbLoadGpu, Unit("% of the GPU or"), _tbLoadCpu, Unit("% of the processor")),
+                    Now.Line(() => _e.Games.HeavyByLoad, n => n ?? Loc.T("no heavy work noticed by its load"), 3),
+                    Ui.Note("A game is remembered and counts from its next start on as soon as it runs, however light it is. The refresh rate also changes only from the next start on, so the screen does not blink while you play. Heavy work counts only while it works and for a minute after. It changes nothing on battery, or while you have picked Silent yourself."),
+                    Ui.Note("Browsers, video players, calls, launchers, archivers and Windows itself never count. During an installation the processor load does not count."),
+                    Ui.Section("Games found by their load"),
+                    _found),
+                    "Programs noticed by their load"),
                 Ui.Advanced(Ui.Stack(
                     _chkInstall,
                     Ui.Note("While one of these works, Auto ignores the processor load and stays in your everyday mode. Energy saver stays off, so it does not lag. A game, heavy work or graphics load still means Turbo."),
@@ -745,6 +761,29 @@ namespace RogControl
         void ShowGamesCard()
         {
             _gamesCard.Visibility = _gamePrefBox.Visibility == Visibility.Visible || _ccdBox.Visibility == Visibility.Visible ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        // The remembered games, except those that are on the ignored programs by now (also when that is not applied yet).
+        void ShowFound()
+        {
+            var ignored = new HashSet<string>(Lines(_tbIgnore).Select(ProcessPattern.Clean), StringComparer.OrdinalIgnoreCase);
+            var games = FoundGames.All().Where(g => !ignored.Contains(g.Name)).OrderBy(g => g.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+            string shown = Loc.Language + "|" + string.Join("|", games.Select(g => g.Path));
+            if (shown == _foundShown) return;
+            _foundShown = shown;
+            _found.Children.Clear();
+            foreach (var g in games)
+            {
+                string name = g.Name;
+                var not = new Button { Content = Loc.T("Not a game"), ToolTip = Loc.F("Adds {0} to the ignored programs. Counts after Apply.", name), Margin = new Thickness(0, 0, 10, 0) };
+                AutomationProperties.SetName(not, Loc.T("Not a game") + ": " + name);
+                not.Click += (o, a) => { _tbIgnore.Text = Join(Lines(_tbIgnore).Concat(new[] { name }).ToList()); ShowFound(); };
+                var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 4) };
+                row.Children.Add(not);
+                row.Children.Add(new TextBlock { Text = name, ToolTip = g.Path, VerticalAlignment = VerticalAlignment.Center });
+                _found.Children.Add(row);
+            }
+            if (games.Count == 0) _found.Children.Add(Ui.Note(Loc.T("None yet.")));
         }
 
         void ShowInstalled(List<string> games = null)
@@ -817,6 +856,9 @@ namespace RogControl
             _tbSteam.Text = s.SteamPath;
             _tbFolders.Text = Join(s.ExtraGameFolders); _tbManual.Text = Join(s.ManualProcesses); _tbIgnore.Text = Join(s.IgnoredProcesses);
             _tbHeavy.Text = Join(s.HeavyProcesses);
+            _chkGameLoad.IsChecked = s.GameByLoad; _chkHeavyLoad.IsChecked = s.HeavyByLoad;
+            _tbLoadGpu.Text = s.LoadGpuPercent.ToString(ci); _tbLoadCpu.Text = s.LoadCpuPercent.ToString(ci);
+            ShowFound();
             _chkInstall.IsChecked = s.InstallDetection;
             _tbInstall.Text = Join(s.InstallProcesses);
             ShowInstalled();
@@ -869,6 +911,8 @@ namespace RogControl
             s.SteamPath = _tbSteam.Text.Trim();
             s.ExtraGameFolders = Lines(_tbFolders); s.ManualProcesses = Lines(_tbManual); s.IgnoredProcesses = Lines(_tbIgnore);
             s.HeavyProcesses = Lines(_tbHeavy);
+            s.GameByLoad = _chkGameLoad.IsChecked == true; s.HeavyByLoad = _chkHeavyLoad.IsChecked == true;
+            s.LoadGpuPercent = PI(_tbLoadGpu, 40, 10, 100); s.LoadCpuPercent = PI(_tbLoadCpu, 25, 10, 100);
             s.InstallDetection = _chkInstall.IsChecked == true;
             s.InstallProcesses = Lines(_tbInstall);
         }

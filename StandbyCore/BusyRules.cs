@@ -8,7 +8,18 @@ namespace StandbyCore
     public class BusyProcess { public int Pid; public long Created, CpuTime; }
 
     // What one process used since the last reading, in percent: of the whole processor, and of the engine it kept busiest on a GPU.
-    public class BusyUse { public string Path; public double Cpu, Gpu; }
+    // Draw: the same without computing, which games use only besides drawing.
+    public class BusyUse { public string Path; public int Pid; public double Cpu, Gpu, Draw; }
+
+    // One reading of every process that runs, for an app that decides more than the cleaner does. Never changed after it was made.
+    public class BusyReading
+    {
+        // Span: since the reading before.
+        public TimeSpan At, Span;
+        // Windows told what the programs use of the GPU.
+        public bool GpuKnown;
+        public IReadOnlyList<BusyUse> Uses;
+    }
 
     // A program that used the GPU or the processor hard for a minute: a game, a render, a benchmark.
     public class BusyProgram
@@ -133,6 +144,16 @@ namespace StandbyCore
             if (at < 0 || !int.TryParse(engine.Substring(start.Length, end - start.Length), out pid)) return 0;
             string kind = engine.Substring(at + type.Length);
             return new[] { "3D", "Compute", "Cuda", "Graphics" }.Any(k => kind.Contains(k, StringComparison.OrdinalIgnoreCase)) ? pid : 0;
+        }
+
+        // Whether an engine that counts (EnginePid) draws; the others compute.
+        public static bool EngineDraws(string engine)
+        {
+            const string type = "engtype_";
+            int at = engine == null ? -1 : engine.IndexOf(type, StringComparison.OrdinalIgnoreCase);
+            if (at < 0) return false;
+            string kind = engine.Substring(at + type.Length);
+            return kind.StartsWith("3D", StringComparison.OrdinalIgnoreCase) || kind.StartsWith("Graphics", StringComparison.OrdinalIgnoreCase);
         }
 
         // C:\Tools\a.exe for \Device\HarddiskVolume3\Tools\a.exe, or null. drive: "C:" for \Device\HarddiskVolume3.

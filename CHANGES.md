@@ -4,6 +4,13 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Next release
 
+**Games and demanding programs are noticed by themselves** (learned from MetricLens; not run on a laptop yet)
+- **Games no list knows:** a program that uses 40 % of the GPU for a minute in the front window, or 25 % of the processor while it also draws, counts as a game and is remembered. From its next start on it counts at once, however light it is. **Automation, How a situation is recognised, Programs noticed by their load** lists these games with a **Not a game** button, and has the limits and the switches (on by default).
+- **Heavy work no list knows:** any other program at these limits, such as a render or a compiler, means Turbo in Auto while it works and for a minute after. It is not remembered. It changes nothing on battery or while you have picked Silent yourself, and the processor does not count during an installation. Switching off Turbo from GPU or CPU load also switches it off here.
+- **More games are found by their folder**, on any drive: Epic, GOG, Xbox, Riot, Ubisoft, EA, Origin, Rockstar, Battle.net's games and Escape from Tarkov. Before, only Steam and three folders on C: were known.
+- **Launchers, crash reporters and services in game folders** no longer count as a game: known ones by name, others when they have drawn nothing for two minutes. A game that is only minimised still counts.
+- **No blink while you play:** a game noticed for the first time keeps the refresh rate it runs with. It gets the one for games from its next start on.
+
 - **Fixed, the screen blinked now and then on a weak charger:** while an update or installation ran in the background, RogControl forgot that the charger is weak ("the battery drains while plugged in"). The refresh rate went from the weak charger's to the everyday one and about 80 seconds later back, and each change can make the screen blink. The keyboard light followed. A charger found weak now stays weak until you unplug it, start a game or heavy work, or switch the check off. Not run on a laptop yet.
 - **Ultimate mode, refresh rate:** a weak charger no longer changes the refresh rate there. Only games and unplugging do. Not run on a laptop yet.
 - **No refresh rate change for something short:** a game still gets its rate at once, but every other change waits until the new situation has lasted 30 seconds. A launcher that closes and starts the game, or a charger that loses contact for a moment, no longer blinks the screen twice. Not run on a laptop yet.
