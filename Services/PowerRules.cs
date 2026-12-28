@@ -3,6 +3,34 @@ using System.Collections.Generic;
 
 namespace RogControl.Services
 {
+    // When a new situation (game, everyday, battery, weak charger) may change the refresh rate, so a short one does not blink
+    // the screen twice. A game gets its rate at once; every other situation has to last first: a launcher that ends and starts the
+    // game, or a charger that loses contact for a moment, then changes nothing.
+    public sealed class RateHold
+    {
+        public const int HoldSeconds = 30, GameSeconds = 60;
+        string _situation;
+        DateTime _since;
+
+        // After a wake, a settings change or a dry run change the next situation counts at once.
+        public void Reset() { _situation = null; }
+
+        // Called in every tick. True when the rate of this situation may be set now.
+        public bool Ready(string situation, bool gaming, DateTime now)
+        {
+            if (situation != _situation)
+            {
+                _since = _situation == null && !gaming ? DateTime.MinValue : now;
+                _situation = situation;
+            }
+            return gaming || (now - _since).TotalSeconds >= HoldSeconds;
+        }
+
+        // A game was full screen since its start, so its rate could not be set. Later the full screen only ends because the user
+        // switched to another window (Alt+Tab) or left the game: too late for this game.
+        public bool TooLateForGame(DateTime now) { return (now - _since).TotalSeconds >= GameSeconds; }
+    }
+
     // Decisions about the GPU switches, the watch after a wake and the refresh rate, without Windows or hardware calls, so
     // the tests can run them.
     public static class PowerRules
