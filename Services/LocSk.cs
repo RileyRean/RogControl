@@ -588,6 +588,7 @@ namespace RogControl.Services
             ["Ignored programs"] = "Ignorované programy",
             ["Ignored programs (never count as a game, for example Wallpaper Engine)"] = "Ignorované programy (nikdy sa nepočítajú ako hra, napríklad Wallpaper Engine)",
             ["In Silent, use Turbo's settings while a game or heavy work is running"] = "V režime Tichý použiť nastavenia Turba, kým beží hra alebo náročná práca",
+            ["In Ultimate mode a weak charger does not change the refresh rate; games and unplugging still do."] = "V režime Ultimate slabá nabíjačka nemení obnovovaciu frekvenciu; hry a odpojenie nabíjačky ju menia naďalej.",
             ["In Ultimate mode the laptop screen hangs on the NVIDIA GPU. If its driver does not come back after sleep, the screen stays black and Windows restarts. The screen cannot be moved to the AMD graphics while Windows runs, but the GPU mode set now is used at the next start."] = "V režime Ultimate je obrazovka laptopu závislá od GPU NVIDIA. Ak sa jej ovládač po spánku nevráti, obrazovka zostane čierna a Windows sa reštartuje. Kým Windows beží, obrazovku nemožno presunúť na grafiku AMD, ale teraz nastavený režim GPU sa použije pri ďalšom štarte.",
             ["Install a found update automatically (RogControl restarts itself). Off = it only tells you."] = "Nájdenú aktualizáciu nainštalovať automaticky (RogControl sa sám reštartuje). Vypnuté = iba vás upozorní.",
             ["Install update"] = "Nainštalovať aktualizáciu",

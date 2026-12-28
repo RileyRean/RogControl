@@ -6,6 +6,13 @@ namespace RogControl.Tests
 {
     public class PowerRulesTests
     {
+        [Theory]
+        [InlineData(true, 0, false)]            // Ultimate
+        [InlineData(true, 1, true)]             // Standard
+        [InlineData(true, int.MinValue, true)]  // no answer, or no such switch
+        [InlineData(false, 1, false)]
+        public void WeakChargerRate_NotInUltimate(bool weak, int mux, bool used) { Assert.Equal(used, PowerRules.WeakChargerRate(weak, mux)); }
+
         static readonly DateTime Boot = new DateTime(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc);
         static readonly DateTime Changed = Boot.AddHours(2);
 

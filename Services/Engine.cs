@@ -419,7 +419,12 @@ namespace RogControl.Services
                 {
                     // Switched off, or dry run on: the rate from before RogControl's first change comes back once.
                     if (dry || !s.DisplayEnabled) Display.PutBack(false);
-                    if (s.DisplayEnabled) Display.Tick(s, onBat, lowChg, gaming, dry);
+                    if (s.DisplayEnabled)
+                    {
+                        // The GPU mode is only asked for when it matters.
+                        bool lowRate = lowChg && PowerRules.WeakChargerRate(true, Acpi != null && Acpi.IsOpen ? Acpi.DeviceGet(AsusAcpi.DEV_GPU_MUX) : int.MinValue);
+                        Display.Tick(s, onBat, lowRate, gaming, dry);
+                    }
                 });
             }
             catch (Exception ex) { StageFailed("display", ex); }

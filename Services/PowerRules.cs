@@ -25,6 +25,11 @@ namespace RogControl.Services
             return !switched;
         }
 
+        // Whether a weak charger gets its own refresh rate. Not in Ultimate mode (mux 0; any other answer is not Ultimate): the
+        // battery can drain there for a moment with the normal charger too, and each change of the rate can blink the screen.
+        // Games and unplugging still change it (Riley, 2026-12-28).
+        public static bool WeakChargerRate(bool weak, int mux) { return weak && mux != 0; }
+
         // The refresh rate to put back, or 0 for none: only while the screen still has the rate RogControl set (a rate chosen
         // later by the user or a program stays). Windows may report 59 for 60.
         public static int RateBack(int before, int set, int current, ICollection<int> rates)

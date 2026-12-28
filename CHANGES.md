@@ -5,6 +5,7 @@ What changed in each version, newest first. The text of a version can be copied 
 ## Next release
 
 - **Fixed, the screen blinked now and then on a weak charger:** while an update or installation ran in the background, RogControl forgot that the charger is weak ("the battery drains while plugged in"). The refresh rate went from the weak charger's to the everyday one and about 80 seconds later back, and each change can make the screen blink. The keyboard light followed. A charger found weak now stays weak until you unplug it, start a game or heavy work, or switch the check off. Not run on a laptop yet.
+- **Ultimate mode, refresh rate:** a weak charger no longer changes the refresh rate there. Only games and unplugging do. Not run on a laptop yet.
 
 ## 36.0.0
 
