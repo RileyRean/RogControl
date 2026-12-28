@@ -48,6 +48,7 @@ namespace RogControl
         readonly TextBlock _batteryNote = Ui.Note(PcInfo.Words("A game on battery stays in Silent, but gets Turbo's settings and the gaming refresh rate. A weak charger keeps its own refresh rate.", "A game on the UPS stays in Silent, but gets Turbo's settings and the gaming refresh rate."));
         // The same for a screen with one refresh rate.
         readonly TextBlock _batteryNoteOneHz = Ui.Note(PcInfo.Words("A game on battery stays in Silent, but gets Turbo's settings.", "A game on the UPS stays in Silent, but gets Turbo's settings."));
+        readonly TextBlock _ultimateNote = Ui.Note("In Ultimate mode a weak charger does not change the refresh rate; games and unplugging still do.");
         readonly TextBlock _lowNote = Ui.Status();
         Expander _chargerFold, _saverFold;
         readonly TextBlock _state = new TextBlock { Foreground = Ui.Muted, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
@@ -279,6 +280,7 @@ namespace RogControl
                         + (v.Light == -2 ? "" : ", " + (v.Light < 0 ? Loc.T("keyboard light not reported") : Loc.F("keyboard light {0} (last set)", Loc.T(KeyboardLevels.Name(v.Light))))), 3),
                 _batteryNote,
                 _batteryNoteOneHz,
+                _ultimateNote,
                 _kbNote,
                 _saverFold = Ui.Advanced(Ui.Stack(
                     Ui.Row("Turn it on after a game ends (also after RogControl starts)", _tbEsDelay, Unit("min")),
@@ -370,6 +372,7 @@ namespace RogControl
             // Without a battery neither of the first two situations can come up. After the rows: hidden wins.
             Shown(_batteryNote, c.RateSwitching == Support.No ? Support.No : c.Battery);
             Shown(_batteryNoteOneHz, c.RateSwitching == Support.No ? c.Battery : Support.No);
+            Shown(_ultimateNote, c.RateSwitching == Support.Yes && c.Mux == Support.Yes ? Support.Yes : Support.No);
             // The battery of a desktop is a UPS, which has no charger.
             var charger = PcInfo.Desktop ? Support.No : c.Battery;
             Shown(_chargerFold, charger);

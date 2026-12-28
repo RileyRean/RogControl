@@ -6,6 +6,54 @@ namespace RogControl.Tests
 {
     public class PowerRulesTests
     {
+        static readonly DateTime T0 = new DateTime(2026, 12, 28, 2, 54, 0, DateTimeKind.Utc);
+
+        [Fact]
+        public void RateHold_FirstSituationAndGamesAtOnce()
+        {
+            var h = new RateHold();
+            Assert.True(h.Ready("normal use", false, T0));
+            Assert.True(h.Ready("gaming", true, T0.AddSeconds(3)));
+            Assert.False(h.Ready("normal use", false, T0.AddSeconds(6)));
+            h.Reset();
+            Assert.True(h.Ready("normal use", false, T0.AddSeconds(9)));
+        }
+
+        [Fact]
+        public void RateHold_ShortSituationChangesNothing()
+        {
+            var h = new RateHold();
+            h.Ready("gaming", true, T0);
+            // A launcher ends and the game starts 21 s later.
+            for (int s = 3; s < 24; s += 3) Assert.False(h.Ready("normal use", false, T0.AddSeconds(s)));
+            Assert.True(h.Ready("gaming", true, T0.AddSeconds(24)));
+            // The game ends for good.
+            Assert.False(h.Ready("normal use", false, T0.AddSeconds(60)));
+            Assert.False(h.Ready("normal use", false, T0.AddSeconds(89)));
+            Assert.True(h.Ready("normal use", false, T0.AddSeconds(90)));
+        }
+
+        [Fact]
+        public void RateHold_AltTabIsTooLateAfterAMinute()
+        {
+            var h = new RateHold();
+            h.Ready("gaming", true, T0);
+            Assert.False(h.TooLateForGame(T0.AddSeconds(59)));
+            h.Ready("gaming", true, T0.AddSeconds(60));
+            Assert.True(h.TooLateForGame(T0.AddSeconds(60)));
+            // After a settings change during the game the minute starts again.
+            h.Reset();
+            h.Ready("gaming", true, T0.AddSeconds(100));
+            Assert.False(h.TooLateForGame(T0.AddSeconds(101)));
+        }
+
+        [Theory]
+        [InlineData(true, 0, false)]            // Ultimate
+        [InlineData(true, 1, true)]             // Standard
+        [InlineData(true, int.MinValue, true)]  // no answer, or no such switch
+        [InlineData(false, 1, false)]
+        public void WeakChargerRate_NotInUltimate(bool weak, int mux, bool used) { Assert.Equal(used, PowerRules.WeakChargerRate(weak, mux)); }
+
         static readonly DateTime Boot = new DateTime(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc);
         static readonly DateTime Changed = Boot.AddHours(2);
 

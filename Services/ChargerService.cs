@@ -32,8 +32,7 @@ namespace RogControl.Services
         bool _pathTried;
         int _failCount;
         bool _contractUnsupported;
-        DateTime? _dischargingSince;
-        bool _latched;
+        readonly DrainWatch _drain = new DrainWatch();
 
         [StructLayout(LayoutKind.Sequential)]
         struct SP_DEVICE_INTERFACE_DATA
@@ -121,7 +120,8 @@ namespace RogControl.Services
         // Without a separate GPU the USB-C charger is the normal one (ChargerRules).
         public static bool Slim { get { var g = GpuAdapters.Now; return ChargerRules.Slim(PcInfo.Desktop, g.Nvidia, g.Others); } }
 
-        public ChargerInfo Read(AppSettings s, bool gaming, AsusAcpi acpi)
+        // gaming: a game or heavy work runs. installing: an installation or update runs.
+        public ChargerInfo Read(AppSettings s, bool gaming, bool installing, AsusAcpi acpi)
         {
             var r = new ChargerInfo();
             try
@@ -133,8 +133,7 @@ namespace RogControl.Services
                 r.Discharging = discharging;
                 if (!r.OnAc)
                 {
-                    _dischargingSince = null;
-                    _latched = false;
+                    _drain.Reset();
                     r.Text = "none (on battery)";
                     return r;
                 }
@@ -150,26 +149,21 @@ namespace RogControl.Services
                 r.UsbC = r.ChargerMode == 2;
 
                 bool useFallback = s.LowChargerFallback && !(gaming && s.FallbackNotInGame);
-                // A paused fallback (off, or a game is running) also drops the latch, so it is not 'weak' the moment the game ends.
-                if (!useFallback) _latched = false;
-                if (useFallback && discharging)
-                {
-                    if (!_dischargingSince.HasValue) _dischargingSince = DateTime.Now;
-                    else if ((DateTime.Now - _dischargingSince.Value).TotalSeconds >= 20) _latched = true;
-                }
-                else _dischargingSince = null;
+                bool paused = installing && s.FallbackNotInGame;
+                _drain.Tick(!useFallback, paused, discharging, DateTime.Now);
 
                 bool known = !double.IsNaN(r.Watts);
                 bool slim = Slim;
                 int limit = ChargerRules.Limit(s.LowChargerWatts, slim);
                 bool lowByWatts = known && r.Watts < limit;
                 bool lowByUsb = ChargerRules.UsbCountsAsLow(s.UsbCCountsAsLow, r.UsbC, slim);
-                r.Weak = useFallback && _latched && (!known || r.Watts < limit);
+                r.Weak = useFallback && _drain.Weak && (!known || r.Watts < limit);
                 r.IsLow = lowByWatts || lowByUsb || r.Weak;
                 r.LowReason = lowByUsb ? "USB-C charger" : lowByWatts ? r.Watts.ToString("0") + " W (below " + limit + " W)" : r.Weak ? "battery drains while plugged in" : null;
                 string kind = r.ChargerMode == 2 ? "USB-C" : r.ChargerMode == 1 ? "barrel" : r.ChargerMode >= 0 ? "type " + r.ChargerMode : "type unknown";
                 r.Text = "AC, " + kind + ", " + (known ? r.Watts.ToString("0") + " W" : "wattage not reported by this laptop") + (r.Weak ? ", battery draining" : "");
                 if (s.LowChargerFallback && !useFallback) r.Text += " - drain detection paused while gaming";
+                else if (s.LowChargerFallback && paused && !r.Weak) r.Text += " - drain detection paused during an installation or update";
                 if (!s.LowChargerFallback) r.Text += " - drain detection off";
             }
             catch (Exception ex) { r.Text = "error: " + ex.Message; }

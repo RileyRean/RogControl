@@ -192,11 +192,13 @@ namespace RogControl.Services
         // changed later by a game, the NVIDIA or AMD software or the user is left alone until the situation changes (game
         // start or end, battery, charger) or Reset (wake, settings, dry run). So RogControl never changes the display mode again
         // and again while a game runs, which would flicker the screen and could make the game re-create its swap chain.
+        // Short situations are waited out (RateHold).
         string _doneKey, _tryKey;
+        readonly RateHold _hold = new RateHold();
         int _tries;
         const int MaxTries = 3;
 
-        public void Reset() { _lastTry = DateTime.MinValue; _dryLogged = -1; _modesAt = DateTime.MinValue; _doneKey = null; _tryKey = null; _tries = 0; _backTries = 0; }
+        public void Reset() { _lastTry = DateTime.MinValue; _dryLogged = -1; _modesAt = DateTime.MinValue; _doneKey = null; _tryKey = null; _tries = 0; _backTries = 0; _hold.Reset(); }
 
         public void Tick(AppSettings s, bool onBattery, bool lowCharger, bool gaming, bool dry)
         {
@@ -208,7 +210,9 @@ namespace RogControl.Services
             else if (onBattery) { want = s.HzOnBattery; why = "on battery"; }
             else { want = s.HzNormal; why = "normal use"; }
             int target = Resolve(want);
-            string key = why + "|" + target;
+            // One key for the whole game: Alt+Tab can change the resolution, and with it the rates on offer and the target.
+            string key = gaming && !lowCharger ? why : why + "|" + target;
+            bool ready = _hold.Ready(why, gaming && !lowCharger, DateTime.UtcNow);
             Status = CurrentHz + " Hz (target " + target + " Hz: " + why + "; available " + string.Join("/", Rates) + ")";
             if (key != _tryKey) { _tryKey = key; _tries = 0; }
             if (CurrentHz == target) { _dryLogged = -1; _doneKey = key; _tries = 0; return; }
@@ -217,6 +221,7 @@ namespace RogControl.Services
                 Status += " - set or tried once for this situation, then left as it is (a game, the graphics software or you changed it)";
                 return;
             }
+            if (!ready) { Status += " - waiting: changes only when this lasts " + RateHold.HoldSeconds + " s"; return; }
             if (dry)
             {
                 if (_dryLogged != target) { Log.Info("[DRYRUN] Would set refresh rate " + CurrentHz + " -> " + target + " Hz (" + why + ")"); _dryLogged = target; }
@@ -225,7 +230,16 @@ namespace RogControl.Services
             if ((DateTime.Now - _lastTry).TotalSeconds < 20) return;
             // A mode change now would flicker a full-screen game or a presentation: wait, without counting it as a try.
             string busy = FullScreenBusy();
-            if (busy != null) { Status += " - waiting: " + busy; return; }
+            if (busy != null)
+            {
+                Status += " - waiting: " + busy;
+                if (gaming && !lowCharger && _hold.TooLateForGame(DateTime.UtcNow))
+                {
+                    _doneKey = key;
+                    Log.Info("Refresh rate left at " + CurrentHz + " Hz for this game: it was full screen since its start, and a change after Alt+Tab would blink the screen");
+                }
+                return;
+            }
             _lastTry = DateTime.Now;
             string fail;
             bool ok;

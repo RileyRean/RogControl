@@ -1,3 +1,4 @@
+using System;
 using RogControl.Services;
 using Xunit;
 
@@ -89,6 +90,53 @@ namespace RogControl.Tests
             Assert.True(GpuRules.NoTemperature(No, false));
             Assert.False(GpuRules.NoTemperature(No, true));
             Assert.False(GpuRules.NoTemperature(Unknown, false));
+        }
+
+        static readonly DateTime T0 = new DateTime(2026, 12, 28, 2, 54, 0);
+
+        static DrainWatch FoundWeak()
+        {
+            var d = new DrainWatch();
+            d.Tick(false, false, true, T0);
+            d.Tick(false, false, true, T0.AddSeconds(19));
+            Assert.False(d.Weak);
+            d.Tick(false, false, true, T0.AddSeconds(20));
+            Assert.True(d.Weak);
+            return d;
+        }
+
+        [Fact]
+        public void WeakCharger_StaysWeakWhileAnUpdateRuns()
+        {
+            var d = FoundWeak();
+            for (int i = 0; i < 30; i++) { d.Tick(false, true, i % 2 == 0, T0.AddSeconds(23 + 3 * i)); Assert.True(d.Weak); }
+            d.Tick(false, false, false, T0.AddSeconds(120));
+            Assert.True(d.Weak);
+        }
+
+        [Fact]
+        public void DrainDuringAnUpdate_IsNotAWeakCharger()
+        {
+            var d = new DrainWatch();
+            for (int i = 0; i < 30; i++) d.Tick(false, true, true, T0.AddSeconds(3 * i));
+            Assert.False(d.Weak);
+            // The 20 seconds start after the update.
+            d.Tick(false, false, true, T0.AddSeconds(90));
+            d.Tick(false, false, true, T0.AddSeconds(100));
+            Assert.False(d.Weak);
+            d.Tick(false, false, true, T0.AddSeconds(110));
+            Assert.True(d.Weak);
+        }
+
+        [Fact]
+        public void WeakCharger_IsForgottenInAGameAndWhenUnplugged()
+        {
+            var d = FoundWeak();
+            d.Tick(true, false, true, T0.AddSeconds(23));
+            Assert.False(d.Weak);
+            d = FoundWeak();
+            d.Reset();
+            Assert.False(d.Weak);
         }
 
         [Theory]
