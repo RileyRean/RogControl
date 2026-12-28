@@ -68,8 +68,18 @@ namespace RogControl.Services
         static async void OnDisplayChanged(object sender, EventArgs a)
         {
             int mine = Interlocked.Increment(ref _displayEvents);
+            // At once for the log, because a rate that is back after a second is a blink too.
+            Watch(false);
             await Task.Delay(1500).ConfigureAwait(false);
-            if (mine == Volatile.Read(ref _displayEvents)) Run(null);
+            if (mine != Volatile.Read(ref _displayEvents)) return;
+            Watch(true);
+            Run(null);
+        }
+
+        static void Watch(bool reported)
+        {
+            try { var e = _e; if (e != null && !_stopped) e.Display.Watch(reported); }
+            catch (Exception ex) { Log.Debug("Screen change not read: " + ex.Message); }
         }
 
         // why = null: only the screen is read again, the rest is taken from the last check.

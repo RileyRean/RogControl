@@ -75,7 +75,7 @@ namespace RogControl.Services
             lines.Add(mode ?? "Windows power mode: already the one from before RogControl changed it");
             allOk &= overlay;
 
-            try { bool hz = e.Display.PutBack(true); allOk &= hz; lines.Add("Refresh rate from before RogControl changed it: " + Mark(hz)); }
+            try { bool hz = e.Display.PutBack(true, "Hand control back to Windows"); allOk &= hz; lines.Add("Refresh rate from before RogControl changed it: " + Mark(hz)); }
             catch (Exception ex) { allOk = false; lines.Add("Refresh rate: FAILED (" + ex.Message + ")"); }
 
             if (asus)

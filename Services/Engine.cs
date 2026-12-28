@@ -164,16 +164,17 @@ namespace RogControl.Services
         {
             Log.Info("Resumed from sleep - re-applying settings");
             _uvStartDone = false;
-            ReapplyAll();
+            ReapplyAll("a wake from sleep");
             var h = Resumed;
             if (h != null) h();
         }
 
-        public void ReapplyAll()
+        // because: for the log of the refresh rate.
+        public void ReapplyAll(string because = "the settings were applied again")
         {
             Power.EnergySaverAgain();
             Charge.Reset();
-            Display.Reset();
+            Display.Reset(because);
             OptimalBrightness.Again();
             KeyboardAuto.Again();
             Clamshell.Again();
@@ -217,7 +218,7 @@ namespace RogControl.Services
             Games.Configure(Settings);
             _gameAt = DateTime.MinValue;
             Charge.Reset();
-            Display.Reset();
+            Display.Reset("settings were applied");
             Power.AppliedAt = DateTime.MinValue;
             // Switching the manager off ends a mode picked by hand too (also for 'Hand control back to Windows'); the next
             // tick puts back what the profiles changed. Silent, Balanced or Turbo picked afterwards apply again.
@@ -297,7 +298,7 @@ namespace RogControl.Services
                 {
                     _lastDry = dry;
                     Log.Info("Dry run turned " + (dry ? "ON" : "OFF") + ": power, display and VRR are re-applied now");
-                    ReapplyAll();
+                    ReapplyAll("dry run was switched " + (dry ? "on" : "off"));
                     await Task.Run(() => Vrr.CheckNow(s, dry));
                 }
             }
@@ -422,14 +423,16 @@ namespace RogControl.Services
                 bool onBat = Battery.Present && !Battery.OnAc;
                 await Task.Run(() =>
                 {
+                    // First: what somebody else changed since the last tick, whatever RogControl does itself.
+                    Display.Watch(false, (Game != null ? "game: " + Game : Heavy != null ? "heavy work: " + Heavy : "no game") + ", " + (onBat ? "on battery" : lowChg ? "weak charger" : "plugged in"));
                     // Switched off, or dry run on: the rate from before RogControl's first change comes back once.
-                    if (dry || !s.DisplayEnabled) Display.PutBack(false);
+                    if (dry || !s.DisplayEnabled) Display.PutBack(false, dry ? "dry run is on" : "the refresh rate row in Automation is off");
                     if (s.DisplayEnabled)
                     {
                         // The GPU mode is only asked for when it matters.
                         bool lowRate = lowChg && PowerRules.WeakChargerRate(true, Acpi != null && Acpi.IsOpen ? Acpi.DeviceGet(AsusAcpi.DEV_GPU_MUX) : int.MinValue);
                         // A game noticed in the middle of playing keeps its rate; from its next start on it gets the one for games.
-                        Display.Tick(s, onBat, lowRate, gaming && !Games.OnlyNewGames, dry);
+                        Display.Tick(s, onBat, lowRate, ChargerNow.LowReason, gaming && !Games.OnlyNewGames, Game, dry);
                     }
                 });
             }
@@ -631,7 +634,7 @@ namespace RogControl.Services
             catch { }
             try { WindowsPower.RestoreCpu(); } catch { }
             try { Power.RestoreGpu(Settings.DryRun, Acpi); } catch { }
-            try { Display.PutBack(true); } catch { }
+            try { Display.PutBack(true, "RogControl closes"); } catch { }
             try { BoostGuard.RestoreOnExit(Power.Applied); } catch { }
             // Last of the Windows values: energy saver has to be off (above), and it needs a moment.
             try { Power.WindowsModeBack(true); } catch (Exception ex) { Log.Warn("Windows power mode at exit: " + ex.Message); }
