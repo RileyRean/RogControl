@@ -24,6 +24,7 @@ namespace RogControl
         readonly TextBlock _cpu = Big(), _gpu = Big(), _fans = Big();
         readonly ComboBox _profile = new ComboBox(), _keys = new ComboBox();
         readonly CheckBox _energy = new CheckBox { Content = "Energy saver" };
+        readonly KeepAwakeSwitches _awake;
         readonly TextBlock _memory = new TextBlock { VerticalAlignment = VerticalAlignment.Center };
         readonly Button _cleanMemory = new Button { Content = "Clean now", Margin = new Thickness(0), ToolTip = PcInfo.Words("Remove what Windows keeps of closed games and programs (Laptop, Memory)", "Remove what Windows keeps of closed games and programs (This PC, Memory)") };
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -117,11 +118,12 @@ namespace RogControl
             memory.Children.Add(_cleanMemory);
             memory.Children.Add(_memory);
 
+            _awake = new KeepAwakeSwitches(w, true) { Margin = new Thickness(0, 12, 0, 0) };
             _energy.Margin = new Thickness(0, 12, 0, 6);
             // Empty on purpose: the dry run switch was here, where the second click of a double click could hit it.
             // Nothing moves into its place. Dry run is in the window's left menu and in the right-click menu.
             var gap = new Border { Height = 47 };
-            var body = Ui.Stack(new ModeSelector(w, Refresh, small: true), now, Line("Profile", _profile), _keysLine = Line("F1-F12", _keys), memory, _energy, gap, foot);
+            var body = Ui.Stack(new ModeSelector(w, Refresh, small: true), now, Line("Profile", _profile), _keysLine = Line("F1-F12", _keys), memory, _awake, _energy, gap, foot);
             body.Margin = new Thickness(20, 16, 20, 18);
             Content = new Border
             {
@@ -235,6 +237,7 @@ namespace RogControl
                 var m = StandbyMemory.Read();
                 _memory.Text = Loc.F("Memory: {0} kept by Windows", m.Ok ? MemoryMapRules.Size(m.StandbyMb << 20) : "–");
                 _energy.IsChecked = s.UseEnergySaver;
+                _awake.Refresh();
                 string keys = FnKeyService.Normalize(s.FnKeysMode);
                 foreach (ComboBoxItem i in _keys.Items) if ((string)i.Tag == keys) i.IsSelected = true;
             }

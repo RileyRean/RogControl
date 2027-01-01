@@ -4,6 +4,7 @@ What changed in each version, newest first. The text of a version can be copied 
 
 ## Next release
 
+- **New, Keep awake:** a switch at the bottom of the left menu, in the tray panel and in the right-click menu of the tray icon stops the PC from falling asleep by itself. The screen may still switch off; **Screen on too** keeps it on as well. It is off after every start and ends when RogControl closes. The power button, the lid and Sleep in the Start menu work as always. On battery Windows can still put a laptop with Modern Standby to sleep, 5 minutes after its own sleep time. Not run on a laptop yet.
 - **Heavy programs are added to a list by themselves.** A program noticed by its load that is no game, such as a render or a compiler, is now remembered like a game is. From then on it means Turbo in Auto after about 20 seconds of load instead of a minute. Open but idle it still changes nothing. **Automation, How a situation is recognised, Programs noticed by their load** lists these programs with a **Not heavy work** button. What works only during an installation, or from a folder for temporary files, is not remembered. Not run on a laptop yet.
 
 ## 37.0.0

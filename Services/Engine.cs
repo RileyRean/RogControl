@@ -164,6 +164,7 @@ namespace RogControl.Services
         {
             Log.Info("Resumed from sleep - re-applying settings");
             _uvStartDone = false;
+            KeepAwake.Renew();
             ReapplyAll("a wake from sleep");
             var h = Resumed;
             if (h != null) h();
@@ -421,6 +422,7 @@ namespace RogControl.Services
             {
                 bool lowChg = s.SaverOnLowCharger && ChargerNow.IsLow;
                 bool onBat = Battery.Present && !Battery.OnAc;
+                KeepAwake.Tick(!onBat);
                 await Task.Run(() =>
                 {
                     // First: what somebody else changed since the last tick, whatever RogControl does itself.

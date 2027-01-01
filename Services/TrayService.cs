@@ -64,6 +64,9 @@ namespace RogControl.Services
             var energy = Tr(new WinForms.ToolStripMenuItem("Energy saver (managed by RogControl)"));
             energy.Click += (s, e) => UI(ToggleEnergySaver);
             menu.Items.Add(energy);
+            var awake = Tr(new WinForms.ToolStripMenuItem("Keep awake (the screen may switch off)"));
+            awake.Click += (s, e) => UI(() => KeepAwake.Set(!KeepAwake.On, KeepAwake.Screen));
+            menu.Items.Add(awake);
             var dry = Tr(new WinForms.ToolStripMenuItem("Dry run (log only, nothing written)"));
             dry.Click += (s, e) => UI(ToggleDryRun);
             menu.Items.Add(dry);
@@ -72,6 +75,7 @@ namespace RogControl.Services
             {
                 var st = _win.Engine.Settings;
                 energy.Checked = st.UseEnergySaver;
+                awake.Checked = KeepAwake.On;
                 dry.Checked = st.DryRun;
                 foreach (var i in modes) i.Checked = (UserMode)i.Tag == _win.Engine.Mode;
                 CheckFnItems(fn);
