@@ -32,6 +32,7 @@
     <Compile Include="../Services/ConfigService.cs" Link="Product/ConfigService.cs" />
     <Compile Include="../Services/CrashRules.cs" Link="Product/CrashRules.cs" />
     <Compile Include="../Services/ExtraRules.cs" Link="Product/ExtraRules.cs" />
+    <Compile Include="../Services/KeepAwake.cs" Link="Product/KeepAwake.cs" />
     <Compile Include="../Services/NowRules.cs" Link="Product/NowRules.cs" />
     <Compile Include="../Services/FanLinkService.cs" Link="Product/FanLinkService.cs" />
     <Compile Include="../Services/FanCurveRules.cs" Link="Product/FanCurveRules.cs" />

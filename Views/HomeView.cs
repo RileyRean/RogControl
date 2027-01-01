@@ -299,7 +299,7 @@ namespace RogControl
         }
     }
 
-    // The bottom of the left rail: the mode that runs, on every page, and the dry run switch.
+    // The bottom of the left rail: the mode that runs, on every page, keep awake and the dry run switch.
     public class RailStatus : StackPanel
     {
         readonly MainWindow _w;
@@ -307,6 +307,7 @@ namespace RogControl
         readonly TextBlock _name = new TextBlock { FontWeight = FontWeights.SemiBold, FontSize = 16 };
         readonly TextBlock _sub = new TextBlock { Foreground = Ui.Muted, FontSize = 14, TextWrapping = TextWrapping.Wrap };
         readonly CheckBox _dry = new CheckBox { Content = "Dry run", Margin = new Thickness(10, 0, 0, 0), FontWeight = FontWeights.SemiBold };
+        readonly KeepAwakeSwitches _awake;
         readonly TextBlock _dryText = new TextBlock { Foreground = Ui.Muted, FontSize = 14, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 4, 0, 0) };
         readonly DispatcherTimer _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
 
@@ -318,6 +319,7 @@ namespace RogControl
             row.Children.Add(Ui.Stack(_name, _sub));
             Children.Add(new Border { Height = 1, Background = UiExtras.Br("#434953") });
             Children.Add(row);
+            Children.Add(_awake = new KeepAwakeSwitches(w, false) { Margin = new Thickness(10, 0, 0, 14) });
             Children.Add(_dry);
             Children.Add(_dryText);
             _dry.Click += (s, a) => { _w.ToggleDryRun(); Refresh(); };
@@ -334,6 +336,7 @@ namespace RogControl
             _mark.Background = Ui.ModeFill(NowText.Off(e) ? PState.Unknown : e.Power.Current);
             _name.Text = NowText.ModeName(e);
             _sub.Text = Loc.T(NowText.ByHand(e) ? "By hand" : NowText.Off(e) ? "Auto is off" : "Auto") + (double.IsNaN(e.CpuTemp) ? "" : ", CPU " + NowText.Temp(e.CpuTemp));
+            _awake.Refresh();
             _dry.IsChecked = dry;
             _dryText.Text = Loc.T(NowText.DryRun(dry));
             _dryText.Foreground = dry ? Ui.Warn : Ui.Muted;

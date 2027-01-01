@@ -184,6 +184,7 @@ namespace RogControl
                 Ui.Title(PcInfo.Desktop || !PcInfo.Lid ? "Sleep" : "Sleep and lid"),
                 Ui.AtOnce(),
                 Ui.Note("They change the active Windows power plan. Unticking a box, or 'Hand control back to Windows', brings your own values back."),
+                Ui.Note("To keep the PC from falling asleep for now, use Keep awake at the bottom of the left menu or in the tray panel."),
                 _lid,
                 lidNow,
                 Parts.When(_network, network),
