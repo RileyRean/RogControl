@@ -5,6 +5,10 @@ What changed in each version, newest first. The text of a version can be copied 
 ## Next release
 
 - **Heavy programs are added to a list by themselves.** A program noticed by its load that is no game, such as a render or a compiler, is now remembered like a game is. From then on it means Turbo in Auto after about 20 seconds of load instead of a minute. Open but idle it still changes nothing. **Automation, How a situation is recognised, Programs noticed by their load** lists these programs with a **Not heavy work** button. What works only during an installation, or from a folder for temporary files, is not remembered. Not run on a laptop yet.
+- **Fixed, the Unreal Engine editor counted as a game** when it was installed by the Epic launcher, because it lies in the same folder as Epic's games. It switched Auto to Turbo and the screen to the refresh rate for games as long as it was open. Now it counts as heavy work, and only while it works hard.
+- **Fixed, heavy work noticed by its load changed the keyboard light in Silent:** with Silent picked by hand it is meant to change nothing, but the keyboard got the light level for heavy work (only with the keyboard light in Automation switched on), and the table marked that column.
+- **Fixed, an automatic update could interrupt the power comparison** (History, Power saved), which takes several minutes. It now waits for it, as it does for the core and GPU tests.
+- **Fixed, a remembered game could turn into heavy work** when noticing games by their load was switched off and the game then ran. It now stays on the list as a game.
 
 ## 37.0.0
 

@@ -195,6 +195,11 @@ namespace RogControl.Tests
         [InlineData(@"C:\Battlestate Games\EFT\EscapeFromTarkov.exe", true)]
         [InlineData(@"D:\Escape from Tarkov\EscapeFromTarkov.exe", true)]
         [InlineData(@"C:\Program Files (x86)\Diablo IV\Diablo IV.exe", true)]
+        [InlineData(@"C:\Program Files\Epic Games\RocketLeague\Binaries\Win64\RocketLeague.exe", true)]
+        // The Unreal Engine lies next to Epic's games.
+        [InlineData(@"C:\Program Files\Epic Games\UE_5.4\Engine\Binaries\Win64\UnrealEditor.exe", false)]
+        [InlineData(@"D:\epic games\ue_4.27\Engine\Binaries\Win64\UE4Editor.exe", false)]
+        [InlineData(@"D:\Epic Games\Thing\UE_Game\thing.exe", true)]
         [InlineData(@"C:\Tools\Overwatch.exe", false)]
         [InlineData(@"D:\Stuff\Thing\thing.exe", false)]
         [InlineData("", false)]
@@ -245,6 +250,29 @@ namespace RogControl.Tests
             Assert.Contains("bool busyApp = gaming || (Heavy != null && !HeavyOnlyByLoad);", s);
             Assert.Contains("Heavy != null && !HeavyOnlyByLoad ? \"heavy work: \" + Heavy", s);
             Assert.Contains("Display.Tick(s, onBat, lowRate, ChargerNow.LowReason, gaming && !Games.OnlyNewGames, Game, dry);", s);
+        }
+
+        [Fact]
+        public void LoadAlone_IsNoHeavyWorkInSilentPickedByHand()
+        {
+            string s = ProductSourceGuardTests.Source("Views/NowText.cs");
+            Assert.Contains("bool heavy = e.Heavy != null && !(e.HeavyOnlyByLoad && e.Mode == UserMode.ForceSaver);", s);
+            Assert.Contains("if (heavy || (e.Mode == UserMode.Auto", s);
+        }
+
+        // With noticing games by their load switched off, a remembered game must not be saved again as heavy work.
+        [Fact]
+        public void ARememberedGame_StaysAGameWhileGamesAreNotNoticed()
+        {
+            Assert.Contains("!FoundGames.Has(w.Key, true) && (gameByLoad || !FoundGames.Has(w.Key))", ProductSourceGuardTests.Source("Services/GameDetector.cs"));
+        }
+
+        // An automatic update restarts RogControl, which would lose the measurement.
+        [Fact]
+        public void AnAutomaticUpdate_WaitsForEveryMeasurement()
+        {
+            string s = ProductSourceGuardTests.Source("Services/UpdateService.cs");
+            foreach (var t in new[] { "CoreTuner", "GpuTest", "IdleSaving" }) Assert.Contains("if (" + t + ".Active) return \"", s);
         }
 
         [Fact]
