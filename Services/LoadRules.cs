@@ -107,10 +107,11 @@ namespace RogControl.Services
 
         // ---------- places and names ----------
 
+        const string Epic = @"\Epic Games\";
         // Folders of stores that lie on any drive.
         static readonly string[] Stores =
         {
-            @"\steamapps\common\", @"\Epic Games\", @"\GOG Galaxy\Games\", @"\GOG Games\", @"\XboxGames\", @"\Riot Games\",
+            @"\steamapps\common\", Epic, @"\GOG Galaxy\Games\", @"\GOG Games\", @"\XboxGames\", @"\Riot Games\",
             @"\Ubisoft Game Launcher\games\", @"\Ubisoft Games\", @"\EA Games\", @"\Origin Games\", @"\Rockstar Games\", @"\Battlestate Games\"
         };
         // Games that are installed straight into Program Files (Battle.net), and Tarkov in a folder of the user's choice.
@@ -123,8 +124,14 @@ namespace RogControl.Services
         public static bool InGameFolder(string path)
         {
             if (string.IsNullOrEmpty(path)) return false;
-            return Stores.Any(s => path.IndexOf(s, StringComparison.OrdinalIgnoreCase) >= 0)
+            return Stores.Any(s => path.IndexOf(s, StringComparison.OrdinalIgnoreCase) >= 0 && !Engine(path, s))
                 || path.Split('\\').SkipLast(1).Any(f => Games.Contains(f, StringComparer.OrdinalIgnoreCase));
+        }
+
+        // Epic also puts the Unreal Engine next to its games (Epic Games\UE_5.4): its editor is work, not a game.
+        static bool Engine(string path, string store)
+        {
+            return store == Epic && path.IndexOf(Epic + "UE_", StringComparison.OrdinalIgnoreCase) >= 0;
         }
 
         // Launchers, crash reporters, anti-cheats and tools that lie in game folders too. Not '*crash*' or '*report*': games are called so.

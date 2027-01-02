@@ -21,7 +21,9 @@ namespace RogControl
             if (e.Battery.Present && !e.Battery.OnAc) return Situation.Battery;
             if (e.ChargerNow.IsLow) return Situation.WeakCharger;
             if (e.Game != null) return Situation.Gaming;
-            if (e.Heavy != null || (e.Mode == UserMode.Auto && s.PowerManagerEnabled && e.Power.Current == PState.Performance)) return Situation.HeavyWork;
+            // An unknown program's load changes nothing while the owner picked Silent, so the keyboard light does not follow it either.
+            bool heavy = e.Heavy != null && !(e.HeavyOnlyByLoad && e.Mode == UserMode.ForceSaver);
+            if (heavy || (e.Mode == UserMode.Auto && s.PowerManagerEnabled && e.Power.Current == PState.Performance)) return Situation.HeavyWork;
             return Situation.Everyday;
         }
 

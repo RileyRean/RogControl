@@ -701,6 +701,7 @@ namespace RogControl.Services
             ["Mode Silent"] = "Režim Tichý",
             ["Mode Turbo"] = "Režim Turbo",
             ["Mode unknown"] = "Režim neznámy",
+            ["Re-applying power settings"] = "Znova sa použijú nastavenia napájania",
             ["Mode: Auto"] = "Režim: Auto",
             ["Mode: Balanced"] = "Režim: Vyvážený",
             ["Mode: Silent"] = "Režim: Tichý",

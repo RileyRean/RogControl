@@ -603,6 +603,8 @@ namespace RogControl
             bool any = false;
             foreach (var file in new[] { PowerLimitStore.Data, PowerLimitStore.Draft })
                 foreach (var x in file.Entries.Where(x => (x.Key == "NV_Core" || x.Key == "NV_Mem") && x.Value != null && x.Value.Use && x.Value.Value > 0)) { x.Value.Use = false; any |= file == PowerLimitStore.Data; }
+            // The driver may have dropped the other values too, such as a clock limit: all of them are sent again.
+            _nvSent = "";
             if (!any) return;
             PowerLimitStore.Save();
             ShowDraft();

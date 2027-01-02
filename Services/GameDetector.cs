@@ -310,8 +310,9 @@ namespace RogControl.Services
             InstallRunning = _installActiveUntil.Count == 0 ? null : string.Join(", ", _installActiveUntil.Keys.OrderBy(x => x));
             // Processor load during an installation is most likely its own (InstallRules.Turbo).
             var counting = working.Where(w => LoadRules.Counts(_load.Work(w.Key, true), InstallRunning != null, cpuTurbo, gpuTurbo)).ToList();
-            // Only what counts now is remembered, so nothing that worked during an installation.
-            foreach (var w in counting.Where(w => LoadRules.Lasts(w.Key) && !FoundGames.Has(w.Key, true)))
+            // Only what counts now is remembered, so nothing that worked during an installation. While games are not noticed by
+            // their load, a remembered game comes here too: it stays a game for when that is switched on again.
+            foreach (var w in counting.Where(w => LoadRules.Lasts(w.Key) && !FoundGames.Has(w.Key, true) && (gameByLoad || !FoundGames.Has(w.Key))))
             {
                 FoundGames.Add(w.Value, w.Key, true);
                 Log.Info("Heavy work noticed by its load and remembered: " + w.Value + " (" + w.Key + ")");
