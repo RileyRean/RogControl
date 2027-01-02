@@ -613,6 +613,7 @@ namespace RogControl.Services
             // SessionEnding has removed it already.
             try { TuningGuard.AppExit(); } catch (Exception ex) { Log.Warn("Crash guard at exit: " + ex.Message); }
             try { SystemEvents.PowerModeChanged -= OnPowerMode; } catch { }
+            try { SelfTest.EndFanTest(); } catch (Exception ex) { Log.Warn("Fan test at exit: " + ex.Message); }
             try { Fans.Restore(Acpi, Settings.DryRun); } catch { }
             // After the fans, whose way back writes the last mode RogControl set: the mode from before RogControl has to be the last one.
             try { string mode; bool ok = AsusMode.PutBack(Acpi, true, out mode); if (mode != null) { if (ok) Log.Info(mode); else Log.Warn(mode); } }

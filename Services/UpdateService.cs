@@ -200,6 +200,7 @@ namespace RogControl.Services
             if (CoreTuner.Active) return "a processor test is running"; // the boost comparison too
             if (GpuTest.Active) return "a GPU test is running";
             if (IdleSaving.Active) return "the power comparison is running";
+            if (SelfTestGate.FanTestRunning) return "the fan test is running";
             if (_e.Heavy != null) return "heavy work is running";
             if (_e.Installing != null) return "an installation is running";
             return DisplayService.FullScreenBusy();

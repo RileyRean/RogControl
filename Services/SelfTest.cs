@@ -113,6 +113,8 @@ namespace RogControl.Services
     {
         readonly Engine _e;
         int _savedMode = int.MinValue;
+        // The fan test whose question is still open.
+        static volatile SelfTest _fanTest;
         public SelfTest(Engine e) { _e = e; }
 
         static TestResult Check(string area, string name, Func<(TestStatus st, string detail, string hint)> f)
@@ -440,6 +442,7 @@ namespace RogControl.Services
             if (!a.TryOpen()) return new TestResult { Area = A, Name = N, Status = TestStatus.Fail, Detail = "ATKACPI not available", Hint = "Run as admin; install MyASUS / ASUS System Control Interface" };
             SelfTestGate.FanTestRunning = true;
             _savedMode = a.GetMode();
+            _fanTest = this;
             var d = new byte[16];
             byte[] temps = { 30, 40, 50, 60, 70, 80, 90, 100 };
             for (int i = 0; i < 8; i++) { d[i] = temps[i]; d[8 + i] = 100; }
@@ -451,26 +454,38 @@ namespace RogControl.Services
             return new TestResult { Area = A, Name = N, Status = TestStatus.Fail, Detail = "Write rejected (cpu=" + r1 + ", gpu=" + r2 + ")", Hint = "Fan writes stay locked" };
         }
 
+        bool FansBack(out string note)
+        {
+            if (!_e.Acpi.TryOpen()) { note = "; could not restore firmware mode - check the fan mode in Armoury Crate"; return false; }
+            // A mode that could not be read becomes the last one set, or Balanced: the fans must not stay at the test's 100%.
+            int mode = _e.Acpi.ModeToKeep(_savedMode);
+            int r = _e.Acpi.SetMode(mode);
+            if (r != 1) r = _e.Acpi.SetMode(mode);
+            note = "; firmware mode " + mode + (mode != _savedMode ? " (read " + _savedMode + ")" : "") + " restored (result " + r + ")";
+            if (r != 1) note += " - check the fan mode in Armoury Crate";
+            return r == 1;
+        }
+
+        // RogControl closes while the question of the fan test is open: nobody would answer it, and the fans would stay at 100%.
+        // The result of an earlier test stays as it is.
+        public static void EndFanTest()
+        {
+            var t = _fanTest;
+            if (t == null) return;
+            _fanTest = null;
+            string note;
+            bool back = t.FansBack(out note);
+            SelfTestGate.FanTestRunning = false;
+            if (back) Log.Info("Fan test stopped, because RogControl closes" + note); else Log.Warn("Fan test stopped, because RogControl closes" + note);
+        }
+
         public TestResult FanTestFinish(bool userConfirmed)
         {
             const string A = "Fans", N = "Fan test: user confirmation";
             string restoreNote = "";
             bool back = false;
-            try
-            {
-                if (_e.Acpi.TryOpen())
-                {
-                    // A mode that could not be read becomes the last one set, or Balanced: the fans must not stay at the test's 100%.
-                    int mode = _e.Acpi.ModeToKeep(_savedMode);
-                    int r = _e.Acpi.SetMode(mode);
-                    if (r != 1) r = _e.Acpi.SetMode(mode);
-                    back = r == 1;
-                    restoreNote = "; firmware mode " + mode + (mode != _savedMode ? " (read " + _savedMode + ")" : "") + " restored (result " + r + ")";
-                    if (r != 1) restoreNote += " - check the fan mode in Armoury Crate";
-                }
-                else restoreNote = "; could not restore firmware mode - check the fan mode in Armoury Crate";
-            }
-            finally { SelfTestGate.FanTestRunning = false; }
+            try { back = FansBack(out restoreNote); }
+            finally { _fanTest = null; SelfTestGate.FanTestRunning = false; }
             // RogControl may only take over fans it can also hand back.
             bool pass = userConfirmed && back;
             SelfTestGate.SetFan(pass);

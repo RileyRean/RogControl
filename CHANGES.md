@@ -9,6 +9,8 @@ What changed in each version, newest first. The text of a version can be copied 
 - **Fixed, heavy work noticed by its load changed the keyboard light in Silent:** with Silent picked by hand it is meant to change nothing, but the keyboard got the light level for heavy work (only with the keyboard light in Automation switched on), and the table marked that column.
 - **Fixed, an automatic update could interrupt the power comparison** (History, Power saved), which takes several minutes. It now waits for it, as it does for the core and GPU tests.
 - **Fixed, a remembered game could turn into heavy work** when noticing games by their load was switched off and the game then ran. It now stays on the list as a game.
+- **Fixed, both fans could stay at 100 %** when RogControl was closed while the fan test (Settings, When something is wrong) still asked whether you heard them. They now go back to normal when it closes, and an automatic update waits for the answer. Not run on a laptop yet.
+- **NVIDIA limits after a restart of the graphics driver:** with only a raised power limit active, a core clock limit or a lowered offset was not sent again. Now it is. Not run on a laptop yet.
 
 ## 37.0.0
 

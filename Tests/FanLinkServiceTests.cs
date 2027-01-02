@@ -249,5 +249,24 @@ namespace RogControl.Tests
             ProductSourceGuardTests.AssertOrder(ProductSourceGuardTests.Source("Services/Engine.cs"), "Engine",
                 "bool fanLocked = !SelfTestGate.FanOk();", "Fans.Tick(CpuTemp, gpuForFans, s, Acpi, dry || fanLocked);");
         }
+
+        // The test holds both fans at 100% while its question is open. Nobody answers it after RogControl has closed.
+        [Fact]
+        public void ClosingDuringTheFanTest_PutsTheFansBack()
+        {
+            ProductSourceGuardTests.AssertOrder(ProductSourceGuardTests.Source("Services/Engine.cs"), "Engine",
+                "public void Shutdown()", "SelfTest.EndFanTest();", "Fans.Restore(Acpi, Settings.DryRun);", "AsusMode.PutBack(Acpi, true,");
+            ProductSourceGuardTests.AssertOrder(ProductSourceGuardTests.Source("Services/SelfTest.cs"), "SelfTest",
+                "_fanTest = this;", "a.DeviceSet(AsusAcpi.DEV_CPU_FAN_CURVE, d);", "public static void EndFanTest()", "t.FansBack(out note);");
+            Assert.Contains("if (SelfTestGate.FanTestRunning) return \"", ProductSourceGuardTests.Source("Services/UpdateService.cs"));
+        }
+
+        // A restart of the graphics driver can drop a clock limit too, not only the raised offsets.
+        [Fact]
+        public void AfterADriverRestart_TheOtherNvidiaLimitsAreSentAgain()
+        {
+            ProductSourceGuardTests.AssertOrder(ProductSourceGuardTests.Source("Views/LimitsExtras.cs"), "LimitsExtras",
+                "void DriverRestarted()", "_nvSent = \"\";", "if (!any) return;");
+        }
     }
 }
